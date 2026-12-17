@@ -29,6 +29,7 @@ import {
   type ProductAgentDraft,
   type ServiceAgentDraft,
 } from '../lib/agentClient';
+import { CATEGORY_ATTRIBUTE_SCHEMAS, normalizeCategory } from '../types';
 import { formatINR } from '../lib/format';
 import { uploadAttachedProductImage } from '../lib/imageUpload';
 
@@ -182,6 +183,14 @@ function buildPreviewRows(mode: AgentIntakeMode, draft: AnyAgentDraft): PreviewR
     }
     if (d.color) rows.push({ label: 'Colour / Variant', value: d.color });
     if (d.fabric) rows.push({ label: 'Specs / Material', value: d.fabric });
+    if (d.attributes && Object.keys(d.attributes).length > 0) {
+      const schema = CATEGORY_ATTRIBUTE_SCHEMAS[normalizeCategory(d.category)] || [];
+      for (const [k, v] of Object.entries(d.attributes)) {
+        if (!v) continue;
+        const label = schema.find((f) => f.key === k)?.label || k;
+        rows.push({ label, value: v });
+      }
+    }
     if (d.description) rows.push({ label: 'Description', value: d.description });
   } else if (mode === 'service') {
     const d = draft as ServiceAgentDraft;

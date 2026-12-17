@@ -380,11 +380,13 @@ class DzoneApplicationTests {
                                 "description", "Breathable handloom kurta for everyday wear",
                                 "price", 1299,
                                 "mrp", 1799,
+                                "attributes", Map.of("pattern", "Leaf Print", "washCare", "Gentle Machine Wash"),
                                 "sizeStock", Map.of("M", 5, "L", 8),
                                 "status", "active"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Handloom Cotton Kurta"))
+                .andExpect(jsonPath("$.attributes.pattern").value("Leaf Print"))
                 .andExpect(jsonPath("$.stock").value(13))
                 .andReturn();
 

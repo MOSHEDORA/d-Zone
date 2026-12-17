@@ -70,6 +70,10 @@ public class ProductEntity {
     @Column(columnDefinition = "TEXT", nullable = false)
     private List<String> imageUrls = new ArrayList<>();
 
+    @Convert(converter = JsonConverters.StringMapConverter.class)
+    @Column(columnDefinition = "TEXT")
+    private Map<String, String> attributes = new LinkedHashMap<>();
+
     @Column(nullable = false, length = 20)
     private String status = "active";
 
@@ -131,6 +135,8 @@ public class ProductEntity {
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
     public List<String> getImageUrls() { return imageUrls; }
     public void setImageUrls(List<String> imageUrls) { this.imageUrls = imageUrls; }
+    public Map<String, String> getAttributes() { return attributes; }
+    public void setAttributes(Map<String, String> attributes) { this.attributes = attributes != null ? attributes : new LinkedHashMap<>(); }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public int getSoldCount() { return soldCount; }

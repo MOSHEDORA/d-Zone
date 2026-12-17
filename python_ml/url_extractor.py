@@ -381,12 +381,130 @@ def _extract_from_jsonld(blocks: List[str], base_url: str, image_out: List[str])
     return out
 
 
+def _decode_entities(text: str) -> str:
+    if not text:
+        return ""
+    prev = text
+    for _ in range(3):
+        decoded = html_lib.unescape(prev)
+        if decoded == prev:
+            break
+        prev = decoded
+    return prev
+
+
+def _strip_emojis_and_noise(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = _decode_entities(text)
+    # Remove leftover broken "& ;" fragments
+    cleaned = re.sub(r"&\s*;", " ", cleaned)
+    # Keep printable Latin/ASCII, Devanagari/Indic, ₹, currency & standard punctuation; strip emoji symbols
+    cleaned = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .,-:;!•|")
+    return cleaned
+
+
+def _parse_rich_caption(raw_text: str) -> Dict[str, Any]:
+    decoded = _decode_entities(raw_text or "")
+    # Extract hashtags BEFORE removing them (avoid breaking anything starting with &#)
+    hashtags = re.findall(r"(?:^|[\s\n])#([A-Za-z][A-Za-z0-9_]{1,40})", decoded)
+    without_tags = re.sub(r"(?:^|[\s\n])#[A-Za-z][A-Za-z0-9_]{1,40}", " ", decoded)
+
+    lines = [
+        _strip_emojis_and_noise(ln)
+        for ln in re.split(r"[\r\n|•]+", without_tags)
+    ]
+    clean_lines: List[str] = []
+    for ln in lines:
+        if not ln:
+            continue
+        low = ln.lower()
+        # Drop pure DM/phone CTA noise lines while keeping meaningful product lines
+        if re.match(r"^(?:dm\s+to\s+order|whatsapp\s*(?:us|on)?|call\s*(?:us|on)?)\b[:\-]*$", low):
+            continue
+        if re.match(r"^(?:\+91[\s-]?)?[6-9]\d{9}$", re.sub(r"[\s-]", "", ln)):
+            continue
+        clean_lines.append(ln)
+
+    title_cand = ""
+    for ln in clean_lines:
+        if len(ln) >= 4 and not ln.lower().startswith("only ₹"):
+            title_cand = ln[:120]
+            break
+
+    desc_lines = [ln for ln in clean_lines if not ln.lower().startswith("dm to order")]
+    clean_desc = " · ".join(desc_lines[:6])[:900] if desc_lines else ""
+
+    corpus = f"{decoded} {' '.join(hashtags)}"
+    fabric = ""
+    m_fab = re.search(
+        r"\b(pure\s+silk|banarasi\s+silk|mulberry\s+silk|rayon|cotton|linen|georgette|chiffon|denim|muslin|velvet|organza|chanderi|crepe|satin|polyester|stainless\s+steel|teak\s+wood)\b",
+        corpus,
+        re.IGNORECASE,
+    )
+    if m_fab:
+        fabric = m_fab.group(1).title()
+
+    color = ""
+    m_col = re.search(
+        r"\b(charcoal|midnight\s+black|black|white|ivory|cream|beige|crimson|maroon|burgundy|wine|navy\s+blue|royal\s+blue|sky\s+blue|blue|emerald\s+green|olive\s+green|mint\s+green|green|blush\s+pink|pink|lavender|purple|mustard|yellow|orange|peach|brown|grey|gray|teal|gold|silver)\b",
+        corpus,
+        re.IGNORECASE,
+    )
+    if m_col:
+        color = m_col.group(1).title()
+
+    pattern_val = ""
+    m_pat = re.search(
+        r"\b(leaf\s+print|floral\s+print|block\s+print|zari\s+woven|embroidered|printed|solid|striped|checked|bandhani|chikankari)\b",
+        corpus,
+        re.IGNORECASE,
+    )
+    if m_pat:
+        pattern_val = m_pat.group(1).title()
+
+    hashtag_brand = ""
+    for tag in hashtags:
+        if tag.lower() not in (
+            "dailywear", "affordablefashion", "ethnicwear", "indianfashion",
+            "kurtalove", "womenstyle", "budgetfashion", "rayonkurti", "kurtaset",
+            "kurti", "saree", "fashion", "style", "ootd", "trending", "sale",
+        ):
+            if any(k in tag.lower() for k in ("fashion", "studio", "store", "mart", "couture", "craft", "collection", "boutique", "brand")):
+                hashtag_brand = re.sub(r"(?<!^)(?=[A-Z])", " ", tag).strip()
+                break
+
+    sub_hint = ""
+    tag_blob = " ".join(hashtags).lower()
+    if "kurtaset" in tag_blob or "2-piece set" in corpus.lower() or "kurta set" in corpus.lower():
+        sub_hint = "Women Ethnic Kurta Set"
+    elif "kurti" in tag_blob or "kurta" in corpus.lower():
+        sub_hint = "Women Ethnic Kurta Set"
+    elif "saree" in corpus.lower():
+        sub_hint = "Silk & Banarasi Saree"
+
+    return {
+        "decoded": decoded,
+        "hashtags": hashtags,
+        "title": title_cand,
+        "description": clean_desc,
+        "fabric": fabric,
+        "color": color,
+        "pattern": pattern_val,
+        "brand_hint": hashtag_brand,
+        "sub_hint": sub_hint,
+        "corpus": corpus,
+    }
+
+
 def extract_price_from_text(text: str) -> Tuple[Optional[int], Optional[int]]:
     if not text:
         return None, None
-    mrp_match = re.search(r"\bMRP\b\s*[:\-]?\s*(?:₹|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", text, re.IGNORECASE)
+    decoded = _decode_entities(text)
+    mrp_match = re.search(r"\bMRP\b\s*[:\-]?\s*(?:₹|Rs\.?|INR)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", decoded, re.IGNORECASE)
     mrp = parse_price_number(mrp_match.group(1)) if mrp_match else None
-    price_match = re.search(r"(?:₹|Rs\.?|INR|Price\s*[:\-])\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", text, re.IGNORECASE)
+    price_match = re.search(r"(?:₹|Rs\.?|INR|Only\s*₹?|Price\s*[:\-])\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", decoded, re.IGNORECASE)
     price = parse_price_number(price_match.group(1)) if price_match else None
     if price and mrp and mrp < price:
         mrp = price
@@ -409,6 +527,8 @@ def extract_url_with_images(
     description = ""
     color = ""
     fabric = ""
+    pattern_attr = ""
+    sub_hint = ""
     price: Optional[int] = None
     mrp: Optional[int] = None
     login_wall = False
@@ -426,9 +546,9 @@ def extract_url_with_images(
         if "application/json" in ct.lower():
             jdata = json.loads(body)
             if isinstance(jdata, dict):
-                title = str(jdata.get("title") or jdata.get("name") or "").strip()
-                description = str(jdata.get("description") or jdata.get("summary") or "").strip()
-                brand = str(jdata.get("brand") or "").strip()
+                title = _strip_emojis_and_noise(str(jdata.get("title") or jdata.get("name") or ""))
+                description = _strip_emojis_and_noise(str(jdata.get("description") or jdata.get("summary") or ""))
+                brand = _strip_emojis_and_noise(str(jdata.get("brand") or ""))
                 price = parse_price_number(jdata.get("price"))
                 mrp = parse_price_number(jdata.get("mrp") or jdata.get("compare_at_price"))
                 for k in ("image", "imageUrl", "thumbnail"):
@@ -447,51 +567,43 @@ def extract_url_with_images(
             raw_caption = ""
 
             if is_instagram:
-                og_title = html_lib.unescape(meta.get("og:title") or "").strip()
-                og_desc = html_lib.unescape(meta.get("og:description") or meta.get("description") or "").strip()
+                og_title = _decode_entities(meta.get("og:title") or "").strip()
+                og_desc = _decode_entities(meta.get("og:description") or meta.get("description") or "").strip()
                 if not og_title or og_title.lower() in ("instagram", "login • instagram") or "login" in og_title.lower():
                     login_wall = True
                 else:
                     raw_caption = og_desc
                     m = re.match(r'^(.+?)\s+on\s+Instagram:\s*["“](.+?)["”]?\s*$', og_title, re.DOTALL)
                     if m:
-                        brand = m.group(1).strip()
+                        brand = _strip_emojis_and_noise(m.group(1))
                         raw_caption = m.group(2).strip()
-                    if raw_caption:
-                        for line in re.split(r"[\n\r|•]+", re.sub(r"#[a-zA-Z0-9_]+", " ", raw_caption)):
-                            cand = " ".join(line.split()).strip()
-                            if len(cand) >= 4:
-                                title = cand
-                                break
 
             if not login_wall:
-                title = html_lib.unescape(
-                    title
-                    or ld.get("title")
-                    or meta.get("og:title")
-                    or meta.get("twitter:title")
-                    or " ".join(parser.h1_parts)
-                    or " ".join(parser.title_parts)
-                    or ""
-                ).strip()
-                description = html_lib.unescape(
-                    description
-                    or raw_caption
-                    or ld.get("description")
-                    or meta.get("og:description")
-                    or meta.get("description")
-                    or meta.get("twitter:description")
-                    or " ".join(parser.text_snippets[:12])
-                    or ""
-                ).strip()
-                brand = html_lib.unescape(
+                parsed_caption = _parse_rich_caption(raw_caption or _decode_entities(meta.get("og:description") or ""))
+                if is_instagram and parsed_caption["title"]:
+                    title = parsed_caption["title"]
+                    if parsed_caption["description"]:
+                        description = parsed_caption["description"]
+                if not title:
+                    title = _strip_emojis_and_noise(
+                        str(ld.get("title") or meta.get("og:title") or meta.get("twitter:title")
+                            or " ".join(parser.h1_parts) or " ".join(parser.title_parts) or "")
+                    )
+                if not description:
+                    description = parsed_caption["description"] or _strip_emojis_and_noise(
+                        str(ld.get("description") or meta.get("og:description") or meta.get("description")
+                            or meta.get("twitter:description") or " ".join(parser.text_snippets[:12]) or "")
+                    )
+                brand = (
                     brand
-                    or ld.get("brand")
-                    or meta.get("product:brand")
-                    or ("" if is_instagram else meta.get("og:site_name") or "")
-                ).strip()
-                color = html_lib.unescape(ld.get("color") or meta.get("product:color") or "").strip()
-                fabric = html_lib.unescape(ld.get("fabric") or meta.get("product:material") or "").strip()
+                    or _strip_emojis_and_noise(str(ld.get("brand") or meta.get("product:brand") or ""))
+                    or parsed_caption["brand_hint"]
+                    or ("" if is_instagram else _strip_emojis_and_noise(meta.get("og:site_name") or ""))
+                )
+                color = _strip_emojis_and_noise(str(ld.get("color") or meta.get("product:color") or "")) or parsed_caption["color"]
+                fabric = _strip_emojis_and_noise(str(ld.get("fabric") or meta.get("product:material") or "")) or parsed_caption["fabric"]
+                pattern_attr = parsed_caption["pattern"]
+                sub_hint = parsed_caption["sub_hint"]
 
                 for key in ("og:image:secure_url", "og:image", "twitter:image", "twitter:image:src", "image"):
                     if meta.get(key):
@@ -507,7 +619,7 @@ def extract_url_with_images(
                     price = price or p_txt
                     mrp = mrp or mrp_txt
 
-                plain_corpus = f"{title} {brand} {description} {raw_caption}"
+                plain_corpus = f"{title} {brand} {description} {parsed_caption['corpus']}"
     except ValueError:
         raise
     except Exception as exc:
@@ -533,7 +645,7 @@ def extract_url_with_images(
     allowed = SERVICE_CATEGORIES if target_type == "service" else PRODUCT_CATEGORIES
     predicted_cat, conf, top_preds = classify_text(state, plain_corpus or f"{title} {final_url}", allowed)
     toks = [t for t in tokenize(title) if len(t) >= 3]
-    sub_cat = " ".join(toks[:2]).title() if toks else predicted_cat
+    sub_cat = sub_hint or (" ".join(toks[:2]).title() if toks else predicted_cat)
 
     fetched_images: List[Dict[str, str]] = []
     if include_images and not login_wall:
@@ -557,6 +669,10 @@ def extract_url_with_images(
             images_count=len(fetched_images),
         )
 
+    attrs: Dict[str, str] = {}
+    if pattern_attr:
+        attrs["pattern"] = pattern_attr
+
     out: Dict[str, Any] = {
         "title": "" if login_wall else title,
         "brand": "" if login_wall else brand,
@@ -567,6 +683,7 @@ def extract_url_with_images(
         "mrp": None if login_wall else mrp,
         "color": color[:40] if color else "Standard",
         "fabric": fabric[:60] if fabric else "Standard",
+        "attributes": attrs,
         "imageUrl": "" if login_wall else (image_candidates[0][:800] if image_candidates else ""),
         "imageUrls": [] if login_wall else image_candidates[:MAX_EXTRACTED_IMAGES],
         "photoAutoFetched": bool(fetched_images),

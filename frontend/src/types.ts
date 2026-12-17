@@ -392,6 +392,325 @@ export function getCategoryMeta(category?: string | null): CategoryTileMeta {
   return CATEGORY_TILES.find((c) => c.id === normalized) || CATEGORY_TILES[0];
 }
 
+export interface CategoryAttributeField {
+  key: string;
+  label: string;
+  type: 'text' | 'month' | 'select';
+  required?: boolean;
+  placeholder?: string;
+  options?: readonly string[];
+}
+
+export const CATEGORY_ATTRIBUTE_SCHEMAS: Record<
+  ProductCategory,
+  readonly CategoryAttributeField[]
+> = {
+  'Health & Wellness': [
+    {
+      key: 'batchNumber',
+      label: 'Batch / Lot Number',
+      type: 'text',
+      required: true,
+      placeholder: 'e.g. PCM-2026-B4',
+    },
+    {
+      key: 'mfgDate',
+      label: 'Mfg Date (MM/YYYY)',
+      type: 'month',
+      placeholder: 'e.g. 2026-01',
+    },
+    {
+      key: 'expiryDate',
+      label: 'Expiry Date',
+      type: 'month',
+      required: true,
+      placeholder: 'e.g. 2027-12',
+    },
+    {
+      key: 'prescriptionType',
+      label: 'Rx / Schedule Type',
+      type: 'select',
+      options: [
+        'OTC (No Prescription)',
+        'Rx Prescription Required',
+        'Ayurvedic / Herbal',
+        'Medical Device / Equipment',
+      ],
+    },
+    {
+      key: 'composition',
+      label: 'Active Composition / Dosage',
+      type: 'text',
+      placeholder: 'e.g. Paracetamol IP 650 mg',
+    },
+  ],
+  'Groceries & Essentials': [
+    {
+      key: 'expiryDate',
+      label: 'Expiry / Best Before Date',
+      type: 'month',
+      required: true,
+      placeholder: 'e.g. 2027-06',
+    },
+    {
+      key: 'mfgDate',
+      label: 'Packed / Mfg Date',
+      type: 'month',
+      placeholder: 'e.g. 2026-12',
+    },
+    {
+      key: 'dietaryType',
+      label: 'Food / Dietary Type',
+      type: 'select',
+      options: [
+        'Vegetarian (Green Dot)',
+        'Vegan / Cold-Pressed',
+        'Non-Vegetarian',
+        'Household / Non-Food',
+      ],
+    },
+    {
+      key: 'fssaiLicense',
+      label: 'FSSAI / Origin Note',
+      type: 'text',
+      placeholder: 'e.g. FSSAI 10012022000123 · Unpolished',
+    },
+  ],
+  'Beauty & Personal Care': [
+    {
+      key: 'expiryDate',
+      label: 'Expiry / Use Before',
+      type: 'month',
+      required: true,
+      placeholder: 'e.g. 2028-03',
+    },
+    {
+      key: 'batchNumber',
+      label: 'Batch / Lot Code',
+      type: 'text',
+      placeholder: 'e.g. SKN-8841',
+    },
+    {
+      key: 'skinType',
+      label: 'Suitable Skin / Hair Type',
+      type: 'select',
+      options: [
+        'All Skin / Hair Types',
+        'Oily / Acne-Prone',
+        'Dry / Sensitive',
+        'Normal / Combination',
+      ],
+    },
+  ],
+  'Apparel & Fashion': [
+    {
+      key: 'pattern',
+      label: 'Print / Work / Pattern',
+      type: 'text',
+      placeholder: 'e.g. Leaf Print, Zari Woven, Solid',
+    },
+    {
+      key: 'fitType',
+      label: 'Fit / Cut Style',
+      type: 'select',
+      options: [
+        'Regular Fit',
+        'Relaxed / A-Line',
+        'Slim Fit',
+        'Free Size Drape',
+        'Tailored Fit',
+      ],
+    },
+    {
+      key: 'washCare',
+      label: 'Wash & Care',
+      type: 'select',
+      options: ['Gentle Machine Wash', 'Hand Wash Cold', 'Dry Clean Only'],
+    },
+    {
+      key: 'occasion',
+      label: 'Occasion',
+      type: 'text',
+      placeholder: 'e.g. Daily Wear, Festive, Office',
+    },
+  ],
+  'Mobiles & Tablets': [
+    {
+      key: 'ramProcessor',
+      label: 'RAM & Processor',
+      type: 'text',
+      placeholder: 'e.g. 8 GB RAM · Snapdragon 8 Gen 3',
+    },
+    {
+      key: 'warrantyPeriod',
+      label: 'Brand Warranty',
+      type: 'select',
+      options: [
+        '1 Year Brand Warranty',
+        '2 Years Brand Warranty',
+        '6 Months Warranty',
+        'No Warranty (Accessory)',
+      ],
+    },
+    {
+      key: 'modelNumber',
+      label: 'Model Name / Code',
+      type: 'text',
+      placeholder: 'e.g. A3102 / SM-S931B',
+    },
+  ],
+  'Electronics & Audio': [
+    {
+      key: 'warrantyPeriod',
+      label: 'Warranty Coverage',
+      type: 'select',
+      options: [
+        '1 Year Brand Warranty',
+        '2 Years Brand Warranty',
+        '6 Months Warranty',
+        'No Warranty',
+      ],
+    },
+    {
+      key: 'connectivity',
+      label: 'Connectivity / Ports',
+      type: 'text',
+      placeholder: 'e.g. Bluetooth 5.3, USB-C, Wi-Fi 6',
+    },
+    {
+      key: 'batteryRating',
+      label: 'Battery / Wattage Spec',
+      type: 'text',
+      placeholder: 'e.g. 40 Hr Battery / 65W PD',
+    },
+  ],
+  'TVs & Appliances': [
+    {
+      key: 'energyRating',
+      label: 'BEE Star / Energy Rating',
+      type: 'select',
+      options: ['5 Star Inverter', '4 Star', '3 Star', '2 Star', 'Not Applicable'],
+    },
+    {
+      key: 'warrantyPeriod',
+      label: 'Product & Compressor Warranty',
+      type: 'text',
+      placeholder: 'e.g. 1 Yr Comprehensive + 10 Yr Compressor',
+    },
+    {
+      key: 'installationType',
+      label: 'Installation Support',
+      type: 'select',
+      options: [
+        'Free Standard Installation',
+        'Paid Brand Installation',
+        'Plug & Play (No Install Needed)',
+      ],
+    },
+  ],
+  'Home & Kitchen': [
+    {
+      key: 'capacitySize',
+      label: 'Capacity / Dimensions',
+      type: 'text',
+      placeholder: 'e.g. 1.5 Litre / 24 cm',
+    },
+    {
+      key: 'warrantyPeriod',
+      label: 'Warranty',
+      type: 'select',
+      options: ['1 Year Warranty', '2 Years Warranty', '6 Months Warranty', 'No Warranty'],
+    },
+    {
+      key: 'foodGrade',
+      label: 'Grade / Safety',
+      type: 'text',
+      placeholder: 'e.g. Food-Grade 304 Steel / BPA-Free',
+    },
+  ],
+  'Furniture & Decor': [
+    {
+      key: 'dimensions',
+      label: 'Dimensions (L × W × H)',
+      type: 'text',
+      placeholder: 'e.g. 180 × 90 × 75 cm',
+    },
+    {
+      key: 'assemblyType',
+      label: 'Assembly Included',
+      type: 'select',
+      options: ['Free Carpenter Assembly', 'DIY Assembly (Tools Included)', 'Pre-Assembled'],
+    },
+    {
+      key: 'warrantyPeriod',
+      label: 'Warranty',
+      type: 'text',
+      placeholder: 'e.g. 1 Year Termite & Frame Warranty',
+    },
+  ],
+  'Sports & Mobility': [
+    {
+      key: 'weightDimension',
+      label: 'Weight / Frame Size',
+      type: 'text',
+      placeholder: 'e.g. 10 kg Pair / 27.5T Alloy Frame',
+    },
+    {
+      key: 'skillLevel',
+      label: 'Grade / Level',
+      type: 'select',
+      options: ['Beginner / Home', 'Intermediate', 'Pro / Match Grade'],
+    },
+    {
+      key: 'warrantyPeriod',
+      label: 'Warranty',
+      type: 'text',
+      placeholder: 'e.g. 6 Months Warranty',
+    },
+  ],
+  'Toys & Baby Care': [
+    {
+      key: 'ageGroup',
+      label: 'Recommended Age',
+      type: 'select',
+      required: true,
+      options: ['0–12 Months', '1–3 Years', '3–6 Years', '6–12 Years', '12+ Years'],
+    },
+    {
+      key: 'expiryDate',
+      label: 'Expiry Date (if diapers/wipes/food)',
+      type: 'month',
+      placeholder: 'Optional unless consumable',
+    },
+    {
+      key: 'safetyStandard',
+      label: 'Safety Certification',
+      type: 'text',
+      placeholder: 'e.g. BIS Approved · Non-Toxic BPA-Free',
+    },
+  ],
+  'Books, Stationery & Auto': [
+    {
+      key: 'authorOrFit',
+      label: 'Author / Vehicle Fitment',
+      type: 'text',
+      placeholder: 'e.g. James Clear / Universal Bikes',
+    },
+    {
+      key: 'editionFormat',
+      label: 'Edition / Type',
+      type: 'select',
+      options: ['Paperback', 'Hardcover', 'Box Set', 'Stationery Pack', 'OEM Auto Accessory'],
+    },
+    {
+      key: 'isbnOrCode',
+      label: 'ISBN / Part Code',
+      type: 'text',
+      placeholder: 'e.g. ISBN 978-1847941831 / OEM-224',
+    },
+  ],
+};
+
 export interface VariantModeInference {
   singleVariant: boolean;
   defaultOption: GarmentSize;
@@ -851,6 +1170,7 @@ export interface Product {
   sizeStock: SizeStockMap;
   color: string;
   fabric: string;
+  attributes?: Record<string, string>;
   imageUrl: string;
   imageUrls: string[];
   status: 'active' | 'paused';

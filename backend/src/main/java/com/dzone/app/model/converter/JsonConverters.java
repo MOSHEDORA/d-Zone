@@ -62,6 +62,28 @@ public final class JsonConverters {
     }
 
     @Converter
+    public static class StringMapConverter implements AttributeConverter<Map<String, String>, String> {
+        @Override
+        public String convertToDatabaseColumn(Map<String, String> attribute) {
+            try {
+                return MAPPER.writeValueAsString(attribute == null ? Map.of() : attribute);
+            } catch (JsonProcessingException e) {
+                return "{}";
+            }
+        }
+
+        @Override
+        public Map<String, String> convertToEntityAttribute(String dbData) {
+            if (dbData == null || dbData.isBlank()) return new LinkedHashMap<>();
+            try {
+                return MAPPER.readValue(dbData, new TypeReference<>() {});
+            } catch (Exception e) {
+                return new LinkedHashMap<>();
+            }
+        }
+    }
+
+    @Converter
     public static class ObjectMapConverter implements AttributeConverter<Map<String, Object>, String> {
         @Override
         public String convertToDatabaseColumn(Map<String, Object> attribute) {

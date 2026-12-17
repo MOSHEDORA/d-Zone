@@ -72,6 +72,7 @@ import {
   recordOrderCancellation,
 } from '../lib/commerceOpsClient';
 import {
+  CATEGORY_ATTRIBUTE_SCHEMAS,
   CATEGORY_TILES,
   getCategoryMeta,
   getProductImages,
@@ -180,6 +181,7 @@ function createInitialProductForm(
     sizeStock: { [inferred.defaultOption]: 1 },
     color: '',
     fabric: '',
+    attributes: {},
     imageUrls: [],
     status: 'active',
   };
@@ -760,6 +762,7 @@ export function SellerDashboard({
       sizeStock: existingSizeStock,
       color: prod.color,
       fabric: prod.fabric,
+      attributes: prod.attributes || {},
       imageUrls: existingImages,
       status: prod.status,
     });
@@ -948,6 +951,9 @@ export function SellerDashboard({
       mrp: rawDraft.mrp ?? rawDraft.price ?? prev.mrp,
       color: rawDraft.color ?? prev.color,
       fabric: rawDraft.fabric ?? prev.fabric,
+      attributes: rawDraft.attributes
+        ? { ...(prev.attributes || {}), ...rawDraft.attributes }
+        : prev.attributes || {},
       sizes: nextSizes,
       sizeStock: nextSizeStock,
       imageUrls: nextImages,
@@ -1023,6 +1029,7 @@ export function SellerDashboard({
         mrp: extracted.mrp ?? extracted.price ?? productForm.mrp,
         color: extracted.color || productForm.color,
         fabric: extracted.fabric || productForm.fabric,
+        attributes: extracted.attributes || productForm.attributes,
         imageUrls: uploadedRefs.length > 0 ? uploadedRefs : productForm.imageUrls,
       });
 
@@ -1082,6 +1089,7 @@ export function SellerDashboard({
       mrp: Number.isFinite(mrpCandidate) && mrpCandidate >= price ? mrpCandidate : price,
       color: (rawDraft.color || 'Standard').trim(),
       fabric: (rawDraft.fabric || 'Standard').trim(),
+      attributes: rawDraft.attributes || {},
       sizes,
       sizeStock,
       imageUrls,
@@ -2136,12 +2144,31 @@ export function SellerDashboard({
                         );
                         const handlePickCategory = (nextCat: ProductCategory) => {
                           setCategorySearchInput(nextCat);
+                          const allowedAttrKeys = new Set(
+                            (CATEGORY_ATTRIBUTE_SCHEMAS[nextCat] || []).map((f) => f.key)
+                          );
+                          const nextPools = buildProductSuggestionPools(
+                            sellerProducts,
+                            onlineCatalogItems,
+                            nextCat
+                          );
+                          const subValidSet = new Set(
+                            nextPools.subCategories.map((s) => s.value.toLowerCase())
+                          );
                           setProductForm((prev) => {
+                            const keptAttrs: Record<string, string> = {};
+                            for (const [k, v] of Object.entries(prev.attributes || {})) {
+                              if (allowedAttrKeys.has(k) && v) keptAttrs[k] = v;
+                            }
+                            const keepSub =
+                              prev.subCategory && subValidSet.has(prev.subCategory.toLowerCase())
+                                ? prev.subCategory
+                                : '';
                             if (!editingProductId) {
                               const inferred = inferDefaultVariantMode(
                                 nextCat,
                                 prev.title,
-                                prev.subCategory
+                                keepSub
                               );
                               const keepQty = Math.max(
                                 1,
@@ -2154,11 +2181,18 @@ export function SellerDashboard({
                               return {
                                 ...prev,
                                 category: nextCat,
+                                subCategory: keepSub,
+                                attributes: keptAttrs,
                                 sizes: [inferred.defaultOption],
                                 sizeStock: { [inferred.defaultOption]: keepQty },
                               };
                             }
-                            return { ...prev, category: nextCat };
+                            return {
+                              ...prev,
+                              category: nextCat,
+                              subCategory: keepSub,
+                              attributes: keptAttrs,
+                            };
                           });
                           if (!editingProductId) {
                             setVariantModeTouched(false);
@@ -2388,6 +2422,71 @@ export function SellerDashboard({
                           </select>
                         </div>
                       </div>
+
+                      {/* Dynamic Category-Specific Attributes (e.g. Batch & Expiry for Medicines, Expiry for Groceries, Fit & Wash Care for Apparel) */}
+                      {(() => {
+                        const categoryFields =
+                          CATEGORY_ATTRIBUTE_SCHEMAS[productForm.category] || [];
+                        if (categoryFields.length === 0) return null;
+                        return (
+                          <div className="border border-[#E7E3DC] bg-[#FAF9F7] p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-[#171514]">
+                                {formCategoryMeta.shortTitle} Specific Details
+                              </span>
+                              <span className="text-[11px] text-[#6A625A]">
+                                Tailored fields for {productForm.category}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                              {categoryFields.map((field) => {
+                                const val = productForm.attributes?.[field.key] || '';
+                                const updateAttr = (nextVal: string) =>
+                                  setProductForm((prev) => ({
+                                    ...prev,
+                                    attributes: {
+                                      ...(prev.attributes || {}),
+                                      [field.key]: nextVal,
+                                    },
+                                  }));
+                                return (
+                                  <div key={field.key}>
+                                    <label className="block text-xs font-medium text-[#4A453F] mb-1">
+                                      {field.label}
+                                      {field.required ? ' *' : ''}
+                                    </label>
+                                    {field.type === 'select' && field.options ? (
+                                      <select
+                                        required={field.required}
+                                        value={val}
+                                        onChange={(e) => updateAttr(e.target.value)}
+                                        className="w-full min-h-[42px] px-3 py-2 text-sm border border-[#DCD5CA] bg-white focus:border-[#171514] focus:outline-none"
+                                      >
+                                        <option value="">Select {field.label}...</option>
+                                        {field.options.map((opt) => (
+                                          <option key={opt} value={opt}>
+                                            {opt}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : (
+                                      <input
+                                        type={field.type === 'month' ? 'month' : 'text'}
+                                        required={field.required}
+                                        maxLength={100}
+                                        value={val}
+                                        onChange={(e) => updateAttr(e.target.value)}
+                                        placeholder={field.placeholder || ''}
+                                        className="w-full min-h-[42px] px-3 py-2 text-sm bg-white border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Smart Single-Variant (Free Size / Standard) OR Multi-Option Stock Matrix */}
                       <div className="border border-[#E7E3DC] bg-[#FAF9F7] p-4 space-y-4">

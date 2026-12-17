@@ -27,6 +27,7 @@ export interface ProductAgentDraft {
   mrp?: number;
   color?: string;
   fabric?: string;
+  attributes?: Record<string, string>;
   sizes?: GarmentSize[];
   sizeStock?: SizeStockMap;
   imageUrls?: string[];

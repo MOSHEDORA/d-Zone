@@ -483,10 +483,10 @@ public class CatalogMlService {
                             rawCaption = mTitle.group(2).trim();
                         }
                         if (!rawCaption.isBlank()) {
-                            String noTags = rawCaption.replaceAll("#[a-zA-Z0-9_]+", " ").trim();
+                            String noTags = unescapeHtml(rawCaption).replaceAll("(?i)(?:^|\\s)#[a-z][a-z0-9_]+", " ").trim();
                             for (String line : noTags.split("[\\r\\n|•]+")) {
-                                String cand = line.replaceAll("\\s+", " ").trim();
-                                if (cand.length() >= 4) {
+                                String cand = stripEmojisAndNoise(line);
+                                if (cand.length() >= 4 && !cand.toLowerCase().startsWith("only ₹")) {
                                     title = cand;
                                     break;
                                 }
@@ -506,13 +506,13 @@ public class CatalogMlService {
                         ));
                     }
                     if (description.isBlank()) {
-                        description = unescapeHtml(firstNonBlank(
+                        description = stripEmojisAndNoise(firstNonBlank(
                                 rawCaption,
                                 str(ld.get("description")),
                                 meta.get("og:description"),
                                 meta.get("description"),
                                 meta.get("twitter:description")
-                        ));
+                        )).replaceAll("(?i)(?:^|\\s)#[a-z][a-z0-9_]+", " ").replaceAll("\\s+", " ").trim();
                     }
                     if (brand.isBlank()) {
                         brand = unescapeHtml(firstNonBlank(
@@ -1480,8 +1480,47 @@ public class CatalogMlService {
 
     private String unescapeHtml(String s) {
         if (s == null || s.isEmpty()) return "";
-        return s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
-                .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">").trim();
+        String cur = s;
+        for (int pass = 0; pass < 3; pass++) {
+            String prev = cur;
+            cur = cur.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+                    .replace("&#x27;", "'").replace("&apos;", "'")
+                    .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ");
+            Matcher hex = Pattern.compile("&#x([0-9a-fA-F]{2,6});").matcher(cur);
+            StringBuilder sbHex = new StringBuilder();
+            while (hex.find()) {
+                try {
+                    int cp = Integer.parseInt(hex.group(1), 16);
+                    hex.appendReplacement(sbHex, Matcher.quoteReplacement(new String(Character.toChars(cp))));
+                } catch (Exception e) {
+                    hex.appendReplacement(sbHex, " ");
+                }
+            }
+            hex.appendTail(sbHex);
+            cur = sbHex.toString();
+
+            Matcher dec = Pattern.compile("&#(\\d{2,7});").matcher(cur);
+            StringBuilder sbDec = new StringBuilder();
+            while (dec.find()) {
+                try {
+                    int cp = Integer.parseInt(dec.group(1), 10);
+                    dec.appendReplacement(sbDec, Matcher.quoteReplacement(new String(Character.toChars(cp))));
+                } catch (Exception e) {
+                    dec.appendReplacement(sbDec, " ");
+                }
+            }
+            dec.appendTail(sbDec);
+            cur = sbDec.toString();
+            if (cur.equals(prev)) break;
+        }
+        return cur.trim();
+    }
+
+    private String stripEmojisAndNoise(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String cleaned = unescapeHtml(s).replaceAll("&\\s*;", " ");
+        cleaned = cleaned.replaceAll("[\\x{10000}-\\x{10FFFF}\\u2600-\\u27BF\\uFE0F]", " ");
+        return cleaned.replaceAll("\\s+", " ").replaceAll("^[ .,:;!•|\\-]+|[ .,:;!•|\\-]+$", "").trim();
     }
 
     private String domainBrand(String host) {

@@ -185,6 +185,7 @@ export interface ProductFormInput {
   sizeStock: SizeStockMap;
   color: string;
   fabric: string;
+  attributes?: Record<string, string>;
   imageUrl?: string;
   imageUrls: string[];
   status: 'active' | 'paused';

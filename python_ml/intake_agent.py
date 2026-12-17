@@ -15,7 +15,7 @@ from nb_classifier import (
     classify_text,
     record_signal,
 )
-from url_extractor import extract_url_with_images
+from url_extractor import _parse_rich_caption, extract_price_from_text, extract_url_with_images
 
 
 def _infer_default_variant(category: str, title: str) -> str:
@@ -114,6 +114,12 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
                     val = str(extracted.get(field) or "").strip()
                     if val and not draft.get(field):
                         draft[field] = val
+                if isinstance(extracted.get("attributes"), dict) and extracted["attributes"]:
+                    existing_attrs = dict(draft.get("attributes") or {})
+                    for ak, av in extracted["attributes"].items():
+                        if av and not existing_attrs.get(ak):
+                            existing_attrs[ak] = av
+                    draft["attributes"] = existing_attrs
                 for num_field in ("price", "mrp"):
                     n = extracted.get(num_field)
                     if isinstance(n, (int, float)) and n > 0 and not draft.get(num_field):
@@ -131,7 +137,7 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
         except ValueError as err:
             url_note = f"Note: {err} "
 
-    price_match = re.search(r"(?:₹|rs\.?|inr|\bprice\b|\bsalary\b|\bamount\b)\s*(\d{2,7})", last_user_msg, re.IGNORECASE)
+    price_match = re.search(r"(?:₹|rs\.?|inr|only\s*₹?|\bprice\b|\bsalary\b|\bamount\b)\s*(\d{2,7})", re.sub(r"&#x20b9;", "₹", last_user_msg, flags=re.IGNORECASE), re.IGNORECASE)
     if price_match:
         val = int(price_match.group(1))
         if mode == "employee":
@@ -144,18 +150,26 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
 
     if mode == "product":
         if last_user_msg and not draft.get("title"):
-            cleaned = re.sub(r"https?://[^\s]+", "", last_user_msg).strip()[:90]
+            parsed_msg = _parse_rich_caption(re.sub(r"https?://[^\s]+", "", last_user_msg).strip())
+            cleaned = (parsed_msg.get("title") or "").strip()[:110]
             if cleaned:
                 draft["title"] = cleaned
-                cat, _, _ = classify_text(state, cleaned, PRODUCT_CATEGORIES)
+                cat, _, _ = classify_text(state, parsed_msg.get("corpus") or cleaned, PRODUCT_CATEGORIES)
                 draft.setdefault("category", cat)
-                draft.setdefault("brand", "D-Zone Select")
-                draft.setdefault("subCategory", cat)
-                draft.setdefault("description", f"Quality product listed via DORA Python ML Intake: {cleaned[:180]}")
+                draft.setdefault("brand", parsed_msg.get("brand_hint") or "D-Zone Select")
+                draft.setdefault("subCategory", parsed_msg.get("sub_hint") or cat)
+                draft.setdefault("description", parsed_msg.get("description") or f"Quality product listed via DORA Python ML Intake: {cleaned[:180]}")
+                p_txt, mrp_txt = extract_price_from_text(last_user_msg)
+                if p_txt and not draft.get("price"):
+                    draft["price"] = p_txt
+                if mrp_txt and not draft.get("mrp"):
+                    draft["mrp"] = mrp_txt
                 draft.setdefault("price", 999)
-                draft.setdefault("mrp", 1499)
-                draft.setdefault("color", "Standard")
-                draft.setdefault("fabric", "Standard")
+                draft.setdefault("mrp", max(int(draft.get("price") or 999), 1499))
+                draft.setdefault("color", parsed_msg.get("color") or "Standard")
+                draft.setdefault("fabric", parsed_msg.get("fabric") or "Standard")
+                if parsed_msg.get("pattern"):
+                    draft.setdefault("attributes", {})["pattern"] = parsed_msg["pattern"]
         if not draft.get("sizes") or not draft.get("sizeStock"):
             cat = str(draft.get("category") or "Apparel & Fashion")
             opt = _infer_default_variant(cat, str(draft.get("title") or ""))

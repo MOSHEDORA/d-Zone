@@ -32,6 +32,7 @@ export interface ExtractedUrlData {
   mrp?: number | null;
   color?: string;
   fabric?: string;
+  attributes?: Record<string, string>;
   imageUrl?: string;
   imageUrls?: string[];
   fetchedImage?: { mimeType: string; base64: string };

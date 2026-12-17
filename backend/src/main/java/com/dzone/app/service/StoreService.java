@@ -249,6 +249,20 @@ public class StoreService {
             p.setImageUrls(new ArrayList<>(List.of(p.getImageUrl())));
         }
 
+        if (body.get("attributes") instanceof Map<?, ?> rawAttrs) {
+            Map<String, String> cleanAttrs = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : rawAttrs.entrySet()) {
+                String k = clamp(str(entry.getKey()), 40);
+                String v = clamp(str(entry.getValue()), 120);
+                if (!k.isBlank() && !v.isBlank()) {
+                    cleanAttrs.put(k, v);
+                }
+            }
+            p.setAttributes(cleanAttrs);
+        } else if (p.getAttributes() == null) {
+            p.setAttributes(new LinkedHashMap<>());
+        }
+
         ProductEntity saved = productRepo.save(p);
         sse.publish("products", null);
         return saved;

@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fetchReviews, fetchSellerScores } from '../lib/commerceOpsClient';
 import { formatINR, getDiscountPercent } from '../lib/format';
 import {
+  CATEGORY_ATTRIBUTE_SCHEMAS,
   getCategoryMeta,
   getFirstInStockSize,
   getProductImages,
@@ -382,6 +383,19 @@ export function ProductDetailModal({
                     <span className="text-[#6A625A]">Sold by: </span>
                     <span className="text-[#171514] font-medium">{product.storeName}</span>
                   </div>
+                  {product.attributes &&
+                    Object.entries(product.attributes).map(([attrKey, attrVal]) => {
+                      if (!attrVal) return null;
+                      const schema =
+                        CATEGORY_ATTRIBUTE_SCHEMAS[normalizeCategory(product.category)] || [];
+                      const label = schema.find((f) => f.key === attrKey)?.label || attrKey;
+                      return (
+                        <div key={attrKey}>
+                          <span className="text-[#6A625A]">{label}: </span>
+                          <span className="text-[#171514] font-medium">{attrVal}</span>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
 

@@ -157,6 +157,41 @@ class UrlAutofillAndTrainingTests {
             assertTrue(statusJson.get("learnedRulesCount").asInt() >= 2);
             assertTrue(statusJson.get("recentUrls").size() >= 1);
             assertEquals("Kalanjali Banarasi Zari Silk Saree", statusJson.get("recentUrls").get(0).get("title").asText());
+
+            // 5. Instagram OG caption with HTML hex entities (&#x2728;, &#x20b9;450) parses cleanly without '& ;'
+            String igHtml = """
+                    <!doctype html>
+                    <html>
+                    <head>
+                      <meta property="og:title" content="DivineFashions on Instagram: &quot;&#x2728; Charcoal Bloom Rayon 2-Piece Set &#x2728;&quot;" />
+                      <meta property="og:description" content="&#x2728; Charcoal Bloom Rayon 2-Piece Set &#x2728;&#10;&#x1f5a4; Soft &amp; breathable rayon fabric&#10;&#x1f33f; Elegant all-over leaf print&#10;&#x1f4b0; Only &#x20b9;450&#10;#RayonKurti #KurtaSet #DailyWear #DivineFashions" />
+                      <meta property="og:image" content="https://instagram.example.com/set.png" />
+                    </head>
+                    </html>
+                    """;
+            catalogMlService.setTestTransport((rawUrl, ua, accept, maxBytes) -> {
+                if (rawUrl.endsWith(".png")) {
+                    return new CatalogMlService.FetchedBytes(rawUrl, "image/png", ONE_BY_ONE_PNG);
+                }
+                return new CatalogMlService.FetchedBytes(rawUrl, "text/html; charset=utf-8",
+                        igHtml.getBytes(StandardCharsets.UTF_8));
+            });
+
+            MvcResult igRes = mockMvc.perform(post("/api/pymodel/extract-url")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "url", "https://www.instagram.com/p/C9TestSet123/",
+                                    "targetType", "product",
+                                    "includeImages", true
+                            ))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.title").value("Charcoal Bloom Rayon 2-Piece Set"))
+                    .andExpect(jsonPath("$.brand").value("DivineFashions"))
+                    .andExpect(jsonPath("$.price").value(450))
+                    .andReturn();
+            String igBody = igRes.getResponse().getContentAsString();
+            assertFalse(igBody.contains("& ;"), "Title/description must not contain broken entity remnants");
         } finally {
             catalogMlService.setTestTransport(null);
         }

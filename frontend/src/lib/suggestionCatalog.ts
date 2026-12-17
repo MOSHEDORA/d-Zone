@@ -215,6 +215,11 @@ export const CURATED_SUBCATEGORIES_BY_CATEGORY: Record<ProductCategory, readonly
     'Educational Stem Kits',
   ],
   'Health & Wellness': [
+    'Tablets & Capsules',
+    'Syrups & Suspensions',
+    'Pain Relief, Ointment & Gel',
+    'Eyedrops & Nasal Care',
+    'First Aid & Antiseptic',
     'Blood Pressure Monitor',
     'Glucometer & Test Strips',
     'Pulse Oximeter & Thermometer',
@@ -223,7 +228,6 @@ export const CURATED_SUBCATEGORIES_BY_CATEGORY: Record<ProductCategory, readonly
     'Multivitamins & Omega-3',
     'Ayurvedic & Immunity',
     'Nebulizer & Vaporizer',
-    'First Aid & Bandages',
   ],
   'Books, Stationery & Auto': [
     'Full-Face Helmet',
@@ -503,18 +507,18 @@ export function buildProductSuggestionPools(
       else subCatSecondary.push(opt);
     }
   }
-  if (activeCat && CURATED_SUBCATEGORIES_BY_CATEGORY[activeCat]) {
-    for (const sc of CURATED_SUBCATEGORIES_BY_CATEGORY[activeCat]) {
+  if (activeCat) {
+    for (const sc of CURATED_SUBCATEGORIES_BY_CATEGORY[activeCat] || []) {
       subCatPrimary.push({ value: sc, meta: activeCat, group: 'Sub-Category' });
     }
-  }
-  for (const cat of VALID_CATEGORIES) {
-    if (cat === activeCat) continue;
-    for (const sc of CURATED_SUBCATEGORIES_BY_CATEGORY[cat] || []) {
-      subCatSecondary.push({ value: sc, meta: cat, group: 'Sub-Category' });
+  } else {
+    for (const cat of VALID_CATEGORIES) {
+      for (const sc of CURATED_SUBCATEGORIES_BY_CATEGORY[cat] || []) {
+        subCatSecondary.push({ value: sc, meta: cat, group: 'Sub-Category' });
+      }
     }
   }
-  const subCategories = dedupOptions([...subCatPrimary, ...subCatSecondary]);
+  const subCategories = dedupOptions(activeCat && subCatPrimary.length > 0 ? subCatPrimary : [...subCatPrimary, ...subCatSecondary]);
 
   // 3. Brands (selected category first)
   const brandPrimary: SuggestionOption[] = [];
@@ -564,15 +568,45 @@ export function buildProductSuggestionPools(
   }
   const titles = dedupOptions([...titlePrimary, ...titleSecondary]);
 
-  // 5. Colors / Finishes (live products first, then extracted from titles/details, then standard retail palette)
+  // 5. Colors / Finishes / Category Variants
   const colorList: SuggestionOption[] = [];
   for (const p of liveProducts) {
-    if (p.color?.trim()) {
-      colorList.push({ value: p.color.trim(), meta: normalizeCategory(p.category), group: 'Color' });
+    const pCat = normalizeCategory(p.category);
+    if ((!activeCat || pCat === activeCat) && p.color?.trim()) {
+      colorList.push({ value: p.color.trim(), meta: pCat, group: 'Option' });
     }
   }
-  for (const c of STANDARD_RETAIL_COLORS) {
-    colorList.push({ value: c, group: 'Color' });
+  if (activeCat === 'Health & Wellness') {
+    for (const opt of [
+      'Strip of 10 Tablets',
+      'Strip of 15 Tablets',
+      '100 ml Bottle',
+      '200 ml Syrup',
+      'Standard Pack',
+      'Unflavoured',
+      'Herbal Mint',
+      'Lemon',
+    ]) {
+      colorList.push({ value: opt, meta: activeCat, group: 'Variant' });
+    }
+  } else if (activeCat === 'Groceries & Essentials') {
+    for (const opt of [
+      'Classic',
+      'Organic',
+      'Whole Grain',
+      'Cold-Pressed',
+      'Unpolished',
+      'Low Fat',
+      'Sugar-Free',
+      'Masala',
+      'Regular Pack',
+    ]) {
+      colorList.push({ value: opt, meta: activeCat, group: 'Type' });
+    }
+  } else {
+    for (const c of STANDARD_RETAIL_COLORS) {
+      colorList.push({ value: c, group: 'Color' });
+    }
   }
   const colors = dedupOptions(colorList);
 
@@ -595,7 +629,7 @@ export function buildProductSuggestionPools(
       else specSecondary.push(opt);
     }
   }
-  const specs = dedupOptions([...specPrimary, ...specSecondary]);
+  const specs = dedupOptions(activeCat && specPrimary.length > 0 ? specPrimary : [...specPrimary, ...specSecondary]);
 
   // 7. Universal Search Suggestions (Categories + Sub-Categories + Brands + Colors + Titles)
   const universalSearch = dedupOptions([

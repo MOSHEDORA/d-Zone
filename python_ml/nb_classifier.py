@@ -67,7 +67,7 @@ PRODUCT_SEED_KEYWORDS: Dict[str, List[str]] = {
     "Sports & Mobility": ["cycle", "cricket", "dumbbell", "yoga", "gym", "sports", "football", "shoes", "badminton", "fitness"],
     "Toys & Baby Care": ["toy", "baby", "diaper", "stroller", "lego", "doll", "puzzle"],
     "Books, Stationery & Auto": ["book", "pen", "notebook", "helmet", "car", "bike", "stationery", "diary"],
-    "Apparel & Fashion": ["saree", "kurta", "shirt", "dress", "jeans", "tshirt", "lehenga", "dupatta", "jacket", "silk", "cotton", "apparel", "fashion"],
+    "Apparel & Fashion": ["saree", "kurta", "kurti", "kurtaset", "shirt", "dress", "jeans", "tshirt", "lehenga", "dupatta", "jacket", "silk", "cotton", "rayon", "chiffon", "georgette", "anarkali", "palazzo", "ethnic", "ethnicwear", "indianfashion", "womenstyle", "dailywear", "apparel", "fashion", "footwear", "shoes", "sandal"],
 }
 
 SERVICE_KEYWORDS: Dict[str, List[str]] = {
@@ -220,19 +220,17 @@ def classify_text(
         if hits > 0:
             rule_boost[cat] = rule_boost.get(cat, 0.0) + hits * (3.5 if rule.get("kind") == "keyword_rule" else 2.0)
 
-    # 2. Multinomial Naive Bayes log-probability across learned vocabulary
+    # 2. Positive log-evidence scoring (unmatched noise words contribute 0 so large categories aren't penalized)
     nb_counts = state.get("nb_counts", {})
-    nb_totals = state.get("nb_totals", {})
-    vocab_size = max(1, len(state.get("vocab", [])))
     scores: Dict[str, float] = {}
 
     for cat in candidates:
         cat_counts = nb_counts.get(cat, {})
-        denom = float(nb_totals.get(cat, 0)) + vocab_size
         log_score = 0.0
         for tok in tokens:
-            count = float(cat_counts.get(tok, 0)) + 1.0
-            log_score += math.log(count / denom)
+            count = float(cat_counts.get(tok, 0))
+            if count > 0:
+                log_score += math.log(count + 1.0)
         log_score += rule_boost.get(cat, 0.0) * 1.6
         scores[cat] = log_score
 
