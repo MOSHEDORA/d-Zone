@@ -74,6 +74,7 @@ export type AnyAgentDraft =
 export interface FetchedAgentImage {
   mimeType: string;
   base64: string;
+  sourceUrl?: string;
 }
 
 export interface AgentIntakeResponse<TDraft extends AnyAgentDraft = AnyAgentDraft> {
@@ -83,6 +84,7 @@ export interface AgentIntakeResponse<TDraft extends AnyAgentDraft = AnyAgentDraf
   missingFields: string[];
   readyToApply: boolean;
   fetchedImage?: FetchedAgentImage;
+  fetchedImages?: FetchedAgentImage[];
 }
 
 function normalizeAgentErrorMessage(raw: unknown, status: number): string {
@@ -157,5 +159,13 @@ export async function runIntakeAgent<TDraft extends AnyAgentDraft>(params: {
       typeof data.fetchedImage.mimeType === 'string'
         ? data.fetchedImage
         : undefined,
+    fetchedImages: Array.isArray(data.fetchedImages)
+      ? data.fetchedImages.filter(
+          (img): img is FetchedAgentImage =>
+            Boolean(img) &&
+            typeof img.base64 === 'string' &&
+            typeof img.mimeType === 'string'
+        )
+      : undefined,
   };
 }

@@ -9,15 +9,25 @@ import com.dzone.app.repository.CatalogItemRepository;
 import com.dzone.app.repository.MlEventRepository;
 import com.dzone.app.repository.MlRuleRepository;
 import com.dzone.app.repository.VendorLocationRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.File;
 import java.io.FileReader;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
@@ -68,12 +78,34 @@ public class CatalogMlService {
             Map.entry("Gardener, Catering & Event Helper", List.of("gardener", "garden", "catering", "event", "lawn"))
     );
 
+    private static final int MAX_FETCH_BYTES = 1_500_000;
+    private static final int MAX_IMAGE_BYTES = 1_500_000;
+    private static final int MAX_EXTRACTED_IMAGES = 6;
+    private static final int MAX_REDIRECTS = 4;
+    private static final String BROWSER_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    private static final String SOCIAL_OG_UA =
+            "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+    private static final String WHATSAPP_UA = "WhatsApp/2.23.20.0";
+
+    public interface UrlTransport {
+        FetchedBytes fetch(String rawUrl, String userAgent, String accept, int maxBytes) throws Exception;
+    }
+
+    public record FetchedBytes(String finalUrl, String contentType, byte[] bytes) {}
+
     private final CatalogItemRepository catalogRepo;
     private final MlEventRepository eventRepo;
     private final MlRuleRepository ruleRepo;
     private final VendorLocationRepository vendorLocationRepo;
     private final GeoDispatchService geoDispatchService;
     private final AppProperties properties;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(8))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+    private volatile UrlTransport testTransport;
 
     public CatalogMlService(
             CatalogItemRepository catalogRepo,
@@ -89,6 +121,10 @@ public class CatalogMlService {
         this.vendorLocationRepo = vendorLocationRepo;
         this.geoDispatchService = geoDispatchService;
         this.properties = properties;
+    }
+
+    public void setTestTransport(UrlTransport testTransport) {
+        this.testTransport = testTransport;
     }
 
     @PostConstruct
@@ -246,19 +282,35 @@ public class CatalogMlService {
                 feature("kyc_payments", "Vendor KYC & Razorpay Payments", "Compliance", List.of("AdminKycReviewPanel", "GovernmentProofSection"), List.of("/api/kyc/submit", "/api/payments/create-order", "/api/payments/verify"), List.of("vendor_kyc", "payment_ledger"), List.of("Document verification", "HMAC-SHA256 payment signature"), events.size())
         );
 
+        long urlsImportedCount = eventRepo.countByEventType("url_import");
+        List<Map<String, Object>> recentUrls = eventRepo.findTop30ByEventTypeOrderByCreatedAtDesc("url_import")
+                .stream()
+                .limit(12)
+                .map(ev -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("url", ev.getUserEmail());
+                    m.put("domain", ev.getFeatureKey());
+                    m.put("title", ev.getText());
+                    m.put("category", ev.getCategory());
+                    m.put("price", ev.getRating());
+                    m.put("at", ev.getCreatedAt().toString());
+                    return m;
+                })
+                .toList();
+
         String nowIso = Instant.now().toString();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("engine", "D-Zone Java Spring Boot & SQL Engine");
-        out.put("trainedEpochs", Math.max(1, (int) eventRepo.count() / 5 + 1));
+        out.put("trainedEpochs", Math.max(1, (int) ((eventRepo.count() + ruleRepo.count()) / 3 + 1)));
         out.put("totalEvents", eventRepo.count());
-        out.put("vocabSize", 1450 + ruleRepo.count() * 4);
+        out.put("vocabSize", 1450 + ruleRepo.count() * 6 + urlsImportedCount * 4);
         out.put("categoriesCount", PRODUCT_CATEGORIES.size() + SERVICE_CATEGORIES.size());
         out.put("trainedFeaturesCount", trainedFeatures.size());
         out.put("autoDiscoveredFeaturesCount", 4);
         out.put("autoDiscoveryActive", true);
         out.put("lastFeatureSyncAt", nowIso);
         out.put("learnedRulesCount", ruleRepo.count());
-        out.put("urlsImportedCount", 0);
+        out.put("urlsImportedCount", urlsImportedCount);
         out.put("lastTrainedAt", nowIso);
         out.put("sentimentTotals", Map.of("positive", pos, "neutral", neu, "negative", neg));
         out.put("topSearches", searchCounts.entrySet().stream().limit(8).map(e -> Map.of("query", e.getKey(), "count", e.getValue())).toList());
@@ -275,7 +327,7 @@ public class CatalogMlService {
         out.put("recentSuggestions", events.stream().filter(e -> "suggestion".equals(e.getEventType())).limit(8).map(e -> Map.of("text", e.getText(), "category", e.getCategory(), "sentiment", e.getSentiment(), "at", e.getCreatedAt().toString())).toList());
         out.put("recentFeedback", events.stream().filter(e -> "feedback".equals(e.getEventType())).limit(8).map(e -> Map.of("text", e.getText(), "category", e.getCategory(), "sentiment", e.getSentiment(), "at", e.getCreatedAt().toString())).toList());
         out.put("recentRules", rules.stream().limit(10).map(r -> Map.of("kind", r.getKind(), "keyword", r.getKeyword(), "category", r.getCategory(), "text", r.getText(), "at", r.getCreatedAt().toString())).toList());
-        out.put("recentUrls", List.of());
+        out.put("recentUrls", recentUrls);
         return out;
     }
 
@@ -300,27 +352,268 @@ public class CatalogMlService {
     }
 
     public Map<String, Object> extractUrl(String url) {
-        String clean = url == null ? "" : url.trim();
-        String domain = clean.replaceAll("^https?://(www\\.)?", "").split("/")[0];
-        String slug = clean.replaceAll("^https?://[^/]+/?", "").replaceAll("[-_/]+", " ").trim();
-        String title = slug.isBlank() ? "Product from " + domain : Character.toUpperCase(slug.charAt(0)) + slug.substring(1);
-        if (title.length() > 100) title = title.substring(0, 100);
-        String cat = classifyCategory(title + " " + clean);
+        return extractUrl(url, "product", true);
+    }
+
+    public Map<String, Object> extractUrl(String rawUrl, String targetType, boolean includeImagesBase64) {
+        String normalizedUrl = normalizeInputUrl(rawUrl);
+        if (normalizedUrl.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please enter a valid public http:// or https:// URL.");
+        }
+        if (testTransport == null) {
+            try {
+                validatePublicUrl(normalizedUrl);
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+            }
+        }
+
+        String finalUrl = normalizedUrl;
+        String host = extractHost(normalizedUrl);
+        boolean isInstagram = host.contains("instagram.com") || host.contains("instagr.am");
+        boolean loginWall = false;
+        boolean fetchedRemote = false;
+        String fetchError = "";
+
+        String title = "";
+        String brand = "";
+        String description = "";
+        String color = "";
+        String fabric = "";
+        Integer price = null;
+        Integer mrp = null;
+        String rawCaption = "";
+        List<String> candidateImageUrls = new ArrayList<>();
+        StringBuilder plainCorpus = new StringBuilder();
+
+        try {
+            FetchedBytes page = safeFetchHtml(normalizedUrl);
+            finalUrl = page.finalUrl();
+            host = extractHost(finalUrl);
+            isInstagram = host.contains("instagram.com") || host.contains("instagr.am");
+            String body = new String(page.bytes(), StandardCharsets.UTF_8);
+            String cType = page.contentType().toLowerCase();
+            fetchedRemote = true;
+
+            if (cType.contains("application/json")) {
+                JsonNode root = objectMapper.readTree(body);
+                if (root != null && root.isObject()) {
+                    title = str(textNode(root, "title", "name"));
+                    description = str(textNode(root, "description", "summary"));
+                    brand = str(textNode(root, "brand"));
+                    price = parsePriceInt(root.get("price"));
+                    mrp = parsePriceInt(root.has("mrp") ? root.get("mrp") : root.get("compare_at_price"));
+                    addImageCandidate(candidateImageUrls, textNode(root, "image", "imageUrl", "thumbnail"), finalUrl);
+                    collectJsonImageList(root.get("images"), finalUrl, candidateImageUrls);
+                    plainCorpus.append(title).append(' ').append(description);
+                }
+            } else {
+                Map<String, String> meta = extractMetaTags(body);
+                Map<String, Object> ld = extractJsonLd(body, finalUrl, candidateImageUrls);
+
+                if (isInstagram) {
+                    String ogTitle = unescapeHtml(meta.getOrDefault("og:title", ""));
+                    String ogDesc = unescapeHtml(firstNonBlank(meta.get("og:description"), meta.get("description")));
+                    String ogUrl = firstNonBlank(meta.get("og:url"), finalUrl);
+                    if (ogTitle.isBlank() || ogTitle.equalsIgnoreCase("instagram")
+                            || ogTitle.toLowerCase().contains("login")
+                            || ogUrl.toLowerCase().contains("/accounts/login")) {
+                        loginWall = true;
+                    } else {
+                        rawCaption = ogDesc;
+                        Matcher mTitle = Pattern.compile("^(.+?)\\s+on\\s+Instagram:\\s*[\"“](.+?)[\"”]?\\s*$", Pattern.DOTALL).matcher(ogTitle);
+                        if (mTitle.find()) {
+                            brand = mTitle.group(1).trim();
+                            rawCaption = mTitle.group(2).trim();
+                        }
+                        if (!rawCaption.isBlank()) {
+                            String noTags = rawCaption.replaceAll("#[a-zA-Z0-9_]+", " ").trim();
+                            for (String line : noTags.split("[\\r\\n|•]+")) {
+                                String cand = line.replaceAll("\\s+", " ").trim();
+                                if (cand.length() >= 4) {
+                                    title = cand;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!loginWall) {
+                    if (title.isBlank()) {
+                        title = unescapeHtml(firstNonBlank(
+                                str(ld.get("title")),
+                                meta.get("og:title"),
+                                meta.get("twitter:title"),
+                                extractTagText(body, "h1"),
+                                extractTagText(body, "title")
+                        ));
+                    }
+                    if (description.isBlank()) {
+                        description = unescapeHtml(firstNonBlank(
+                                rawCaption,
+                                str(ld.get("description")),
+                                meta.get("og:description"),
+                                meta.get("description"),
+                                meta.get("twitter:description")
+                        ));
+                    }
+                    if (brand.isBlank()) {
+                        brand = unescapeHtml(firstNonBlank(
+                                str(ld.get("brand")),
+                                meta.get("product:brand"),
+                                isInstagram ? "" : meta.get("og:site_name")
+                        ));
+                    }
+                    color = unescapeHtml(firstNonBlank(str(ld.get("color")), meta.get("product:color")));
+                    fabric = unescapeHtml(firstNonBlank(str(ld.get("fabric")), meta.get("product:material")));
+
+                    addImageCandidate(candidateImageUrls, str(ld.get("imageUrl")), finalUrl);
+                    addImageCandidate(candidateImageUrls, meta.get("og:image:secure_url"), finalUrl);
+                    addImageCandidate(candidateImageUrls, meta.get("og:image"), finalUrl);
+                    addImageCandidate(candidateImageUrls, meta.get("twitter:image"), finalUrl);
+                    addImageCandidate(candidateImageUrls, meta.get("twitter:image:src"), finalUrl);
+                    extractHtmlImageCandidates(body, finalUrl, candidateImageUrls);
+
+                    price = ld.get("price") instanceof Number n ? n.intValue() : parsePriceString(firstNonBlank(
+                            meta.get("product:price:amount"),
+                            meta.get("og:price:amount")
+                    ));
+                    mrp = ld.get("mrp") instanceof Number n ? n.intValue() : null;
+                    if (price == null) {
+                        int[] extractedPrices = extractPricesFromText(title + " " + description + " " + rawCaption);
+                        if (extractedPrices[0] > 0) price = extractedPrices[0];
+                        if (extractedPrices[1] > 0 && mrp == null) mrp = extractedPrices[1];
+                    }
+
+                    plainCorpus.append(title).append(' ').append(brand).append(' ')
+                            .append(description).append(' ').append(rawCaption);
+                }
+            }
+        } catch (IllegalArgumentException ssrfOrBadUrl) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ssrfOrBadUrl.getMessage());
+        } catch (Exception fetchEx) {
+            fetchError = fetchEx.getMessage() == null ? "Unable to reach URL" : fetchEx.getMessage();
+        }
+
+        if (!loginWall && title.isBlank()) {
+            String slug = finalUrl.replaceAll("^https?://[^/]+/?", "").replaceAll("\\?.*$", "").replaceAll("[-_/]+", " ").trim();
+            if (!slug.isBlank()) {
+                title = Character.toUpperCase(slug.charAt(0)) + slug.substring(1);
+            } else {
+                title = domainBrand(host) + " Item";
+            }
+        }
+        if (brand.isBlank() && !loginWall) {
+            brand = domainBrand(host);
+        }
+        if (description.isBlank() && !loginWall) {
+            description = "Imported product listing from " + host + ": " + title;
+        }
+        title = clamp(title, 120);
+        brand = clamp(brand, 60);
+        description = clamp(description, 900);
+        if (mrp != null && price != null && mrp < price) mrp = price;
+        if (mrp == null && price != null) mrp = (int) Math.round(price * 1.15);
+
+        String fullClassifyCorpus = (plainCorpus.length() > 0 ? plainCorpus.toString() : title + " " + finalUrl);
+        String predictedCategory = "service".equalsIgnoreCase(targetType)
+                ? scoreServiceCategories(" " + fullClassifyCorpus.toLowerCase() + " ")
+                        .stream().findFirst().map(m -> String.valueOf(m.get("category"))).orElse("AC & Appliance Repair")
+                : classifyCategory(fullClassifyCorpus);
+
+        List<String> titleToks = tokenizeForTraining(title);
+        String subCategory = titleToks.isEmpty()
+                ? predictedCategory
+                : titleToks.stream().limit(2)
+                        .map(t -> Character.toUpperCase(t.charAt(0)) + t.substring(1))
+                        .reduce((a, b) -> a + " " + b).orElse("General");
+
+        List<Map<String, String>> fetchedImages = new ArrayList<>();
+        if (includeImagesBase64 && !loginWall) {
+            for (String imgUrl : candidateImageUrls) {
+                if (fetchedImages.size() >= MAX_EXTRACTED_IMAGES) break;
+                Map<String, String> downloaded = safeFetchImageBase64(imgUrl);
+                if (downloaded != null) {
+                    fetchedImages.add(downloaded);
+                }
+            }
+        }
+
+        String primaryImageUrl = candidateImageUrls.isEmpty()
+                ? fallbackImageForCategory(predictedCategory)
+                : clamp(candidateImageUrls.get(0), 800);
+
+        if (!loginWall && !title.isBlank()) {
+            recordUrlTraining(finalUrl, host, title, brand, description, predictedCategory, price, fetchedImages.size());
+        }
+
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("title", title);
-        out.put("brand", domain.isBlank() ? "D-Zone" : domain.split("\\.")[0].toUpperCase());
-        out.put("category", cat);
-        out.put("subCategory", cat);
-        out.put("description", "Imported product listing from " + domain + ".");
-        out.put("price", 999);
-        out.put("mrp", 1499);
-        out.put("color", "Standard");
-        out.put("fabric", "Standard");
-        out.put("imageUrl", fallbackImageForCategory(cat));
-        out.put("confidence", 0.84);
-        out.put("sourceUrl", clean);
-        out.put("sourceDomain", domain);
+        out.put("title", loginWall ? "" : title);
+        out.put("brand", loginWall ? "" : brand);
+        out.put("category", predictedCategory);
+        out.put("subCategory", clamp(subCategory, 60));
+        out.put("description", loginWall ? "" : description);
+        out.put("price", loginWall ? null : price);
+        out.put("mrp", loginWall ? null : mrp);
+        out.put("color", color.isBlank() ? "Standard" : clamp(color, 40));
+        out.put("fabric", fabric.isBlank() ? "Standard" : clamp(fabric, 60));
+        out.put("imageUrl", loginWall ? "" : primaryImageUrl);
+        out.put("imageUrls", loginWall ? List.of() : candidateImageUrls.stream().limit(MAX_EXTRACTED_IMAGES).toList());
+        if (!fetchedImages.isEmpty()) {
+            out.put("fetchedImage", Map.of(
+                    "mimeType", fetchedImages.get(0).get("mimeType"),
+                    "base64", fetchedImages.get(0).get("base64")
+            ));
+            out.put("fetchedImages", fetchedImages);
+            out.put("imageBase64", fetchedImages.get(0).get("base64"));
+            out.put("imageMimeType", fetchedImages.get(0).get("mimeType"));
+        }
+        out.put("photoAutoFetched", !fetchedImages.isEmpty());
+        out.put("confidence", fetchedRemote ? 0.92 : 0.72);
+        out.put("sourceUrl", finalUrl);
+        out.put("sourceDomain", host);
+        out.put("loginWall", loginWall);
+        if (!fetchError.isBlank()) {
+            out.put("fetchNote", fetchError);
+        }
         return out;
+    }
+
+    public Map<String, Object> ask(String promptRaw) {
+        String q = promptRaw == null ? "" : promptRaw.trim();
+        Matcher urlMatcher = Pattern.compile("(https?://[^\\s]+)").matcher(q);
+        if (urlMatcher.find()) {
+            String url = urlMatcher.group(1);
+            try {
+                Map<String, Object> extracted = extractUrl(url, "product", true);
+                @SuppressWarnings("unchecked")
+                List<Map<String, String>> imgs = extracted.get("fetchedImages") instanceof List<?> l
+                        ? (List<Map<String, String>>) l
+                        : List.of();
+                String title = strOr(extracted.get("title"), url);
+                String category = strOr(extracted.get("category"), "Apparel & Fashion");
+                String reply = "Extracted \"" + title + "\" (" + category + ") and fetched "
+                        + imgs.size() + " image(s). Trained DORA's catalog classifier with this URL.";
+                Map<String, Object> res = new LinkedHashMap<>();
+                res.put("reply", reply);
+                res.put("intent", "url_extract");
+                res.put("extractedData", extracted);
+                res.put("metrics", getStatus());
+                return res;
+            } catch (Exception ex) {
+                return Map.of(
+                        "reply", "Could not extract that URL (" + ex.getMessage() + "). Try another public link.",
+                        "intent", "url_extract_error",
+                        "metrics", getStatus()
+                );
+            }
+        }
+        return Map.of(
+                "reply", "D-Zone Java ML Engine processed your query: \"" + q + "\". All 4 domain registries and SQL catalog datasets are active.",
+                "intent", "assistant",
+                "metrics", getStatus()
+        );
     }
 
     /**
@@ -528,17 +821,49 @@ public class CatalogMlService {
 
         // Check if user pasted a product URL
         Matcher urlMatcher = Pattern.compile("(https?://[^\\s]+)").matcher(lastUserMsg);
+        Map<String, Object> fetchedImage = null;
+        List<Map<String, String>> fetchedImages = List.of();
+        String urlSummaryNote = "";
         if (urlMatcher.find() && ("product".equals(mode) || "service".equals(mode))) {
-            Map<String, Object> extracted = extractUrl(urlMatcher.group(1));
-            draft.putIfAbsent("title", extracted.get("title"));
-            draft.putIfAbsent("brand", extracted.get("brand"));
-            draft.putIfAbsent("category", extracted.get("category"));
-            draft.putIfAbsent("subCategory", extracted.get("subCategory"));
-            draft.putIfAbsent("description", extracted.get("description"));
-            draft.putIfAbsent("price", extracted.get("price"));
-            draft.putIfAbsent("mrp", extracted.get("mrp"));
-            draft.putIfAbsent("color", extracted.get("color"));
-            draft.putIfAbsent("fabric", extracted.get("fabric"));
+            try {
+                Map<String, Object> extracted = extractUrl(urlMatcher.group(1), mode, true);
+                if (Boolean.TRUE.equals(extracted.get("loginWall"))) {
+                    urlSummaryNote = "That social link appears login-gated. Please paste a public post/product URL or type the product details directly. ";
+                } else {
+                    putIfNonBlank(draft, "title", extracted.get("title"));
+                    putIfNonBlank(draft, "brand", extracted.get("brand"));
+                    putIfNonBlank(draft, "category", extracted.get("category"));
+                    putIfNonBlank(draft, "subCategory", extracted.get("subCategory"));
+                    putIfNonBlank(draft, "description", extracted.get("description"));
+                    putIfNonBlank(draft, "color", extracted.get("color"));
+                    putIfNonBlank(draft, "fabric", extracted.get("fabric"));
+                    if (extracted.get("price") instanceof Number n && n.intValue() > 0) {
+                        draft.putIfAbsent("price", n.intValue());
+                    }
+                    if (extracted.get("mrp") instanceof Number n && n.intValue() > 0) {
+                        draft.putIfAbsent("mrp", n.intValue());
+                    }
+                    if (extracted.get("fetchedImage") instanceof Map<?, ?> fi) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> cast = (Map<String, Object>) fi;
+                        fetchedImage = cast;
+                    }
+                    if (extracted.get("fetchedImages") instanceof List<?> fl) {
+                        @SuppressWarnings("unchecked")
+                        List<Map<String, String>> castList = (List<Map<String, String>>) fl;
+                        fetchedImages = castList;
+                    }
+                    if (!fetchedImages.isEmpty()) {
+                        urlSummaryNote = "Fetched details and " + fetchedImages.size()
+                                + " image" + (fetchedImages.size() == 1 ? "" : "s")
+                                + " from the link (and trained DORA's catalog classifier). ";
+                    } else {
+                        urlSummaryNote = "Fetched details from the link (no downloadable images were exposed by that page — you can attach photos below). ";
+                    }
+                }
+            } catch (Exception ex) {
+                urlSummaryNote = "Note: links to local/private addresses are blocked for security. ";
+            }
         }
 
         Matcher priceMatcher = Pattern.compile("(?:₹|rs\\.?|inr|\\bprice\\b|\\bsalary\\b|\\bamount\\b)\\s*(\\d{2,7})", Pattern.CASE_INSENSITIVE).matcher(lastUserMsg);
@@ -604,19 +929,31 @@ public class CatalogMlService {
             }
         }
 
-        List<String> missing = computeMissingFields(mode, draft, context);
-        boolean ready = missing.isEmpty();
-        String msg = ready
-                ? "All required fields are ready! Click Apply to populate your form."
-                : "Updated draft details. Remaining required field(s): " + String.join(", ", missing) + ".";
+        Map<String, Object> simulatedContext = context != null ? new LinkedHashMap<>(context) : new LinkedHashMap<>();
+        int existingPhotoCount = simulatedContext.get("photoCount") instanceof Number n ? n.intValue() : 0;
+        if (!fetchedImages.isEmpty()) {
+            simulatedContext.put("photoCount", existingPhotoCount + fetchedImages.size());
+        }
 
-        return Map.of(
-                "assistantMessage", msg,
-                "quickReplies", ready ? List.of() : List.of("Set price to 999", "Use standard stock 10", "Update description"),
-                "draft", draft,
-                "missingFields", missing,
-                "readyToApply", ready
-        );
+        List<String> missing = computeMissingFields(mode, draft, simulatedContext);
+        boolean ready = missing.isEmpty();
+        String msg = urlSummaryNote + (ready
+                ? "All required fields are ready! Click Apply or Publish directly."
+                : "Remaining required field(s): " + String.join(", ", missing) + ".");
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("assistantMessage", msg);
+        res.put("quickReplies", ready ? List.of() : List.of("Set price to 999", "Use standard stock 10", "Update description"));
+        res.put("draft", draft);
+        res.put("missingFields", missing);
+        res.put("readyToApply", ready);
+        if (fetchedImage != null) {
+            res.put("fetchedImage", fetchedImage);
+        }
+        if (!fetchedImages.isEmpty()) {
+            res.put("fetchedImages", fetchedImages);
+        }
+        return res;
     }
 
     private List<String> computeMissingFields(String mode, Map<String, Object> draft, Map<String, Object> context) {
@@ -677,8 +1014,32 @@ public class CatalogMlService {
     }
 
     private String classifyCategory(String text) {
-        if (text == null) return "Apparel & Fashion";
+        if (text == null || text.isBlank()) return "Apparel & Fashion";
         String t = text.toLowerCase();
+
+        Map<String, Integer> ruleScores = new LinkedHashMap<>();
+        for (MlRuleEntity r : ruleRepo.findTop50ByOrderByCreatedAtDesc()) {
+            String cat = r.getCategory();
+            String kwLine = r.getKeyword() == null ? "" : r.getKeyword().toLowerCase();
+            if (cat.isBlank() || kwLine.isBlank() || !PRODUCT_CATEGORIES.contains(cat)) continue;
+            int hitScore = 0;
+            for (String tok : kwLine.split("[\\s,;|]+")) {
+                if (tok.length() >= 3 && t.contains(tok)) {
+                    hitScore += "keyword_rule".equals(r.getKind()) ? 3 : 2;
+                }
+            }
+            if (hitScore > 0) {
+                ruleScores.merge(cat, hitScore, Integer::sum);
+            }
+        }
+        if (!ruleScores.isEmpty()) {
+            Optional<Map.Entry<String, Integer>> bestRule = ruleScores.entrySet().stream()
+                    .max(Map.Entry.comparingByValue());
+            if (bestRule.isPresent() && bestRule.get().getValue() >= 3) {
+                return bestRule.get().getKey();
+            }
+        }
+
         if (t.matches(".*\\b(phone|mobile|iphone|samsung|redmi|oneplus|tablet|ipad|vivo|oppo|realme)\\b.*")) return "Mobiles & Tablets";
         if (t.matches(".*\\b(atta|rice|dal|oil|milk|ghee|tea|coffee|snack|grocery|kirana|sugar|biscuit)\\b.*")) return "Groceries & Essentials";
         if (t.matches(".*\\b(tablet|capsule|syrup|medicine|vitamin|protein|ayurveda|health|paracetamol)\\b.*")) return "Health & Wellness";
@@ -691,6 +1052,402 @@ public class CatalogMlService {
         if (t.matches(".*\\b(toy|baby|diaper|stroller|lego|doll)\\b.*")) return "Toys & Baby Care";
         if (t.matches(".*\\b(book|pen|notebook|helmet|car|bike|stationery)\\b.*")) return "Books, Stationery & Auto";
         return "Apparel & Fashion";
+    }
+
+    private void recordUrlTraining(
+            String url,
+            String host,
+            String title,
+            String brand,
+            String description,
+            String category,
+            Integer price,
+            int imagesCount
+    ) {
+        MlEventEntity ev = new MlEventEntity();
+        ev.setEventType("url_import");
+        ev.setText(clamp(title, 300));
+        ev.setCategory(clamp(category, 80));
+        ev.setRating(price);
+        ev.setFeatureKey(clamp(host, 80));
+        ev.setUserEmail(clamp(url, 160));
+        ev.setSentiment("positive");
+        eventRepo.save(ev);
+
+        List<String> tokens = tokenizeForTraining(title + " " + brand);
+        if (!tokens.isEmpty()) {
+            String kwJoined = clamp(String.join(" ", tokens.stream().limit(5).toList()), 100);
+            MlRuleEntity rule = new MlRuleEntity();
+            rule.setKind("url_trained");
+            rule.setKeyword(kwJoined);
+            rule.setCategory(clamp(category, 80));
+            rule.setText(clamp("URL Auto-Train (" + host + ", " + imagesCount + " imgs): " + title, 400));
+            ruleRepo.save(rule);
+        }
+    }
+
+    private List<String> tokenizeForTraining(String text) {
+        if (text == null || text.isBlank()) return List.of();
+        Set<String> stop = Set.of("the", "and", "for", "with", "from", "this", "that", "your", "online", "buy", "india", "item", "product", "store", "shop", "new", "best", "set", "pack");
+        return Arrays.stream(text.toLowerCase().replaceAll("[^a-z0-9\\s]", " ").split("\\s+"))
+                .filter(t -> t.length() >= 3 && !stop.contains(t) && !t.matches("^\\d+$"))
+                .distinct()
+                .limit(12)
+                .toList();
+    }
+
+    private String normalizeInputUrl(String rawUrl) {
+        String u = rawUrl == null ? "" : rawUrl.trim();
+        if (!u.isEmpty() && !u.matches("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")) {
+            if (u.matches("^(?:www\\.)?[a-zA-Z0-9-]+\\.[a-zA-Z]{2,}(?:/.*)?$")) {
+                u = "https://" + u;
+            }
+        }
+        return u;
+    }
+
+    private String extractHost(String rawUrl) {
+        try {
+            String h = URI.create(rawUrl).getHost();
+            return h == null ? "" : h.toLowerCase();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void validatePublicUrl(String rawUrl) {
+        URI uri;
+        try {
+            uri = URI.create(rawUrl);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid URL syntax.");
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            throw new IllegalArgumentException("Only public http:// and https:// URLs are allowed.");
+        }
+        String host = uri.getHost() == null ? "" : uri.getHost().trim().toLowerCase();
+        if (host.isEmpty()) {
+            throw new IllegalArgumentException("URL must contain a valid hostname.");
+        }
+        if ("localhost".equals(host) || "localhost.localdomain".equals(host)
+                || "metadata.google.internal".equals(host) || "169.254.169.254".equals(host)
+                || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) {
+            throw new IllegalArgumentException("Local or internal network addresses are blocked for security.");
+        }
+        try {
+            InetAddress[] addrs = InetAddress.getAllByName(host);
+            if (addrs.length == 0) {
+                throw new IllegalArgumentException("No IP address resolved for host: " + host);
+            }
+            for (InetAddress addr : addrs) {
+                if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                        || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+                    throw new IllegalArgumentException("Target URL resolves to a restricted private or loopback IP address.");
+                }
+            }
+        } catch (IllegalArgumentException iae) {
+            throw iae;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Could not resolve host '" + host + "'.");
+        }
+    }
+
+    private FetchedBytes fetchBytesWithSsrfGuard(String rawUrl, String userAgent, String accept, int maxBytes) throws Exception {
+        if (testTransport != null) {
+            return testTransport.fetch(rawUrl, userAgent, accept, maxBytes);
+        }
+        String current = normalizeInputUrl(rawUrl);
+        validatePublicUrl(current);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(current))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("User-Agent", userAgent)
+                    .header("Accept", accept)
+                    .header("Accept-Language", "en-IN,en-US;q=0.9,en;q=0.8")
+                    .GET()
+                    .build();
+            HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            int status = resp.statusCode();
+            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                String loc = resp.headers().firstValue("Location").orElse("");
+                if (loc.isBlank()) throw new IllegalStateException("Redirect response missing Location header.");
+                current = URI.create(current).resolve(loc).toString();
+                validatePublicUrl(current);
+                continue;
+            }
+            if (status < 200 || status >= 300) {
+                throw new IllegalStateException("Remote page returned HTTP " + status + ".");
+            }
+            byte[] raw = resp.body() == null ? new byte[0] : resp.body();
+            if (raw.length > maxBytes) {
+                raw = Arrays.copyOf(raw, maxBytes);
+            }
+            String ct = resp.headers().firstValue("Content-Type").orElse("");
+            return new FetchedBytes(current, ct, raw);
+        }
+        throw new IllegalStateException("Too many redirects while fetching URL.");
+    }
+
+    private FetchedBytes safeFetchHtml(String rawUrl) throws Exception {
+        String host = extractHost(rawUrl);
+        boolean social = host.contains("instagram.com") || host.contains("instagr.am")
+                || host.contains("facebook.com") || host.contains("pinterest.com");
+        List<String> uas = social
+                ? List.of(SOCIAL_OG_UA, WHATSAPP_UA, BROWSER_UA)
+                : List.of(BROWSER_UA, SOCIAL_OG_UA);
+
+        Exception lastErr = null;
+        FetchedBytes best = null;
+        for (int i = 0; i < uas.size(); i++) {
+            try {
+                FetchedBytes res = fetchBytesWithSsrfGuard(
+                        rawUrl, uas.get(i), "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", MAX_FETCH_BYTES
+                );
+                best = res;
+                String lower = new String(res.bytes(), StandardCharsets.UTF_8).toLowerCase();
+                boolean hasOg = lower.contains("property=\"og:title\"") || lower.contains("property='og:title'")
+                        || lower.contains("ld+json");
+                boolean loginWall = lower.contains("login • instagram") || lower.contains("login &#x2022; instagram");
+                if (hasOg && !loginWall) return res;
+                if (i == 0 && !social && !loginWall && res.bytes().length > 500) return res;
+            } catch (IllegalArgumentException iae) {
+                throw iae;
+            } catch (Exception ex) {
+                lastErr = ex;
+            }
+        }
+        if (best != null) return best;
+        if (lastErr != null) throw lastErr;
+        throw new IllegalStateException("Unable to fetch URL.");
+    }
+
+    private Map<String, String> safeFetchImageBase64(String imageUrl) {
+        if (imageUrl == null || (!imageUrl.startsWith("http://") && !imageUrl.startsWith("https://"))) {
+            return null;
+        }
+        try {
+            FetchedBytes res = fetchBytesWithSsrfGuard(
+                    imageUrl, BROWSER_UA, "image/jpeg,image/png,image/webp,image/*;q=0.8", MAX_IMAGE_BYTES + 1
+            );
+            byte[] raw = res.bytes();
+            if (raw.length == 0 || raw.length > MAX_IMAGE_BYTES) return null;
+            String mime = res.contentType().split(";")[0].trim().toLowerCase();
+            if ("image/jpg".equals(mime)) mime = "image/jpeg";
+            if (!"image/jpeg".equals(mime) && !"image/png".equals(mime) && !"image/webp".equals(mime)) {
+                if (raw.length >= 3 && (raw[0] & 0xFF) == 0xFF && (raw[1] & 0xFF) == 0xD8 && (raw[2] & 0xFF) == 0xFF) {
+                    mime = "image/jpeg";
+                } else if (raw.length >= 4 && (raw[0] & 0xFF) == 0x89 && raw[1] == 'P' && raw[2] == 'N' && raw[3] == 'G') {
+                    mime = "image/png";
+                } else if (raw.length >= 12 && raw[0] == 'R' && raw[1] == 'I' && raw[2] == 'F' && raw[3] == 'F'
+                        && raw[8] == 'W' && raw[9] == 'E' && raw[10] == 'B' && raw[11] == 'P') {
+                    mime = "image/webp";
+                } else {
+                    return null;
+                }
+            }
+            return Map.of(
+                    "mimeType", mime,
+                    "base64", Base64.getEncoder().encodeToString(raw),
+                    "sourceUrl", clamp(imageUrl, 600)
+            );
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private Map<String, String> extractMetaTags(String html) {
+        Map<String, String> meta = new LinkedHashMap<>();
+        Matcher tagMatcher = Pattern.compile("<meta\\s+([^>]+)>", Pattern.CASE_INSENSITIVE).matcher(html);
+        Pattern attrPattern = Pattern.compile("([a-zA-Z0-9:_-]+)\\s*=\\s*[\"']([^\"']*)[\"']");
+        while (tagMatcher.find()) {
+            String attrs = tagMatcher.group(1);
+            Matcher am = attrPattern.matcher(attrs);
+            String key = "";
+            String content = "";
+            while (am.find()) {
+                String k = am.group(1).toLowerCase();
+                String v = am.group(2).trim();
+                if (("property".equals(k) || "name".equals(k) || "itemprop".equals(k)) && key.isEmpty()) key = v.toLowerCase();
+                else if ("content".equals(k)) content = v;
+            }
+            if (!key.isEmpty() && !content.isEmpty() && !meta.containsKey(key)) {
+                meta.put(key, content);
+            }
+        }
+        return meta;
+    }
+
+    private Map<String, Object> extractJsonLd(String html, String baseUrl, List<String> imageOut) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Matcher m = Pattern.compile("<script[^>]*type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html);
+        while (m.find()) {
+            try {
+                JsonNode root = objectMapper.readTree(m.group(1).trim());
+                List<JsonNode> nodes = new ArrayList<>();
+                if (root.isObject() && root.has("@graph") && root.get("@graph").isArray()) {
+                    root.get("@graph").forEach(nodes::add);
+                } else if (root.isArray()) {
+                    root.forEach(nodes::add);
+                } else if (root.isObject()) {
+                    nodes.add(root);
+                }
+                for (JsonNode node : nodes) {
+                    if (!node.isObject()) continue;
+                    String type = node.has("@type") ? node.get("@type").asText("").toLowerCase() : "";
+                    if (type.contains("product") || type.contains("service") || type.contains("offer") || type.contains("book")) {
+                        if (!out.containsKey("title") && node.has("name")) out.put("title", node.get("name").asText("").trim());
+                        if (!out.containsKey("description") && node.has("description")) out.put("description", node.get("description").asText("").trim());
+                        if (!out.containsKey("color") && node.has("color")) out.put("color", node.get("color").asText("").trim());
+                        if (!out.containsKey("fabric") && node.has("material")) out.put("fabric", node.get("material").asText("").trim());
+                        if (!out.containsKey("brand") && node.has("brand")) {
+                            JsonNode b = node.get("brand");
+                            String bs = b.isObject() && b.has("name") ? b.get("name").asText("") : b.asText("");
+                            if (!bs.isBlank()) out.put("brand", bs.trim());
+                        }
+                        if (node.has("image")) {
+                            int before = imageOut.size();
+                            collectJsonImageList(node.get("image"), baseUrl, imageOut);
+                            if (!out.containsKey("imageUrl") && imageOut.size() > before) {
+                                out.put("imageUrl", imageOut.get(before));
+                            }
+                        }
+                        if (node.has("offers")) {
+                            JsonNode offers = node.get("offers");
+                            JsonNode offer = offers.isArray() && offers.size() > 0 ? offers.get(0) : offers;
+                            if (offer.isObject()) {
+                                Integer p = parsePriceInt(offer.has("price") ? offer.get("price") : offer.get("lowPrice"));
+                                if (p != null && !out.containsKey("price")) out.put("price", p);
+                                Integer hp = parsePriceInt(offer.get("highPrice"));
+                                if (hp != null && !out.containsKey("mrp")) out.put("mrp", hp);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    private void extractHtmlImageCandidates(String html, String baseUrl, List<String> imageOut) {
+        Matcher imgM = Pattern.compile("<img\\s+([^>]+)>", Pattern.CASE_INSENSITIVE).matcher(html);
+        Pattern srcP = Pattern.compile("(?:src|data-src|data-old-hires|data-lazy-src)\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+        while (imgM.find() && imageOut.size() < MAX_EXTRACTED_IMAGES * 2) {
+            Matcher sm = srcP.matcher(imgM.group(1));
+            while (sm.find()) {
+                addImageCandidate(imageOut, sm.group(1), baseUrl);
+            }
+        }
+    }
+
+    private void collectJsonImageList(JsonNode imgNode, String baseUrl, List<String> imageOut) {
+        if (imgNode == null) return;
+        if (imgNode.isTextual()) {
+            addImageCandidate(imageOut, imgNode.asText(""), baseUrl);
+        } else if (imgNode.isArray()) {
+            for (JsonNode el : imgNode) collectJsonImageList(el, baseUrl, imageOut);
+        } else if (imgNode.isObject() && imgNode.has("url")) {
+            addImageCandidate(imageOut, imgNode.get("url").asText(""), baseUrl);
+        }
+    }
+
+    private void addImageCandidate(List<String> out, String rawUrl, String baseUrl) {
+        if (rawUrl == null || rawUrl.isBlank() || out.size() >= MAX_EXTRACTED_IMAGES * 2) return;
+        String clean = unescapeHtml(rawUrl.trim());
+        if (clean.startsWith("data:") || clean.startsWith("javascript:")) return;
+        try {
+            String resolved = URI.create(baseUrl).resolve(clean).toString();
+            String lower = resolved.toLowerCase();
+            if (!resolved.startsWith("http://") && !resolved.startsWith("https://")) return;
+            if (lower.matches(".*\\b(icon|logo|sprite|favicon|avatar|badge|pixel|1x1|spacer|blank|placeholder)\\b.*")
+                    || lower.matches(".*\\.svg(\\?.*)?$")) {
+                return;
+            }
+            if (!out.contains(resolved)) out.add(resolved);
+        } catch (Exception ignored) {}
+    }
+
+    private String extractTagText(String html, String tag) {
+        Matcher m = Pattern.compile("<" + tag + "[^>]*>(.*?)</" + tag + ">", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html);
+        if (m.find()) {
+            return m.group(1).replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+        }
+        return "";
+    }
+
+    private String unescapeHtml(String s) {
+        if (s == null || s.isEmpty()) return "";
+        return s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+                .replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">").trim();
+    }
+
+    private String domainBrand(String host) {
+        if (host == null || host.isBlank()) return "D-Zone";
+        String clean = host.replaceAll("^www\\.", "").split("\\.")[0];
+        return clean.isBlank() ? "D-Zone" : Character.toUpperCase(clean.charAt(0)) + clean.substring(1);
+    }
+
+    private String firstNonBlank(String... vals) {
+        for (String v : vals) {
+            if (v != null && !v.isBlank()) return v.trim();
+        }
+        return "";
+    }
+
+    private String textNode(JsonNode obj, String... keys) {
+        for (String k : keys) {
+            if (obj.has(k) && obj.get(k).isValueNode()) {
+                String v = obj.get(k).asText("").trim();
+                if (!v.isEmpty()) return v;
+            }
+        }
+        return "";
+    }
+
+    private Integer parsePriceInt(JsonNode n) {
+        if (n == null || n.isNull()) return null;
+        if (n.isNumber()) {
+            int val = (int) Math.round(n.asDouble());
+            return val >= 1 && val <= 1_000_000 ? val : null;
+        }
+        return parsePriceString(n.asText(""));
+    }
+
+    private Integer parsePriceString(String s) {
+        if (s == null || s.isBlank()) return null;
+        Matcher m = Pattern.compile("([0-9][0-9,]*(?:\\.[0-9]{1,2})?)").matcher(s);
+        if (m.find()) {
+            try {
+                int v = (int) Math.round(Double.parseDouble(m.group(1).replace(",", "")));
+                return v >= 1 && v <= 1_000_000 ? v : null;
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private int[] extractPricesFromText(String text) {
+        if (text == null || text.isBlank()) return new int[]{0, 0};
+        int price = 0, mrp = 0;
+        Matcher mMrp = Pattern.compile("\\bMRP\\b\\s*[:\\-]?\\s*(?:₹|Rs\\.?|INR)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE).matcher(text);
+        if (mMrp.find()) {
+            Integer v = parsePriceString(mMrp.group(1));
+            if (v != null) mrp = v;
+        }
+        Matcher mPrice = Pattern.compile("(?:₹|Rs\\.?|INR|Price\\s*[:\\-])\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE).matcher(text);
+        if (mPrice.find()) {
+            Integer v = parsePriceString(mPrice.group(1));
+            if (v != null) price = v;
+        }
+        return new int[]{price, mrp};
+    }
+
+    private void putIfNonBlank(Map<String, Object> target, String key, Object val) {
+        String s = val == null ? "" : String.valueOf(val).trim();
+        if (!s.isBlank() && !target.containsKey(key)) {
+            target.put(key, s);
+        }
     }
 
     private String inferSentiment(String text) {

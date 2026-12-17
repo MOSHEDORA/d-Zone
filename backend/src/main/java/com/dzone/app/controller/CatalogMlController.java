@@ -71,19 +71,18 @@ public class CatalogMlController {
     }
 
     @PostMapping("/pymodel/extract-url")
-    public Map<String, Object> extractUrl(@RequestBody Map<String, String> body) {
-        return catalogMlService.extractUrl(body.get("url"));
+    public Map<String, Object> extractUrl(@RequestBody Map<String, Object> body) {
+        String url = body.get("url") == null ? "" : String.valueOf(body.get("url"));
+        String targetType = body.get("targetType") == null ? "product" : String.valueOf(body.get("targetType"));
+        boolean includeImages = !Boolean.FALSE.equals(body.get("includeImages"));
+        return catalogMlService.extractUrl(url, targetType, includeImages);
     }
 
     @PostMapping("/pymodel/ask")
     public Map<String, Object> ask(@RequestBody Map<String, Object> body) {
         authHelper.requireStaff();
         String q = String.valueOf(body.getOrDefault("prompt", body.getOrDefault("question", "")));
-        return Map.of(
-                "reply", "D-Zone Java ML Engine processed your query: \"" + q + "\". All 4 domain registries and SQL catalog datasets are active.",
-                "intent", "assistant",
-                "metrics", catalogMlService.getStatus()
-        );
+        return catalogMlService.ask(q);
     }
 
     @PostMapping("/pymodel/teach")

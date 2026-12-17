@@ -248,13 +248,20 @@ export async function updateProductFromExtractedUrl(
     color?: string;
     fabric?: string;
     imageUrl?: string;
+    imageUrls?: string[];
   }
 ): Promise<void> {
+  const nextImages =
+    patch.imageUrls && patch.imageUrls.length > 0
+      ? patch.imageUrls
+      : patch.imageUrl
+        ? [patch.imageUrl]
+        : product.imageUrls;
   await apiFetch(`/api/store/products/${encodeURIComponent(product.productId)}`, {
     method: 'PATCH',
     body: JSON.stringify({
       ...patch,
-      imageUrls: patch.imageUrl ? [patch.imageUrl] : product.imageUrls,
+      imageUrls: nextImages,
     }),
   });
 }

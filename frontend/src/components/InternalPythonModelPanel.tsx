@@ -152,6 +152,13 @@ export function InternalPythonModelPanel({
         ? (extracted.category as ProductCategory)
         : undefined;
 
+      const nextImageUrls =
+        extracted.imageUrls && extracted.imageUrls.length > 0
+          ? extracted.imageUrls
+          : extracted.imageUrl
+            ? [extracted.imageUrl]
+            : undefined;
+
       await updateProductFromExtractedUrl(target, {
         title: extracted.title,
         brand: extracted.brand,
@@ -162,8 +169,10 @@ export function InternalPythonModelPanel({
         mrp: extracted.mrp ?? undefined,
         color: extracted.color || undefined,
         fabric: extracted.fabric || undefined,
+        imageUrl: extracted.imageUrl || undefined,
+        imageUrls: nextImageUrls,
       });
-      onNotify(`Updated "${target.title}" with details fetched from ${extracted.sourceDomain}.`);
+      onNotify(`Updated "${target.title}" with details & images fetched from ${extracted.sourceDomain}.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to update product details.');
     } finally {
@@ -534,6 +543,41 @@ export function InternalPythonModelPanel({
               <p className="text-[11px] text-[#6A625A] truncate">
                 Source: {extracted.sourceDomain} · Sub-category: {extracted.subCategory}
               </p>
+
+              {(extracted.fetchedImages?.length || extracted.imageUrls?.length || extracted.imageUrl) && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-medium text-[#4A453F]">
+                    Fetched Product Images (
+                    {extracted.fetchedImages?.length || extracted.imageUrls?.length || 1}
+                    )
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(extracted.fetchedImages && extracted.fetchedImages.length > 0
+                      ? extracted.fetchedImages.map(
+                          (img) => `data:${img.mimeType};base64,${img.base64}`
+                        )
+                      : extracted.imageUrls && extracted.imageUrls.length > 0
+                        ? extracted.imageUrls
+                        : extracted.imageUrl
+                          ? [extracted.imageUrl]
+                          : []
+                    )
+                      .slice(0, 6)
+                      .map((src, idx) => (
+                        <div
+                          key={`${src.slice(0, 48)}-${idx}`}
+                          className="w-14 h-16 border border-[#DCD5CA] bg-[#FAF9F7] overflow-hidden"
+                        >
+                          <img
+                            src={src}
+                            alt={`${extracted.title} ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
 
               {canUpdateProducts && products.length > 0 && (
                 <div className="pt-3 border-t border-[#EFECE6] space-y-2">

@@ -33,6 +33,12 @@ export interface ExtractedUrlData {
   color?: string;
   fabric?: string;
   imageUrl?: string;
+  imageUrls?: string[];
+  fetchedImage?: { mimeType: string; base64: string };
+  fetchedImages?: { mimeType: string; base64: string; sourceUrl?: string }[];
+  photoAutoFetched?: boolean;
+  loginWall?: boolean;
+  fetchNote?: string;
   confidence: number;
   topPredictions?: { category: string; confidence: number }[];
   sourceUrl: string;
@@ -229,13 +235,14 @@ export async function fetchPyModelStatus(): Promise<PyModelStatus> {
 
 export async function extractUrlWithPyModel(
   url: string,
-  targetType: 'product' | 'service' = 'product'
+  targetType: 'product' | 'service' = 'product',
+  includeImages = true
 ): Promise<ExtractedUrlData> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/pymodel/extract-url', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ url, targetType }),
+    body: JSON.stringify({ url, targetType, includeImages }),
   });
   return parseJsonOrThrow<ExtractedUrlData>(res);
 }

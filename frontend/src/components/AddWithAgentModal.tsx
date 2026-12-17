@@ -331,38 +331,48 @@ export function AddWithAgentModal({
       });
 
       let nextPhotos = currentPhotos;
-      let autoPhotoPreview: string | null = null;
+      const autoPhotoPreviews: string[] = [];
       let nextMissing = res.missingFields;
       let nextReady = res.readyToApply;
 
+      const incomingImages =
+        res.fetchedImages && res.fetchedImages.length > 0
+          ? res.fetchedImages
+          : res.fetchedImage
+            ? [res.fetchedImage]
+            : [];
+
       if (
-        res.fetchedImage &&
+        incomingImages.length > 0 &&
         canAttachPhotos &&
         sellerId &&
         currentPhotos.length < MAX_AGENT_PHOTOS
       ) {
-        try {
-          const imgFile = base64ToImageFile(
-            res.fetchedImage.base64,
-            res.fetchedImage.mimeType
-          );
-          const uploaded = await uploadAttachedProductImage(sellerId, imgFile);
-          nextPhotos = [
-            ...currentPhotos,
-            {
-              imageRef: uploaded.imageRef,
-              previewDataUrl: uploaded.previewDataUrl,
-            },
-          ];
-          setUploadedPhotos(nextPhotos);
-          autoPhotoPreview = uploaded.previewDataUrl;
-        } catch {
-          if (currentPhotos.length === 0) {
-            nextMissing = nextMissing.includes('Product Photo')
-              ? nextMissing
-              : [...nextMissing, 'Product Photo'];
-            nextReady = false;
+        for (const img of incomingImages) {
+          if (nextPhotos.length >= MAX_AGENT_PHOTOS) break;
+          try {
+            const imgFile = base64ToImageFile(img.base64, img.mimeType);
+            const uploaded = await uploadAttachedProductImage(sellerId, imgFile);
+            nextPhotos = [
+              ...nextPhotos,
+              {
+                imageRef: uploaded.imageRef,
+                previewDataUrl: uploaded.previewDataUrl,
+              },
+            ];
+            autoPhotoPreviews.push(uploaded.previewDataUrl);
+          } catch {
+            // Skip invalid/oversized candidate image and try next
           }
+        }
+        if (autoPhotoPreviews.length > 0) {
+          setUploadedPhotos(nextPhotos);
+          nextMissing = nextMissing.filter((f) => !f.toLowerCase().includes('photo'));
+        } else if (nextPhotos.length === 0) {
+          nextMissing = nextMissing.includes('Product Photo')
+            ? nextMissing
+            : [...nextMissing, 'Product Photo'];
+          nextReady = false;
         }
       }
 
@@ -380,7 +390,7 @@ export function AddWithAgentModal({
         {
           role: 'assistant',
           content: res.assistantMessage,
-          ...(autoPhotoPreview ? { photoPreviews: [autoPhotoPreview] } : {}),
+          ...(autoPhotoPreviews.length > 0 ? { photoPreviews: autoPhotoPreviews } : {}),
         },
       ]);
       setQuickReplies(res.quickReplies);

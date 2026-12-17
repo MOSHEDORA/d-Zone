@@ -9,10 +9,12 @@ import {
   Check,
   Download,
   Edit3,
+  Globe,
   ImagePlus,
   Images,
   Landmark,
   Layers,
+  Loader2,
   LogOut,
   Minus,
   Package,
@@ -46,6 +48,7 @@ import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib
 import { upsertVendorLocation } from '../lib/geoDispatchClient';
 import { uploadAttachedProductImage } from '../lib/imageUpload';
 import { fetchMyVendorKyc, subscribeVendorKycByRole } from '../lib/kycClient';
+import { extractUrlWithPyModel } from '../lib/pyModelClient';
 import {
   advanceOrderStatusBySeller,
   createProductListing,
@@ -225,6 +228,8 @@ export function SellerDashboard({
   const [sellerCancellations, setSellerCancellations] = useState<OrderCancellationRecord[]>([]);
   const [onlineCatalogItems, setOnlineCatalogItems] = useState<OnlineCatalogItem[]>([]);
   const [categorySearchInput, setCategorySearchInput] = useState<string>('Apparel & Fashion');
+  const [urlImportInput, setUrlImportInput] = useState('');
+  const [fetchingUrlImport, setFetchingUrlImport] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -956,6 +961,82 @@ export function SellerDashboard({
         ? 'Agent filled your product form with photos — review and publish!'
         : 'Agent categorized and filled your product form — attach a product photo and publish!'
     );
+  };
+
+  const handleAutofillFromUrl = async () => {
+    const cleanUrl = urlImportInput.trim();
+    if (!cleanUrl || fetchingUrlImport) return;
+    setFetchingUrlImport(true);
+    setProductSaveError('');
+    setImageUploadError('');
+    try {
+      const extracted = await extractUrlWithPyModel(cleanUrl, 'product', true);
+      if (extracted.loginWall) {
+        setProductSaveError(
+          'That social link is login-gated. Please use a public product or Instagram post URL.'
+        );
+        return;
+      }
+
+      const uploadedRefs: string[] = [];
+      const fetchedList =
+        extracted.fetchedImages && extracted.fetchedImages.length > 0
+          ? extracted.fetchedImages
+          : extracted.fetchedImage
+            ? [extracted.fetchedImage]
+            : [];
+
+      for (const img of fetchedList.slice(0, SCHEMA_LIMITS.MAX_PRODUCT_IMAGES)) {
+        try {
+          const cleanMime =
+            img.mimeType === 'image/png' || img.mimeType === 'image/webp'
+              ? img.mimeType
+              : 'image/jpeg';
+          const ext = cleanMime === 'image/png' ? 'png' : cleanMime === 'image/webp' ? 'webp' : 'jpg';
+          const binary = window.atob(img.base64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          const file = new File([bytes], `url-import-${uploadedRefs.length + 1}.${ext}`, {
+            type: cleanMime,
+          });
+          const uploaded = await uploadAttachedProductImage(firebaseUser.uid, file);
+          uploadedRefs.push(uploaded.imageRef);
+        } catch {
+          // Skip failed candidate image
+        }
+      }
+
+      const nextCat = VALID_CATEGORIES.includes(extracted.category as ProductCategory)
+        ? (extracted.category as ProductCategory)
+        : productForm.category || 'Apparel & Fashion';
+      setCategorySearchInput(nextCat);
+
+      handleApplyAgentDraft({
+        title: extracted.title || productForm.title,
+        brand: extracted.brand || productForm.brand,
+        category: nextCat,
+        subCategory: extracted.subCategory || productForm.subCategory,
+        description: extracted.description || productForm.description,
+        price: extracted.price ?? productForm.price,
+        mrp: extracted.mrp ?? extracted.price ?? productForm.mrp,
+        color: extracted.color || productForm.color,
+        fabric: extracted.fabric || productForm.fabric,
+        imageUrls: uploadedRefs.length > 0 ? uploadedRefs : productForm.imageUrls,
+      });
+
+      setUrlImportInput('');
+      onNotify(
+        uploadedRefs.length > 0
+          ? `Autofilled "${extracted.title}" with ${uploadedRefs.length} image(s) and trained DORA!`
+          : `Autofilled "${extracted.title}" from URL and trained DORA (attach photo(s) below if none were exposed).`
+      );
+    } catch (err) {
+      setProductSaveError(err instanceof Error ? err.message : 'Could not fetch URL.');
+    } finally {
+      setFetchingUrlImport(false);
+    }
   };
 
   const handlePublishAgentProduct = async (rawDraft: ProductAgentDraft) => {
@@ -2004,6 +2085,48 @@ export function SellerDashboard({
                           </button>
                         </div>
                       </div>
+
+                      {!editingProductId && (
+                        <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-2">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-[#171514]">
+                            <Globe className="w-3.5 h-3.5 text-[#9E1B32]" />
+                            <span>Quick Autofill from Product / Instagram URL</span>
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="url"
+                              value={urlImportInput}
+                              onChange={(e) => setUrlImportInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleAutofillFromUrl();
+                                }
+                              }}
+                              placeholder="Paste product or Instagram URL — fetches title, price, photos & trains DORA"
+                              className="flex-1 min-h-[40px] px-3 bg-white border border-[#DCD5CA] text-xs sm:text-sm focus:border-[#171514] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={fetchingUrlImport || !urlImportInput.trim()}
+                              onClick={() => void handleAutofillFromUrl()}
+                              className="gloss-btn min-h-[40px] px-4 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                            >
+                              {fetchingUrlImport ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Fetching Details &amp; Photos...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  <span>Autofill &amp; Fetch Photos</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {(() => {
                         const pools = buildProductSuggestionPools(
