@@ -1,16 +1,21 @@
 package com.dzone.app;
 
+import com.dzone.app.config.RenderDatabaseUrlPostProcessor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -168,5 +173,24 @@ class DzoneApplicationTests {
                 .andExpect(jsonPath("$.draft.city").value("Hyderabad"))
                 .andExpect(jsonPath("$.draft.experienceYears").value(4))
                 .andExpect(jsonPath("$.draft.suggestedPackage.title").exists());
+    }
+
+    @Test
+    void renderDatabaseUrlConversionAndSpaRoutingWork() throws Exception {
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("DATABASE_URL", "postgres://dzone_user:p%40ssword@dpg-abc123.oregon-postgres.render.com/dzone_db");
+        new RenderDatabaseUrlPostProcessor().postProcessEnvironment(env, new SpringApplication(DzoneApplication.class));
+
+        assertEquals(
+                "jdbc:postgresql://dpg-abc123.oregon-postgres.render.com:5432/dzone_db?sslmode=require",
+                env.getProperty("spring.datasource.url")
+        );
+        assertEquals("org.postgresql.Driver", env.getProperty("spring.datasource.driver-class-name"));
+        assertEquals("dzone_user", env.getProperty("spring.datasource.username"));
+        assertEquals("p@ssword", env.getProperty("spring.datasource.password"));
+
+        mockMvc.perform(get("/orders"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("/index.html"));
     }
 }

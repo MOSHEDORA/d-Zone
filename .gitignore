@@ -1,0 +1,15 @@
+# Build & Dependency Artifacts
+backend/target/
+frontend/node_modules/
+frontend/dist/
+
+# Local SQL Database Files & Logs
+backend/data/
+*.mv.db
+*.trace.db
+*.log
+
+# Environment / Secrets
+.env
+.env.*
+!.env.example

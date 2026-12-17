@@ -1,0 +1,11 @@
+.git
+.vscode
+backend/target
+backend/data
+frontend/node_modules
+frontend/dist
+*.mv.db
+*.trace.db
+*.log
+.env
+.env.*

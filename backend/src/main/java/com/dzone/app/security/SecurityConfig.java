@@ -54,6 +54,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/geo-dispatch/reverse-geocode", "/api/geo-dispatch/locate", "/api/geo-dispatch/online-vendors", "/api/geo-dispatch/nearby-preview").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/payments/config", "/api/events/stream").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
+                        .requestMatchers("/api/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
