@@ -39,7 +39,7 @@ export class ErrorBoundary extends React.Component<
     if (this.state.hasError) {
       const upgradeUrl = `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/firestore/databases/${FIRESTORE_DATABASE_ID}/data?openUpgradeDialog=true`;
       return (
-        <div className="min-h-screen bg-[#FAF9F7] flex items-center justify-center p-6">
+        <div className="min-h-dvh bg-[#FAF9F7] flex items-center justify-center p-4 sm:p-6 safe-bottom">
           <div className="max-w-lg w-full bg-white border border-[#E7E3DC] p-8 shadow-sm">
             <p className="text-xs tracking-wide text-[#9E1B32] font-medium mb-2">
               D-Zone · Sync Recovery

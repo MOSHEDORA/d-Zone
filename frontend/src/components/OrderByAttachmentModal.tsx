@@ -329,11 +329,11 @@ export function OrderByAttachmentModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-[#E7E3DC] w-full max-w-2xl max-h-[92vh] overflow-y-auto"
+        className="bg-white border-t sm:border border-[#E7E3DC] rounded-t-2xl sm:rounded-none w-full max-w-2xl max-h-[92dvh] overflow-y-auto safe-bottom"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-[#E7E3DC] flex items-center justify-between gap-3">

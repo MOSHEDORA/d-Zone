@@ -434,7 +434,7 @@ export function DoraAgentWidget({
         whileHover={{ y: -2, scale: 1.03 }}
         whileTap={{ scale: 0.96 }}
         aria-label="Open DORA Agentic Helper"
-        className="fixed bottom-5 right-5 z-45 h-12 px-4 rounded-full bg-[#171514] hover:bg-[#9E1B32] text-white shadow-xl border border-white/15 inline-flex items-center gap-2.5 transition-colors cursor-pointer"
+        className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-3.5 sm:right-5 z-45 h-11 sm:h-12 px-3.5 sm:px-4 rounded-full bg-[#171514] hover:bg-[#9E1B32] text-white shadow-xl border border-white/15 inline-flex items-center gap-2 sm:gap-2.5 transition-colors cursor-pointer"
       >
         <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#E8D5B0] opacity-75" />
@@ -456,7 +456,7 @@ export function DoraAgentWidget({
             exit={{ opacity: 0, y: 16, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             aria-label="DORA Agentic Helper Panel"
-            className="fixed bottom-20 right-4 sm:right-5 z-50 w-[calc(100vw-2rem)] sm:w-[410px] max-h-[78vh] flex flex-col bg-white border border-[#DCD5CA] rounded-2xl shadow-2xl overflow-hidden"
+            className="fixed bottom-[calc(8.25rem+env(safe-area-inset-bottom,0px))] md:bottom-20 right-3.5 sm:right-5 left-3.5 sm:left-auto z-50 sm:w-[410px] max-h-[72dvh] sm:max-h-[78dvh] flex flex-col bg-white border border-[#DCD5CA] rounded-2xl shadow-2xl overflow-hidden"
           >
             {/* Header */}
             <div className="px-4 py-3.5 bg-[#171514] text-white flex items-center justify-between gap-3">

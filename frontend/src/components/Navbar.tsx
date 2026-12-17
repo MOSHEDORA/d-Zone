@@ -103,8 +103,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     : ROLE_LABELS[userRole];
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E8E3DA]">
-      <div className="h-16 px-4 sm:px-6 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E8E3DA] safe-top safe-x">
+      <div className="h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Three-Lines Left Navigation Pane Toggle + Clean Brand Mark */}
         <div className="flex items-center gap-3 min-w-0">
           {showSidebarToggle && !choosingRole && (
@@ -144,7 +144,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {!choosingRole && (
           <nav
             aria-label="Storefront screens"
-            className="hidden md:flex items-center gap-1.5 p-1 rounded-xl bg-[#F5F2EC] border border-[#E6E0D6]"
+            className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#F5F2EC] border border-[#E6E0D6] max-w-full overflow-x-auto no-scrollbar"
           >
             {STOREFRONT_SECTION_TABS.map((tab) => {
               const Icon = tab.icon;
@@ -155,14 +155,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   onClick={() => onSelectStorefrontSection(tab.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`h-8 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                  className={`h-8 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
                     isActive
                       ? tab.activeClass
                       : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{tab.label}</span>
+                  <span className="hidden xl:inline">{tab.label}</span>
+                  <span className="xl:hidden">{tab.shortLabel}</span>
                 </button>
               );
             })}

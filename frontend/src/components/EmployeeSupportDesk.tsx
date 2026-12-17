@@ -1980,8 +1980,8 @@ export function EmployeeSupportDesk({
 
       {/* Staff Raise Ticket on Behalf of Customer Modal */}
       {showRaiseModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#E7E3DC] w-full max-w-xl max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white border-t sm:border border-[#E7E3DC] rounded-t-2xl sm:rounded-none w-full max-w-xl max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto p-5 sm:p-6 safe-bottom">
             <div className="flex items-center justify-between border-b border-[#EFECE6] pb-3 mb-4">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9E1B32]">

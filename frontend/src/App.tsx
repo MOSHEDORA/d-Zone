@@ -2211,7 +2211,7 @@ function DivineFashionsApp() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.97 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed bottom-18 md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm glass-dark text-white px-5 py-3.5 text-xs sm:text-sm shadow-2xl border border-white/15"
+            className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-3.5 right-3.5 sm:left-auto sm:right-5 z-50 sm:max-w-sm glass-dark text-white px-5 py-3.5 text-xs sm:text-sm shadow-2xl border border-white/15"
           >
             {toast}
           </motion.div>

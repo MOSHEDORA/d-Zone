@@ -1,0 +1,20 @@
+{
+  "name": "D-Zone Superstore & Services",
+  "short_name": "D-Zone",
+  "description": "Shop Marketplace, Groceries & Kirana, Health & Pharmacy, Food & Dining, and Verified Home Services across any device.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FAF9F7",
+  "theme_color": "#171514",
+  "categories": ["shopping", "food", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "/dzone-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

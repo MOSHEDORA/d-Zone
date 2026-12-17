@@ -59,7 +59,7 @@ export const RoleSidebarLayout: React.FC<RoleSidebarLayoutProps> = ({
   }, [mobileOpen, onCloseMobile]);
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-[#E8E3DA]">
+    <div className="flex flex-col h-full bg-white border-r border-[#E8E3DA] safe-top safe-bottom">
       {/* Active Role Header */}
       <div className="px-5 py-5 border-b border-[#EFEAE1]">
         <div className="flex items-start justify-between gap-2">
@@ -179,7 +179,7 @@ export const RoleSidebarLayout: React.FC<RoleSidebarLayoutProps> = ({
   );
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex bg-[#FAF9F7]">
+    <div className="min-h-[calc(100dvh-4rem)] flex bg-[#FAF9F7]">
       {/* Animated Left Navigation Pane Drawer (opens when three-lines menu button is clicked) */}
       <AnimatePresence>
         {mobileOpen && (
@@ -198,7 +198,7 @@ export const RoleSidebarLayout: React.FC<RoleSidebarLayoutProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-              className="relative z-10 w-72 sm:w-80 max-w-[85vw] h-full shadow-2xl"
+              className="relative z-10 w-72 sm:w-80 max-w-[86vw] h-dvh shadow-2xl"
               aria-label="Left navigation pane"
             >
               {sidebarContent}
@@ -208,7 +208,7 @@ export const RoleSidebarLayout: React.FC<RoleSidebarLayoutProps> = ({
       </AnimatePresence>
 
       {/* Focused Workspace Content */}
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 pb-16 md:pb-0">
         {children}
       </div>
     </div>

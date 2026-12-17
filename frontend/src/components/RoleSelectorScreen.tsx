@@ -315,7 +315,7 @@ export const RoleSelectorScreen: React.FC<RoleSelectorScreenProps> = ({
   };
 
   return (
-    <div className="relative min-h-[calc(100vh-4rem)] overflow-hidden bg-gradient-to-br from-[#FFF7F5] via-[#FAF8F4] to-[#F0FAF7] px-4 sm:px-6 lg:px-10 py-10 sm:py-14">
+    <div className="relative min-h-[calc(100dvh-4rem)] overflow-hidden bg-gradient-to-br from-[#FFF7F5] via-[#FAF8F4] to-[#F0FAF7] px-4 sm:px-6 lg:px-10 py-8 sm:py-14 safe-bottom">
       {/* Subtle Ambient Color Glows */}
       <div
         aria-hidden="true"

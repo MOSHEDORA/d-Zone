@@ -134,7 +134,7 @@ export function SupportAttachmentViewer({
           onClick={() => setLightboxAtt(null)}
         >
           <div
-            className="bg-white max-w-4xl w-full max-h-[90vh] flex flex-col border border-[#E7E3DC]"
+            className="bg-white max-w-4xl w-full max-h-[92dvh] flex flex-col border border-[#E7E3DC] rounded-t-2xl sm:rounded-none safe-bottom"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-[#E7E3DC] flex items-center justify-between gap-3">
@@ -162,7 +162,7 @@ export function SupportAttachmentViewer({
               <img
                 src={blobUrls[lightboxAtt.attachmentId]}
                 alt={lightboxAtt.fileName}
-                className="max-h-[75vh] w-auto object-contain"
+                className="max-h-[75dvh] w-auto object-contain"
               />
             </div>
           </div>

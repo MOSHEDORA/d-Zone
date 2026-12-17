@@ -139,7 +139,7 @@ export function ReturnReplaceModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white border border-[#E7E3DC] shadow-2xl p-5 sm:p-6"
+            className="relative z-10 w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto bg-white border-t sm:border border-[#E7E3DC] rounded-t-2xl sm:rounded-none shadow-2xl p-5 sm:p-6 safe-bottom"
           >
             <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#EFECE6]">
               <div>
