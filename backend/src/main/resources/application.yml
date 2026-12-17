@@ -33,7 +33,7 @@ dzone:
     primary-admin-email: ${PRIMARY_ADMIN_EMAIL:jpavisualsmedia@gmail.com}
     additional-admin-emails: ${ADDITIONAL_ADMIN_EMAILS:}
   google:
-    client-id: ${GOOGLE_CLIENT_ID:}
+    client-id: ${401886441943-sa79olu8mj0kr55viimdm38hc1d5do8p.apps.googleusercontent.com}
   commerce:
     platform-fee-rate: ${PLATFORM_FEE_RATE:0.08}
   geo:
