@@ -3,8 +3,11 @@ backend/target/
 frontend/node_modules/
 frontend/dist/
 
-# Local SQL Database Files & Logs
+# Local SQL Database Files, Python Runtime State & Logs
 backend/data/
+python_ml/data/
+python_ml/__pycache__/
+*.pyc
 *.mv.db
 *.trace.db
 *.log

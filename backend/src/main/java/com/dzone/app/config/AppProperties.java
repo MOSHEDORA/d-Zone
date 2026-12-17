@@ -16,6 +16,7 @@ public class AppProperties {
     private Catalog catalog = new Catalog();
     private Cors cors = new Cors();
     private Google google = new Google();
+    private PythonMl pythonMl = new PythonMl();
 
     public Jwt getJwt() { return jwt; }
     public void setJwt(Jwt jwt) { this.jwt = jwt; }
@@ -33,6 +34,24 @@ public class AppProperties {
     public void setCors(Cors cors) { this.cors = cors; }
     public Google getGoogle() { return google; }
     public void setGoogle(Google google) { this.google = google; }
+    public PythonMl getPythonMl() { return pythonMl; }
+    public void setPythonMl(PythonMl pythonMl) { this.pythonMl = pythonMl; }
+
+    public static class PythonMl {
+        private boolean enabled = true;
+        private String executable = "";
+        private String scriptPath = "../python_ml/dzone_ml_engine.py";
+        private int timeoutSeconds = 15;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getExecutable() { return executable; }
+        public void setExecutable(String executable) { this.executable = executable; }
+        public String getScriptPath() { return scriptPath; }
+        public void setScriptPath(String scriptPath) { this.scriptPath = scriptPath; }
+        public int getTimeoutSeconds() { return timeoutSeconds; }
+        public void setTimeoutSeconds(int timeoutSeconds) { this.timeoutSeconds = timeoutSeconds; }
+    }
 
     public static class Google {
         private String clientId = "";

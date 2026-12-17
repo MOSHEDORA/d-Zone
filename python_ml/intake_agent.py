@@ -1,0 +1,253 @@
+"""
+Conversational Multi-Domain Intake Agent, Smart Search, and Ask Runner for D-Zone Python ML.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any, Dict, List
+
+from nb_classifier import (
+    PRODUCT_CATEGORIES,
+    SERVICE_CATEGORIES,
+    SERVICE_KEYWORDS,
+    build_status_summary,
+    classify_text,
+    record_signal,
+)
+from url_extractor import extract_url_with_images
+
+
+def _infer_default_variant(category: str, title: str) -> str:
+    t = (title or "").lower()
+    if category == "Apparel & Fashion":
+        return "Free Size" if re.search(r"\b(saree|dupatta|shawl|bag|watch|belt|cap|sunglass|jewellery)\b", t) else "M"
+    if category == "Mobiles & Tablets":
+        return "128 GB"
+    if category == "Groceries & Essentials":
+        return "1 kg"
+    return "Standard"
+
+
+def _score_service_categories(lower_text: str) -> List[Dict[str, Any]]:
+    scored: List[tuple[str, float]] = []
+    for cat, kws in SERVICE_KEYWORDS.items():
+        sc = 0.0
+        for kw in kws:
+            if kw in lower_text:
+                sc += 2.5 if " " in kw else 1.5
+        if sc > 0:
+            scored.append((cat, sc))
+    scored.sort(key=lambda x: x[1], reverse=True)
+    return [
+        {"category": c, "confidence": min(0.95, round(0.55 + s * 0.12, 2))}
+        for c, s in scored[:3]
+    ]
+
+
+def _compute_missing(mode: str, draft: Dict[str, Any], context: Dict[str, Any]) -> List[str]:
+    missing: List[str] = []
+    if mode == "product":
+        if len(str(draft.get("title") or "").strip()) < 2:
+            missing.append("Product Title")
+        if len(str(draft.get("brand") or "").strip()) < 2:
+            missing.append("Brand")
+        if not str(draft.get("category") or "").strip():
+            missing.append("Category")
+        if len(str(draft.get("subCategory") or "").strip()) < 2:
+            missing.append("Sub-Category")
+        if float(draft.get("price") or 0) <= 0:
+            missing.append("Selling Price")
+        if len(str(draft.get("description") or "").strip()) < 10:
+            missing.append("Description")
+        if int(context.get("photoCount") or 0) < 1:
+            missing.append("Product Photo")
+    elif mode == "service":
+        if not str(draft.get("category") or "").strip():
+            missing.append("Service Category")
+        if len(str(draft.get("title") or "").strip()) < 3:
+            missing.append("Service Title")
+        if len(str(draft.get("description") or "").strip()) < 10:
+            missing.append("Description")
+        if float(draft.get("price") or 0) <= 0:
+            missing.append("Price")
+    elif mode == "employee":
+        if len(str(draft.get("fullName") or "").strip()) < 2:
+            missing.append("Full Name")
+        if "@" not in str(draft.get("email") or ""):
+            missing.append("Work Email")
+        if len(str(draft.get("roleTitle") or "").strip()) < 2:
+            missing.append("Role Title")
+    else:
+        if not str(draft.get("type") or "").strip():
+            missing.append("Entry Type")
+        if not str(draft.get("category") or "").strip():
+            missing.append("Category")
+        if float(draft.get("amount") or 0) <= 0:
+            missing.append("Amount")
+    return missing
+
+
+def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str, Any]:
+    mode = str(payload.get("mode") or "product").strip().lower()
+    messages = payload.get("messages") or []
+    draft: Dict[str, Any] = dict(payload.get("currentDraft") or {})
+    context: Dict[str, Any] = dict(payload.get("context") or {})
+
+    last_user_msg = ""
+    for msg in reversed(messages):
+        if isinstance(msg, dict) and str(msg.get("role") or "").lower() == "user":
+            last_user_msg = str(msg.get("content") or "")
+            break
+
+    url_note = ""
+    fetched_image = None
+    fetched_images: List[Dict[str, str]] = []
+    url_match = re.search(r"(https?://[^\s]+)", last_user_msg)
+    if url_match and mode in ("product", "service"):
+        try:
+            extracted = extract_url_with_images(state, url_match.group(1), mode, include_images=True)
+            if extracted.get("loginWall"):
+                url_note = "That social link appears login-gated. Please share a public link or type the details directly. "
+            else:
+                for field in ("title", "brand", "category", "subCategory", "description", "color", "fabric"):
+                    val = str(extracted.get(field) or "").strip()
+                    if val and not draft.get(field):
+                        draft[field] = val
+                for num_field in ("price", "mrp"):
+                    n = extracted.get(num_field)
+                    if isinstance(n, (int, float)) and n > 0 and not draft.get(num_field):
+                        draft[num_field] = int(round(n))
+                fetched_image = extracted.get("fetchedImage")
+                fetched_images = list(extracted.get("fetchedImages") or [])
+                if fetched_images:
+                    url_note = (
+                        f"Fetched details and {len(fetched_images)} image"
+                        f"{'' if len(fetched_images) == 1 else 's'} from the link "
+                        "(and trained DORA's Python Naive Bayes classifier). "
+                    )
+                else:
+                    url_note = "Fetched details from the link (no downloadable photos exposed — attach photos below). "
+        except ValueError as err:
+            url_note = f"Note: {err} "
+
+    price_match = re.search(r"(?:₹|rs\.?|inr|\bprice\b|\bsalary\b|\bamount\b)\s*(\d{2,7})", last_user_msg, re.IGNORECASE)
+    if price_match:
+        val = int(price_match.group(1))
+        if mode == "employee":
+            draft["monthlySalary"] = val
+        elif mode == "finance":
+            draft["amount"] = val
+        else:
+            draft["price"] = val
+            draft.setdefault("mrp", val)
+
+    if mode == "product":
+        if last_user_msg and not draft.get("title"):
+            cleaned = re.sub(r"https?://[^\s]+", "", last_user_msg).strip()[:90]
+            if cleaned:
+                draft["title"] = cleaned
+                cat, _, _ = classify_text(state, cleaned, PRODUCT_CATEGORIES)
+                draft.setdefault("category", cat)
+                draft.setdefault("brand", "D-Zone Select")
+                draft.setdefault("subCategory", cat)
+                draft.setdefault("description", f"Quality product listed via DORA Python ML Intake: {cleaned[:180]}")
+                draft.setdefault("price", 999)
+                draft.setdefault("mrp", 1499)
+                draft.setdefault("color", "Standard")
+                draft.setdefault("fabric", "Standard")
+        if not draft.get("sizes") or not draft.get("sizeStock"):
+            cat = str(draft.get("category") or "Apparel & Fashion")
+            opt = _infer_default_variant(cat, str(draft.get("title") or ""))
+            draft.setdefault("sizes", [opt])
+            draft.setdefault("sizeStock", {opt: 10})
+    elif mode == "service":
+        if last_user_msg and not draft.get("title"):
+            scored = _score_service_categories(" " + last_user_msg.lower() + " ")
+            cat = scored[0]["category"] if scored else "AC & Appliance Repair"
+            draft["title"] = last_user_msg[:90]
+            draft.setdefault("category", cat)
+            draft.setdefault("description", f"Professional doorstep service: {last_user_msg[:180]}")
+            draft.setdefault("durationMins", 60)
+            draft.setdefault("price", 599)
+            draft.setdefault("mrp", 899)
+            draft.setdefault("warrantyDays", 30)
+            draft.setdefault("stock", 10)
+    elif mode == "employee":
+        if last_user_msg and not draft.get("fullName"):
+            draft["fullName"] = last_user_msg[:60]
+            draft.setdefault("roleTitle", "Operations Executive")
+            draft.setdefault("department", "Operations")
+            draft.setdefault("monthlySalary", 35000)
+            draft.setdefault("status", "active")
+            draft.setdefault("joinedDate", date.today().isoformat())
+    else:
+        if last_user_msg and not draft.get("notes"):
+            draft["notes"] = last_user_msg[:200]
+            draft.setdefault("type", "expense")
+            draft.setdefault("category", "Office & Operations")
+            draft.setdefault("amount", 1000)
+            draft.setdefault("accountName", "Bank")
+            draft.setdefault("entryDate", date.today().isoformat())
+
+    sim_ctx = dict(context)
+    if fetched_images:
+        sim_ctx["photoCount"] = int(sim_ctx.get("photoCount") or 0) + len(fetched_images)
+
+    missing = _compute_missing(mode, draft, sim_ctx)
+    ready = len(missing) == 0
+    msg = url_note + (
+        "All required fields are ready! Click Apply or Publish directly."
+        if ready
+        else f"Remaining required field(s): {', '.join(missing)}."
+    )
+
+    res: Dict[str, Any] = {
+        "assistantMessage": msg,
+        "quickReplies": [] if ready else ["Set price to 999", "Use standard stock 10", "Update description"],
+        "draft": draft,
+        "missingFields": missing,
+        "readyToApply": ready,
+    }
+    if fetched_image:
+        res["fetchedImage"] = fetched_image
+    if fetched_images:
+        res["fetchedImages"] = fetched_images
+    return res
+
+
+def ask_python_assistant(state: Dict[str, Any], prompt: str) -> Dict[str, Any]:
+    q = (prompt or "").strip()
+    url_match = re.search(r"(https?://[^\s]+)", q)
+    if url_match:
+        try:
+            extracted = extract_url_with_images(state, url_match.group(1), "product", include_images=True)
+            imgs = extracted.get("fetchedImages") or []
+            reply = (
+                f"Extracted \"{extracted.get('title')}\" ({extracted.get('category')}) "
+                f"and fetched {len(imgs)} image(s). Retrained Python Naive Bayes classifier."
+            )
+            return {
+                "reply": reply,
+                "intent": "url_extract",
+                "extractedData": extracted,
+                "metrics": build_status_summary(state),
+            }
+        except Exception as exc:
+            return {
+                "reply": f"Could not extract URL ({exc}). Please share another public link.",
+                "intent": "url_extract_error",
+                "metrics": build_status_summary(state),
+            }
+
+    predicted_cat, conf, _ = classify_text(state, q, PRODUCT_CATEGORIES + SERVICE_CATEGORIES)
+    record_signal(state, "activity", q, predicted_cat, None, "")
+    return {
+        "reply": (
+            f"DORA Python ML Engine processed \"{q}\". Predicted domain: {predicted_cat} "
+            f"({int(conf * 100)}% confidence)."
+        ),
+        "intent": "assistant",
+        "classification": {"category": predicted_cat, "confidence": conf},
+        "metrics": build_status_summary(state),
+    }

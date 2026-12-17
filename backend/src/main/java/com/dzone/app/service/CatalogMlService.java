@@ -100,6 +100,7 @@ public class CatalogMlService {
     private final VendorLocationRepository vendorLocationRepo;
     private final GeoDispatchService geoDispatchService;
     private final AppProperties properties;
+    private final PythonMlBridge pythonMlBridge;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(8))
@@ -113,7 +114,8 @@ public class CatalogMlService {
             MlRuleRepository ruleRepo,
             VendorLocationRepository vendorLocationRepo,
             GeoDispatchService geoDispatchService,
-            AppProperties properties
+            AppProperties properties,
+            PythonMlBridge pythonMlBridge
     ) {
         this.catalogRepo = catalogRepo;
         this.eventRepo = eventRepo;
@@ -121,6 +123,7 @@ public class CatalogMlService {
         this.vendorLocationRepo = vendorLocationRepo;
         this.geoDispatchService = geoDispatchService;
         this.properties = properties;
+        this.pythonMlBridge = pythonMlBridge;
     }
 
     public void setTestTransport(UrlTransport testTransport) {
@@ -243,7 +246,17 @@ public class CatalogMlService {
         ev.setFeatureKey(featureKey == null ? "" : featureKey);
         ev.setSentiment(rating != null ? (rating >= 4 ? "positive" : rating <= 2 ? "negative" : "neutral") : inferSentiment(text));
         eventRepo.save(ev);
-        return Map.of("ok", true, "status", getStatus(), "metrics", getStatus());
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            Map<String, Object> pyPayload = new LinkedHashMap<>();
+            pyPayload.put("eventType", ev.getEventType());
+            pyPayload.put("text", ev.getText());
+            pyPayload.put("category", ev.getCategory());
+            if (rating != null) pyPayload.put("rating", rating);
+            pyPayload.put("userEmail", ev.getUserEmail());
+            pythonMlBridge.invoke("signal", pyPayload);
+        }
+        Map<String, Object> st = getStatus();
+        return Map.of("ok", true, "status", st, "metrics", st);
     }
 
     public Map<String, Object> teachRule(String keyword, String category, String text) {
@@ -253,6 +266,13 @@ public class CatalogMlService {
         r.setCategory(clamp(category == null || category.isBlank() ? classifyCategory(text) : category, 80));
         r.setText(clamp(text == null ? keyword : text, 400));
         ruleRepo.save(r);
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            pythonMlBridge.invoke("teach", Map.of(
+                    "keyword", r.getKeyword(),
+                    "category", r.getCategory(),
+                    "text", r.getText()
+            ));
+        }
         Map<String, Object> st = getStatus();
         return Map.of("ok", true, "status", st, "metrics", st);
     }
@@ -300,17 +320,28 @@ public class CatalogMlService {
 
         String nowIso = Instant.now().toString();
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("engine", "D-Zone Java Spring Boot & SQL Engine");
-        out.put("trainedEpochs", Math.max(1, (int) ((eventRepo.count() + ruleRepo.count()) / 3 + 1)));
-        out.put("totalEvents", eventRepo.count());
-        out.put("vocabSize", 1450 + ruleRepo.count() * 6 + urlsImportedCount * 4);
+        boolean pyActive = pythonMlBridge.isAvailable();
+        Optional<Map<String, Object>> pyStatus = (testTransport == null && pyActive)
+                ? pythonMlBridge.invoke("status", Map.of())
+                : Optional.empty();
+
+        out.put("engine", pyStatus.isPresent()
+                ? strOr(pyStatus.get().get("engine"), "DORA Python 3 Naive Bayes + Java SQL Engine")
+                : "D-Zone Java Spring Boot & SQL Engine");
+        out.put("pythonRuntimeActive", pyStatus.isPresent());
+        out.put("pythonScriptPath", pythonMlBridge.getScriptPath());
+        out.put("trainedEpochs", pyStatus.isPresent()
+                ? Math.max((int) ((eventRepo.count() + ruleRepo.count()) / 3 + 1), intVal(pyStatus.get().get("trainedEpochs"), 1))
+                : Math.max(1, (int) ((eventRepo.count() + ruleRepo.count()) / 3 + 1)));
+        out.put("totalEvents", Math.max(eventRepo.count(), pyStatus.map(m -> intVal(m.get("totalEvents"), 0)).orElse(0)));
+        out.put("vocabSize", Math.max(1450 + ruleRepo.count() * 6 + urlsImportedCount * 4, pyStatus.map(m -> intVal(m.get("vocabSize"), 1450)).orElse(1450)));
         out.put("categoriesCount", PRODUCT_CATEGORIES.size() + SERVICE_CATEGORIES.size());
         out.put("trainedFeaturesCount", trainedFeatures.size());
         out.put("autoDiscoveredFeaturesCount", 4);
         out.put("autoDiscoveryActive", true);
         out.put("lastFeatureSyncAt", nowIso);
-        out.put("learnedRulesCount", ruleRepo.count());
-        out.put("urlsImportedCount", urlsImportedCount);
+        out.put("learnedRulesCount", Math.max(ruleRepo.count(), pyStatus.map(m -> intVal(m.get("learnedRulesCount"), 0)).orElse(0)));
+        out.put("urlsImportedCount", Math.max(urlsImportedCount, pyStatus.map(m -> intVal(m.get("urlsImportedCount"), 0)).orElse(0)));
         out.put("lastTrainedAt", nowIso);
         out.put("sentimentTotals", Map.of("positive", pos, "neutral", neu, "negative", neg));
         out.put("topSearches", searchCounts.entrySet().stream().limit(8).map(e -> Map.of("query", e.getKey(), "count", e.getValue())).toList());
@@ -365,6 +396,31 @@ public class CatalogMlService {
                 validatePublicUrl(normalizedUrl);
             } catch (IllegalArgumentException ex) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+            }
+            if (pythonMlBridge.isAvailable()) {
+                Optional<Map<String, Object>> pyOut = pythonMlBridge.invoke("extract_url", Map.of(
+                        "url", normalizedUrl,
+                        "targetType", targetType == null ? "product" : targetType,
+                        "includeImages", includeImagesBase64
+                ));
+                if (pyOut.isPresent()) {
+                    Map<String, Object> result = pyOut.get();
+                    if (!Boolean.TRUE.equals(result.get("loginWall")) && !str(result.get("title")).isBlank()) {
+                        int imgsCount = result.get("fetchedImages") instanceof List<?> l ? l.size() : 0;
+                        Integer pyPrice = result.get("price") instanceof Number n ? n.intValue() : null;
+                        recordUrlTraining(
+                                strOr(result.get("sourceUrl"), normalizedUrl),
+                                strOr(result.get("sourceDomain"), extractHost(normalizedUrl)),
+                                str(result.get("title")),
+                                str(result.get("brand")),
+                                str(result.get("description")),
+                                strOr(result.get("category"), "Apparel & Fashion"),
+                                pyPrice,
+                                imgsCount
+                        );
+                    }
+                    return result;
+                }
             }
         }
 
@@ -582,6 +638,12 @@ public class CatalogMlService {
 
     public Map<String, Object> ask(String promptRaw) {
         String q = promptRaw == null ? "" : promptRaw.trim();
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            Optional<Map<String, Object>> pyAsk = pythonMlBridge.invoke("ask", Map.of("prompt", q));
+            if (pyAsk.isPresent()) {
+                return pyAsk.get();
+            }
+        }
         Matcher urlMatcher = Pattern.compile("(https?://[^\\s]+)").matcher(q);
         if (urlMatcher.find()) {
             String url = urlMatcher.group(1);
@@ -807,6 +869,45 @@ public class CatalogMlService {
             Map<String, Object> currentDraft,
             Map<String, Object> context
     ) {
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            Map<String, Object> pyReq = new LinkedHashMap<>();
+            pyReq.put("mode", mode);
+            pyReq.put("messages", messages != null ? messages : List.of());
+            pyReq.put("currentDraft", currentDraft != null ? currentDraft : Map.of());
+            pyReq.put("context", context != null ? context : Map.of());
+            Optional<Map<String, Object>> pyRes = pythonMlBridge.invoke("intake_agent", pyReq);
+            if (pyRes.isPresent()) {
+                Map<String, Object> out = pyRes.get();
+                // Mirror URL-trained SQL event if a URL was processed in Python
+                String lastMsg = "";
+                if (messages != null) {
+                    for (int i = messages.size() - 1; i >= 0; i--) {
+                        if ("user".equalsIgnoreCase(messages.get(i).get("role"))) {
+                            lastMsg = messages.get(i).getOrDefault("content", "");
+                            break;
+                        }
+                    }
+                }
+                Matcher urlM = Pattern.compile("(https?://[^\\s]+)").matcher(lastMsg);
+                if (urlM.find() && out.get("draft") instanceof Map<?, ?> draftMap && !str(draftMap.get("title")).isBlank()) {
+                    String foundUrl = urlM.group(1);
+                    int imgCount = out.get("fetchedImages") instanceof List<?> l ? l.size() : 0;
+                    Integer pr = draftMap.get("price") instanceof Number n ? n.intValue() : null;
+                    recordUrlTraining(
+                            foundUrl,
+                            extractHost(foundUrl),
+                            str(draftMap.get("title")),
+                            str(draftMap.get("brand")),
+                            str(draftMap.get("description")),
+                            strOr(draftMap.get("category"), "Apparel & Fashion"),
+                            pr,
+                            imgCount
+                    );
+                }
+                return out;
+            }
+        }
+
         String lastUserMsg = "";
         if (messages != null) {
             for (int i = messages.size() - 1; i >= 0; i--) {
@@ -1644,6 +1745,10 @@ public class CatalogMlService {
     private double num(Object o, double fb) {
         if (o instanceof Number n) return n.doubleValue();
         try { return o == null ? fb : Double.parseDouble(String.valueOf(o)); } catch (Exception e) { return fb; }
+    }
+    private int intVal(Object o, int fb) {
+        if (o instanceof Number n) return n.intValue();
+        try { return o == null ? fb : Integer.parseInt(String.valueOf(o).trim()); } catch (Exception e) { return fb; }
     }
     private String clamp(String s, int max) {
         if (s == null) return "";

@@ -1,0 +1,2 @@
+# Pure Python 3 standard library implementation — no third-party pip packages required.
+# Python >= 3.10 recommended.
