@@ -289,6 +289,13 @@ export async function createServiceOffering(
     durationMins: number;
     price: number;
     mrp: number;
+    visitingCharge?: number;
+    serviceCharge?: number;
+    estimateMin?: number;
+    estimateMax?: number;
+    pricingUnit?: string;
+    estimateNote?: string;
+    costItems?: { label: string; amount: number; note?: string }[];
     warrantyDays: number;
     stock?: number;
   }
@@ -444,6 +451,33 @@ export async function cancelServiceBookingByBuyer(booking: ServiceBooking): Prom
   await apiFetch(`/api/services/bookings/${encodeURIComponent(booking.bookingId)}/cancel`, {
     method: 'POST',
   });
+}
+
+export async function submitServiceBookingEstimate(
+  bookingId: string,
+  payload: {
+    visitingCharge: number;
+    serviceCharge: number;
+    quotedEstimateAmount: number;
+    quotedBreakdownNote: string;
+  }
+): Promise<ServiceBooking> {
+  return apiFetch<ServiceBooking>(
+    `/api/services/bookings/${encodeURIComponent(bookingId)}/estimate`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function approveServiceBookingEstimate(bookingId: string): Promise<ServiceBooking> {
+  return apiFetch<ServiceBooking>(
+    `/api/services/bookings/${encodeURIComponent(bookingId)}/approve-estimate`,
+    {
+      method: 'POST',
+    }
+  );
 }
 
 export function sortByTimestampDesc<T extends { createdAt?: Timestamp | string | null }>(items: T[]): T[] {

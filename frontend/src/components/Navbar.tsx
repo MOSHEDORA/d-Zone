@@ -7,6 +7,7 @@ import {
   Menu,
   ShoppingBag,
   ShoppingBasket,
+  UtensilsCrossed,
 } from 'lucide-react';
 import type { AppView, StorefrontSection, UserRole } from '../types';
 import { GlossyScrollSheen } from './GlossySurface';
@@ -65,6 +66,13 @@ const STOREFRONT_SECTION_TABS: readonly {
     icon: HeartPulse,
     activeClass: 'bg-[#9E1B32] text-white border-[#9E1B32] shadow-xs',
   },
+  {
+    id: 'food',
+    label: 'Food & Dining',
+    shortLabel: 'Food & Dining',
+    icon: UtensilsCrossed,
+    activeClass: 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs',
+  },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -89,7 +97,9 @@ export const Navbar: React.FC<NavbarProps> = ({
       ? 'Groceries & Kirana'
       : storefrontSection === 'pharmacy'
         ? 'Health & Pharmacy'
-        : 'Marketplace'
+        : storefrontSection === 'food'
+          ? 'Food & Dining'
+          : 'Marketplace'
     : ROLE_LABELS[userRole];
 
   return (

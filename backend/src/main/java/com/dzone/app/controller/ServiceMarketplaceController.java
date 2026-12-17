@@ -108,6 +108,16 @@ public class ServiceMarketplaceController {
         );
     }
 
+    @PatchMapping("/bookings/{bookingId}/estimate")
+    public ServiceBookingEntity submitBookingEstimate(@PathVariable String bookingId, @RequestBody Map<String, Object> body) {
+        return service.submitBookingEstimate(authHelper.requirePrincipal(), bookingId, body);
+    }
+
+    @PostMapping("/bookings/{bookingId}/approve-estimate")
+    public ServiceBookingEntity approveBookingEstimate(@PathVariable String bookingId) {
+        return service.approveBookingEstimate(authHelper.requirePrincipal(), bookingId);
+    }
+
     @PostMapping("/bookings/{bookingId}/cancel")
     public ServiceBookingEntity cancelBooking(@PathVariable String bookingId) {
         return service.cancelBooking(authHelper.requirePrincipal(), bookingId);

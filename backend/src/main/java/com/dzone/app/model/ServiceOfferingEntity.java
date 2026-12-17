@@ -1,7 +1,11 @@
 package com.dzone.app.model;
 
+import com.dzone.app.model.converter.JsonConverters;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 @Entity
 @Table(name = "service_offerings", indexes = {
@@ -36,6 +40,24 @@ public class ServiceOfferingEntity {
 
     @Column(nullable = false)
     private double mrp;
+
+    private Double visitingCharge = 0.0;
+
+    private Double serviceCharge = 0.0;
+
+    private Double estimateMin = 0.0;
+
+    private Double estimateMax = 0.0;
+
+    @Column(length = 40)
+    private String pricingUnit = "Per Visit";
+
+    @Column(length = 300)
+    private String estimateNote = "";
+
+    @Convert(converter = JsonConverters.ObjectListConverter.class)
+    @Column(columnDefinition = "TEXT")
+    private List<Map<String, Object>> costItems = new ArrayList<>();
 
     @Column(nullable = false)
     private int warrantyDays;
@@ -88,6 +110,20 @@ public class ServiceOfferingEntity {
     public void setPrice(double price) { this.price = price; }
     public double getMrp() { return mrp; }
     public void setMrp(double mrp) { this.mrp = mrp; }
+    public double getVisitingCharge() { return visitingCharge == null ? 0.0 : visitingCharge; }
+    public void setVisitingCharge(Double visitingCharge) { this.visitingCharge = visitingCharge == null ? 0.0 : visitingCharge; }
+    public double getServiceCharge() { return serviceCharge == null ? 0.0 : serviceCharge; }
+    public void setServiceCharge(Double serviceCharge) { this.serviceCharge = serviceCharge == null ? 0.0 : serviceCharge; }
+    public double getEstimateMin() { return estimateMin == null ? 0.0 : estimateMin; }
+    public void setEstimateMin(Double estimateMin) { this.estimateMin = estimateMin == null ? 0.0 : estimateMin; }
+    public double getEstimateMax() { return estimateMax == null ? 0.0 : estimateMax; }
+    public void setEstimateMax(Double estimateMax) { this.estimateMax = estimateMax == null ? 0.0 : estimateMax; }
+    public String getPricingUnit() { return pricingUnit == null || pricingUnit.isBlank() ? "Per Visit" : pricingUnit; }
+    public void setPricingUnit(String pricingUnit) { this.pricingUnit = pricingUnit; }
+    public String getEstimateNote() { return estimateNote == null ? "" : estimateNote; }
+    public void setEstimateNote(String estimateNote) { this.estimateNote = estimateNote; }
+    public List<Map<String, Object>> getCostItems() { return costItems == null ? List.of() : costItems; }
+    public void setCostItems(List<Map<String, Object>> costItems) { this.costItems = costItems == null ? new ArrayList<>() : costItems; }
     public int getWarrantyDays() { return warrantyDays; }
     public void setWarrantyDays(int warrantyDays) { this.warrantyDays = warrantyDays; }
     public String getCity() { return city; }

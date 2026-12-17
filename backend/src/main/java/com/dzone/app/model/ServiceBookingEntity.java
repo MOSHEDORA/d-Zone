@@ -70,6 +70,22 @@ public class ServiceBookingEntity {
     @Column(nullable = false)
     private double providerNetAmount;
 
+    private Double visitingCharge = 0.0;
+
+    private Double serviceCharge = 0.0;
+
+    private Double estimatedTotalMin = 0.0;
+
+    private Double estimatedTotalMax = 0.0;
+
+    private Double quotedEstimateAmount = 0.0;
+
+    @Column(length = 400)
+    private String quotedBreakdownNote = "";
+
+    @Column(length = 24)
+    private String estimateStatus = "initial";
+
     @Column(nullable = false, length = 16)
     private String paymentMethod;
 
@@ -155,6 +171,20 @@ public class ServiceBookingEntity {
     public void setPlatformFee(double platformFee) { this.platformFee = platformFee; }
     public double getProviderNetAmount() { return providerNetAmount; }
     public void setProviderNetAmount(double providerNetAmount) { this.providerNetAmount = providerNetAmount; }
+    public double getVisitingCharge() { return visitingCharge == null ? 0.0 : visitingCharge; }
+    public void setVisitingCharge(Double visitingCharge) { this.visitingCharge = visitingCharge == null ? 0.0 : visitingCharge; }
+    public double getServiceCharge() { return serviceCharge == null ? 0.0 : serviceCharge; }
+    public void setServiceCharge(Double serviceCharge) { this.serviceCharge = serviceCharge == null ? 0.0 : serviceCharge; }
+    public double getEstimatedTotalMin() { return estimatedTotalMin == null ? 0.0 : estimatedTotalMin; }
+    public void setEstimatedTotalMin(Double estimatedTotalMin) { this.estimatedTotalMin = estimatedTotalMin == null ? 0.0 : estimatedTotalMin; }
+    public double getEstimatedTotalMax() { return estimatedTotalMax == null ? 0.0 : estimatedTotalMax; }
+    public void setEstimatedTotalMax(Double estimatedTotalMax) { this.estimatedTotalMax = estimatedTotalMax == null ? 0.0 : estimatedTotalMax; }
+    public double getQuotedEstimateAmount() { return quotedEstimateAmount == null ? 0.0 : quotedEstimateAmount; }
+    public void setQuotedEstimateAmount(Double quotedEstimateAmount) { this.quotedEstimateAmount = quotedEstimateAmount == null ? 0.0 : quotedEstimateAmount; }
+    public String getQuotedBreakdownNote() { return quotedBreakdownNote == null ? "" : quotedBreakdownNote; }
+    public void setQuotedBreakdownNote(String quotedBreakdownNote) { this.quotedBreakdownNote = quotedBreakdownNote; }
+    public String getEstimateStatus() { return estimateStatus == null || estimateStatus.isBlank() ? "initial" : estimateStatus; }
+    public void setEstimateStatus(String estimateStatus) { this.estimateStatus = estimateStatus; }
     public String getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
     public String getScheduledDate() { return scheduledDate; }

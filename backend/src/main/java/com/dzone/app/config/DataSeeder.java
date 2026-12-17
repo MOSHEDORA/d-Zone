@@ -91,7 +91,7 @@ public class DataSeeder implements CommandLineRunner {
             store.setStoreName("D-Zone Flagship Store");
             store.setTagline("Curated electronics, essentials, and Indian apparel");
             store.setCategoryFocus("Multi-Category Superstore");
-            store.setRegisteredCategories(List.of("Apparel & Fashion", "Electronics & Audio", "Mobiles & Tablets", "Groceries & Essentials"));
+            store.setRegisteredCategories(List.of("Apparel & Fashion", "Electronics & Audio", "Mobiles & Tablets", "Groceries & Essentials", "Food & Restaurants"));
             store.setCity("Bengaluru");
             store.setGstVerified(true);
             sellerRepo.save(store);
@@ -160,6 +160,93 @@ public class DataSeeder implements CommandLineRunner {
             productRepo.save(p2);
         }
 
+        // Seed signature Food & Restaurants dishes idempotently if absent
+        if (productRepo.findAll().stream().noneMatch(p -> "Food & Restaurants".equals(p.getCategory()))) {
+            ProductEntity f1 = new ProductEntity();
+            f1.setProductId("prod_food_biryani_01");
+            f1.setSellerId("usr_demo_seller");
+            f1.setStoreName("Deccan Spice Kitchen");
+            f1.setTitle("Hyderabadi Shahi Dum Biryani Bowl");
+            f1.setBrand("Deccan Spice Kitchen");
+            f1.setCategory("Food & Restaurants");
+            f1.setSubCategory("Biryani & Pulao");
+            f1.setDescription("Slow-cooked aromatic basmati rice layered with saffron, caramelized onions, raita & mirchi ka salan.");
+            f1.setPrice(279);
+            f1.setMrp(349);
+            f1.setStock(40);
+            f1.setSizes(List.of("Regular", "Full Plate", "Family Pack"));
+            f1.setSizeStock(Map.of("Regular", 18, "Full Plate", 14, "Family Pack", 8));
+            f1.setColor("Medium Spice");
+            f1.setFabric("Hyderabadi Dum Style");
+            f1.setAttributes(Map.of(
+                    "dietaryType", "Non-Veg",
+                    "cuisine", "Biryani & Mughlai",
+                    "prepTimeMins", "20-25 mins",
+                    "spiceLevel", "Medium",
+                    "servingSize", "Serves 1-2 · 640 kcal"
+            ));
+            f1.setImageUrl("https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80");
+            f1.setImageUrls(List.of("https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80"));
+            f1.setStatus("active");
+            productRepo.save(f1);
+
+            ProductEntity f2 = new ProductEntity();
+            f2.setProductId("prod_food_paneer_02");
+            f2.setSellerId("usr_demo_seller");
+            f2.setStoreName("Saffron Tandoor Pure Veg");
+            f2.setTitle("Paneer Tikka Masala & 2 Butter Naan Combo");
+            f2.setBrand("Saffron Tandoor Pure Veg");
+            f2.setCategory("Food & Restaurants");
+            f2.setSubCategory("North Indian & Curries");
+            f2.setDescription("Char-grilled cottage cheese cubes simmered in rich tomato-cashew gravy with hot tandoori butter naan.");
+            f2.setPrice(249);
+            f2.setMrp(319);
+            f2.setStock(45);
+            f2.setSizes(List.of("Combo Pack", "Full Plate"));
+            f2.setSizeStock(Map.of("Combo Pack", 25, "Full Plate", 20));
+            f2.setColor("Pure Veg");
+            f2.setFabric("Pure Veg Clay Tandoor");
+            f2.setAttributes(Map.of(
+                    "dietaryType", "Veg",
+                    "cuisine", "North Indian",
+                    "prepTimeMins", "18-22 mins",
+                    "spiceLevel", "Mild",
+                    "servingSize", "Serves 1-2 · 580 kcal"
+            ));
+            f2.setImageUrl("https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=800&q=80");
+            f2.setImageUrls(List.of("https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=800&q=80"));
+            f2.setStatus("active");
+            productRepo.save(f2);
+
+            ProductEntity f3 = new ProductEntity();
+            f3.setProductId("prod_food_dosa_03");
+            f3.setSellerId("usr_demo_seller");
+            f3.setStoreName("Udupi Tiffin Express");
+            f3.setTitle("Ghee Roast Masala Dosa & Sambar Platter");
+            f3.setBrand("Udupi Tiffin Express");
+            f3.setCategory("Food & Restaurants");
+            f3.setSubCategory("South Indian Tiffins");
+            f3.setDescription("Golden crisp fermented crepe filled with spiced potato masala, coconut chutney & hot tiffin sambar.");
+            f3.setPrice(149);
+            f3.setMrp(199);
+            f3.setStock(50);
+            f3.setSizes(List.of("Regular", "Combo Pack"));
+            f3.setSizeStock(Map.of("Regular", 30, "Combo Pack", 20));
+            f3.setColor("Pure Veg");
+            f3.setFabric("Ghee Roast Crisp");
+            f3.setAttributes(Map.of(
+                    "dietaryType", "Veg",
+                    "cuisine", "South Indian",
+                    "prepTimeMins", "12-15 mins",
+                    "spiceLevel", "Medium",
+                    "servingSize", "Serves 1 · 390 kcal"
+            ));
+            f3.setImageUrl("https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=800&q=80");
+            f3.setImageUrls(List.of("https://images.unsplash.com/photo-1668236543090-82eba5ee5976?auto=format&fit=crop&w=800&q=80"));
+            f3.setStatus("active");
+            productRepo.save(f3);
+        }
+
         if (spRepo.findById("usr_demo_supplier").isEmpty()) {
             ServiceProviderEntity sp = new ServiceProviderEntity();
             sp.setProviderId("usr_demo_supplier");
@@ -209,6 +296,17 @@ public class DataSeeder implements CommandLineRunner {
             off.setDurationMins(60);
             off.setPrice(599);
             off.setMrp(999);
+            off.setVisitingCharge(149.0);
+            off.setServiceCharge(450.0);
+            off.setEstimateMin(599.0);
+            off.setEstimateMax(1499.0);
+            off.setPricingUnit("Per Split AC");
+            off.setEstimateNote("Visiting fee included in base service. Any refrigerant gas top-up or capacitor replacement quoted after inspection.");
+            off.setCostItems(List.of(
+                    Map.of("label", "Doorstep Inspection & Diagnostics", "amount", 149),
+                    Map.of("label", "Foam-Jet Indoor & Outdoor Wash", "amount", 450),
+                    Map.of("label", "Optional Gas Top-Up (If Needed)", "amount", 900)
+            ));
             off.setWarrantyDays(30);
             off.setCity("Bengaluru");
             off.setStock(15);
@@ -243,7 +341,7 @@ public class DataSeeder implements CommandLineRunner {
             sLoc.setVendorType("seller");
             sLoc.setBusinessName("D-Zone Flagship Store");
             sLoc.setOwnerName("Priya Retail Hub");
-            sLoc.setCategories(List.of("Apparel & Fashion", "Electronics & Audio", "Mobiles & Tablets", "Groceries & Essentials"));
+            sLoc.setCategories(List.of("Apparel & Fashion", "Electronics & Audio", "Mobiles & Tablets", "Groceries & Essentials", "Food & Restaurants"));
             sLoc.setCity("Bengaluru");
             sLoc.setAreaName("MG Road");
             sLoc.setPostalCode("560001");

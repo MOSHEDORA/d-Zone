@@ -62,6 +62,18 @@ export const STANDARD_RETAIL_COLORS: readonly string[] = [
 ];
 
 export const CURATED_SUBCATEGORIES_BY_CATEGORY: Record<ProductCategory, readonly string[]> = {
+  'Food & Restaurants': [
+    'Biryani & Pulao',
+    'North Indian & Curries',
+    'South Indian Tiffins',
+    'Pizza, Burgers & Fast Food',
+    'Chinese & Momos',
+    'Rolls, Wraps & Thalis',
+    'Cakes, Desserts & Ice Cream',
+    'Beverages, Shakes & Chai',
+    'Healthy Bowls & Salads',
+    'Street Food & Chaat',
+  ],
   'Mobiles & Tablets': [
     '5G Smartphone',
     'Flagship Smartphone',
@@ -602,6 +614,19 @@ export function buildProductSuggestionPools(
       'Regular Pack',
     ]) {
       colorList.push({ value: opt, meta: activeCat, group: 'Type' });
+    }
+  } else if (activeCat === 'Food & Restaurants') {
+    for (const opt of [
+      'Pure Veg',
+      'Non-Veg',
+      'Egg',
+      'Medium Spice',
+      'Spicy Hyderabadi',
+      'Classic',
+      'Chef Special',
+      'Sugar-Free',
+    ]) {
+      colorList.push({ value: opt, meta: activeCat, group: 'Style' });
     }
   } else {
     for (const c of STANDARD_RETAIL_COLORS) {

@@ -2,7 +2,7 @@ import type { Timestamp } from './lib/timestamp';
 import { appConfig } from './config/appConfig';
 
 export type AccountMode = 'buyer' | 'seller';
-export type StorefrontSection = 'marketplace' | 'groceries' | 'pharmacy';
+export type StorefrontSection = 'marketplace' | 'groceries' | 'pharmacy' | 'food';
 export type UserRole =
   | 'buyer'
   | 'seller'
@@ -38,10 +38,17 @@ export type GarmentSize =
   | '64 GB'
   | '128 GB'
   | '256 GB'
-  | '512 GB';
+  | '512 GB'
+  | 'Regular'
+  | 'Large'
+  | 'Half Plate'
+  | 'Full Plate'
+  | 'Combo Pack'
+  | 'Family Pack';
 
 export type ProductCategory =
   | 'Groceries & Essentials'
+  | 'Food & Restaurants'
   | 'Mobiles & Tablets'
   | 'Apparel & Fashion'
   | 'Electronics & Audio'
@@ -107,10 +114,17 @@ export const VALID_SIZES: readonly GarmentSize[] = [
   '128 GB',
   '256 GB',
   '512 GB',
+  'Regular',
+  'Large',
+  'Half Plate',
+  'Full Plate',
+  'Combo Pack',
+  'Family Pack',
 ];
 
 export const VALID_CATEGORIES: readonly ProductCategory[] = [
   'Groceries & Essentials',
+  'Food & Restaurants',
   'Mobiles & Tablets',
   'Apparel & Fashion',
   'Electronics & Audio',
@@ -127,6 +141,7 @@ export const VALID_CATEGORIES: readonly ProductCategory[] = [
 export const VALID_CATEGORY_FOCUSES: readonly SellerCategoryFocus[] = [
   'Multi-Category Superstore',
   'Groceries & Essentials',
+  'Food & Restaurants',
   'Mobiles & Tablets',
   'Apparel & Fashion',
   'Electronics & Audio',
@@ -177,6 +192,24 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     accentHex: '#047857',
     thumbnailUrl: 'https://m.media-amazon.com/images/I/91Lj2AJXfOL.jpg',
     thumbnailFallbackUrl: 'https://tse1.mm.bing.net/th/id/OIP.2eBSaMmlJNEZWJgkORmTNAHaHa?w=208',
+  },
+  {
+    id: 'Food & Restaurants',
+    shortTitle: 'Food & Dining',
+    subtitle: 'Biryani, Pizza, Tiffins & Bowls',
+    deliveryNote: '25-Min Hot Delivery',
+    variantLabel: 'Portion / Meal Size',
+    specLabel: 'Cuisine / Kitchen Style',
+    specPlaceholder: 'Hyderabadi Dum, Pure Veg, Wood-Fired...',
+    colorLabel: 'Spice / Dietary Style',
+    colorPlaceholder: 'Pure Veg, Medium Spice, Classic...',
+    subCategoryPlaceholder: 'Biryani, Masala Dosa, Pizza, Rolls, Thali...',
+    variants: ['Regular', 'Half Plate', 'Full Plate', 'Large', 'Combo Pack', 'Family Pack', 'Standard'],
+    orbGradient: 'from-[#EA580C] to-[#F97316]',
+    bubbleTint: 'rgba(234, 88, 12, 0.16)',
+    accentHex: '#EA580C',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80',
+    thumbnailFallbackUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'Mobiles & Tablets',
@@ -474,6 +507,56 @@ export const CATEGORY_ATTRIBUTE_SCHEMAS: Record<
       label: 'FSSAI / Origin Note',
       type: 'text',
       placeholder: 'e.g. FSSAI 10012022000123 · Unpolished',
+    },
+  ],
+  'Food & Restaurants': [
+    {
+      key: 'dietaryType',
+      label: 'Veg / Non-Veg Badge',
+      type: 'select',
+      required: true,
+      options: ['Veg', 'Non-Veg', 'Egg', 'Vegan'],
+    },
+    {
+      key: 'cuisine',
+      label: 'Cuisine Type',
+      type: 'select',
+      required: true,
+      options: [
+        'Biryani & Mughlai',
+        'North Indian',
+        'South Indian',
+        'Pizza & Burgers',
+        'Chinese & Asian',
+        'Street Food & Chaat',
+        'Desserts & Bakery',
+        'Healthy Bowls & Salads',
+      ],
+    },
+    {
+      key: 'prepTimeMins',
+      label: 'Kitchen Prep & Delivery ETA',
+      type: 'text',
+      required: true,
+      placeholder: 'e.g. 20-25 mins',
+    },
+    {
+      key: 'spiceLevel',
+      label: 'Spice Level',
+      type: 'select',
+      options: ['Mild', 'Medium', 'Spicy', 'Extra Spicy', 'Sweet / Dessert'],
+    },
+    {
+      key: 'servingSize',
+      label: 'Serves / Calories',
+      type: 'text',
+      placeholder: 'e.g. Serves 1-2 · 520 kcal',
+    },
+    {
+      key: 'fssaiLicense',
+      label: 'Kitchen FSSAI License',
+      type: 'text',
+      placeholder: 'e.g. FSSAI 21224189000451',
     },
   ],
   'Beauty & Personal Care': [
@@ -830,6 +913,16 @@ export function inferDefaultVariantMode(
       badgeText: 'No Variants (Standard)',
       helperText:
         'TVs, ACs, fridges & home appliances have no sizes — automatically saved as Standard with your stock count.',
+    };
+  }
+
+  if (cat === 'Food & Restaurants') {
+    return {
+      singleVariant: false,
+      defaultOption: 'Regular',
+      badgeText: 'Portions / Plates',
+      helperText:
+        'Pick serving portions like Regular, Half Plate, Full Plate or Family Pack (like Swiggy & Zomato).',
     };
   }
 
@@ -1696,6 +1789,12 @@ export interface ServiceProviderProfile {
   updatedAt: Timestamp;
 }
 
+export interface ServiceCostItem {
+  label: string;
+  amount: number;
+  note?: string;
+}
+
 export interface ServiceOffering {
   offeringId: string;
   providerId: string;
@@ -1706,6 +1805,13 @@ export interface ServiceOffering {
   durationMins: number;
   price: number;
   mrp: number;
+  visitingCharge?: number;
+  serviceCharge?: number;
+  estimateMin?: number;
+  estimateMax?: number;
+  pricingUnit?: string;
+  estimateNote?: string;
+  costItems?: ServiceCostItem[];
   warrantyDays: number;
   city: string;
   stock: number;
@@ -1742,6 +1848,13 @@ export interface ServiceBooking {
   price: number;
   platformFee: number;
   providerNetAmount: number;
+  visitingCharge?: number;
+  serviceCharge?: number;
+  estimatedTotalMin?: number;
+  estimatedTotalMax?: number;
+  quotedEstimateAmount?: number;
+  quotedBreakdownNote?: string;
+  estimateStatus?: 'initial' | 'quoted' | 'approved' | string;
   paymentMethod: PaymentMethod;
   scheduledDate: string;
   scheduledSlot: string;

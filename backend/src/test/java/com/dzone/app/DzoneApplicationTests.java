@@ -417,14 +417,16 @@ class DzoneApplicationTests {
                 .andReturn();
         String sellerToken = mapper.readTree(sellerReg.getResponse().getContentAsString()).get("token").asText();
 
-        mockMvc.perform(post("/api/store/seller/store")
+        mockMvc.perform(put("/api/store/seller/store")
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
                                 "storeName", "Neha Handlooms",
                                 "tagline", "Authentic Apparel",
                                 "categoryFocus", "Apparel & Fashion",
-                                "city", "Jaipur"
+                                "registeredCategories", java.util.List.of("Apparel & Fashion"),
+                                "city", "Jaipur",
+                                "gstVerified", false
                         ))))
                 .andExpect(status().isOk());
 
@@ -432,12 +434,14 @@ class DzoneApplicationTests {
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
-                                "role", "seller",
-                                "fullName", "Neha Sharma",
-                                "governmentIdType", "Aadhaar Card",
-                                "governmentIdNumber", "445566778899",
+                                "vendorRole", "seller",
                                 "businessName", "Neha Handlooms",
-                                "city", "Jaipur"
+                                "legalName", "Neha Sharma",
+                                "proofType", "PAN Card",
+                                "proofNumber", "NSXYZ1234K",
+                                "documentFileName", "pan.png",
+                                "documentMimeType", "image/png",
+                                "documentDataUrl", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
                         ))))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -741,5 +745,157 @@ class DzoneApplicationTests {
                         .header("Authorization", "Bearer " + buyerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.requests[?(@.requestId=='" + repId + "')].status").value("completed"));
+    }
+
+    @Test
+    void foodCategoryAndServiceEstimationFlowEndToEnd() throws Exception {
+        long ts = System.currentTimeMillis();
+
+        // 1. Verify Food & Restaurants seeded items & Demo AC offering estimation exist in SQL
+        mockMvc.perform(get("/api/store/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.category=='Food & Restaurants')]").exists());
+
+        mockMvc.perform(get("/api/services/offerings"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].visitingCharge").isNumber())
+                .andExpect(jsonPath("$[0].serviceCharge").isNumber())
+                .andExpect(jsonPath("$[0].estimateMax").isNumber());
+
+        // 2. Service Supplier registers & creates offering with detailed cost breakdown & estimate
+        MvcResult supReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "srvpro_" + ts + "@dzone.in",
+                                "password", "Pro@1234",
+                                "displayName", "Karthik Cooling Pro",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String supToken = mapper.readTree(supReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(put("/api/services/providers/me")
+                        .header("Authorization", "Bearer " + supToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "businessName", "Karthik HVAC Care",
+                                "ownerName", "Karthik",
+                                "city", "Hyderabad",
+                                "areaName", "Madhapur",
+                                "postalCode", "500081",
+                                "categories", java.util.List.of("AC & Appliance Repair"),
+                                "isOnline", true
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult offRes = mockMvc.perform(post("/api/services/offerings")
+                        .header("Authorization", "Bearer " + supToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("category", "AC & Appliance Repair"),
+                                Map.entry("title", "Split AC Jet Pump + PCB Diagnostics"),
+                                Map.entry("description", "Thorough AC chemical foam wash with doorstep inspection"),
+                                Map.entry("durationMins", 75),
+                                Map.entry("price", 699),
+                                Map.entry("mrp", 1199),
+                                Map.entry("visitingCharge", 149),
+                                Map.entry("serviceCharge", 550),
+                                Map.entry("estimateMin", 699),
+                                Map.entry("estimateMax", 1850),
+                                Map.entry("pricingUnit", "Per Appliance"),
+                                Map.entry("estimateNote", "Visiting fee adjusted against repair bill"),
+                                Map.entry("costItems", java.util.List.of(
+                                        Map.of("label", "Doorstep Inspection", "amount", 149),
+                                        Map.of("label", "Jet Wash & Labor", "amount", 550)
+                                )),
+                                Map.entry("warrantyDays", 30),
+                                Map.entry("stock", 10)
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.visitingCharge").value(149.0))
+                .andExpect(jsonPath("$.serviceCharge").value(550.0))
+                .andExpect(jsonPath("$.estimateMax").value(1850.0))
+                .andExpect(jsonPath("$.pricingUnit").value("Per Appliance"))
+                .andExpect(jsonPath("$.costItems[0].label").value("Doorstep Inspection"))
+                .andReturn();
+        String offeringId = mapper.readTree(offRes.getResponse().getContentAsString()).get("offeringId").asText();
+
+        // 3. Buyer books the offering -> verify estimate carries onto booking -> Supplier quotes -> Buyer approves
+        MvcResult custReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "srvcust_" + ts + "@dzone.in",
+                                "password", "Cust@1234",
+                                "displayName", "Divya Menon",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String custToken = mapper.readTree(custReg.getResponse().getContentAsString()).get("token").asText();
+
+        MvcResult bookRes = mockMvc.perform(post("/api/services/bookings")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("buyerName", "Divya Menon"),
+                                Map.entry("buyerPhone", "9988776655"),
+                                Map.entry("serviceAddress", "Flat 302, Jubilee Enclave"),
+                                Map.entry("city", "Hyderabad"),
+                                Map.entry("postalCode", "500081"),
+                                Map.entry("category", "AC & Appliance Repair"),
+                                Map.entry("serviceTitle", "Split AC Jet Pump + PCB Diagnostics"),
+                                Map.entry("packageId", offeringId),
+                                Map.entry("durationMins", 75),
+                                Map.entry("price", 699),
+                                Map.entry("paymentMethod", "COD"),
+                                Map.entry("scheduledDate", "2026-12-18"),
+                                Map.entry("scheduledSlot", "10:00 AM - 12:00 PM")
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.booking.visitingCharge").value(149.0))
+                .andExpect(jsonPath("$.booking.serviceCharge").value(550.0))
+                .andExpect(jsonPath("$.booking.estimatedTotalMax").value(1850.0))
+                .andReturn();
+        String bookingId = mapper.readTree(bookRes.getResponse().getContentAsString())
+                .get("booking").get("bookingId").asText();
+
+        // Provider accepts alert -> submits inspection cost quote -> Customer approves quote
+        MvcResult alertsRes = mockMvc.perform(get("/api/services/alerts")
+                        .header("Authorization", "Bearer " + supToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String alertId = null;
+        for (JsonNode a : mapper.readTree(alertsRes.getResponse().getContentAsString())) {
+            if (bookingId.equals(a.get("bookingId").asText())) {
+                alertId = a.get("alertId").asText();
+                break;
+            }
+        }
+        assertEquals(true, alertId != null);
+
+        mockMvc.perform(post("/api/services/alerts/" + alertId + "/accept")
+                        .header("Authorization", "Bearer " + supToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("accepted"));
+
+        mockMvc.perform(patch("/api/services/bookings/" + bookingId + "/estimate")
+                        .header("Authorization", "Bearer " + supToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "visitingCharge", 149,
+                                "serviceCharge", 550,
+                                "quotedEstimateAmount", 1199,
+                                "quotedBreakdownNote", "Inspection ₹149 + Wash ₹550 + Capacitor Replacement ₹500"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimateStatus").value("quoted"))
+                .andExpect(jsonPath("$.quotedEstimateAmount").value(1199.0));
+
+        mockMvc.perform(post("/api/services/bookings/" + bookingId + "/approve-estimate")
+                        .header("Authorization", "Bearer " + custToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estimateStatus").value("approved"))
+                .andExpect(jsonPath("$.price").value(1199.0));
     }
 }

@@ -60,6 +60,7 @@ import {
   markServiceOfferingOutOfStock,
   requestBrowserNotificationAccess,
   saveServiceProviderProfile,
+  submitServiceBookingEstimate,
   toggleServiceOfferingStatus,
   toggleServiceProviderOnline,
 } from '../lib/serviceEngine';
@@ -73,6 +74,7 @@ import {
   type ServiceAlert,
   type ServiceBooking,
   type ServiceCategory,
+  type ServiceCostItem,
   type ServiceOffering,
   type ServiceProviderProfile,
   type UserProfile,
@@ -162,6 +164,13 @@ export function ServiceSupplierDashboard({
   const [busyAlertId, setBusyAlertId] = useState<string | null>(null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
+  const [estimateDrafts, setEstimateDrafts] = useState<
+    Record<
+      string,
+      { visitingCharge: string; serviceCharge: string; quotedTotal: string; note: string }
+    >
+  >({});
+  const [busyEstimateId, setBusyEstimateId] = useState<string | null>(null);
 
   // Custom Service Offering form state
   const [offCategory, setOffCategory] = useState<ServiceCategory>('AC & Appliance Repair');
@@ -171,6 +180,17 @@ export function ServiceSupplierDashboard({
   const [offDuration, setOffDuration] = useState('');
   const [offPrice, setOffPrice] = useState('');
   const [offMrp, setOffMrp] = useState('');
+  const [offVisitingCharge, setOffVisitingCharge] = useState('149');
+  const [offServiceCharge, setOffServiceCharge] = useState('');
+  const [offEstimateMin, setOffEstimateMin] = useState('');
+  const [offEstimateMax, setOffEstimateMax] = useState('');
+  const [offPricingUnit, setOffPricingUnit] = useState('Per Visit');
+  const [offEstimateNote, setOffEstimateNote] = useState('');
+  const [offCostItems, setOffCostItems] = useState<ServiceCostItem[]>([
+    { label: 'Doorstep Inspection & Diagnostics', amount: 149 },
+  ]);
+  const [newCostLabel, setNewCostLabel] = useState('');
+  const [newCostAmount, setNewCostAmount] = useState('');
   const [offWarranty, setOffWarranty] = useState('0');
   const [offStock, setOffStock] = useState('');
   const [savingOffering, setSavingOffering] = useState(false);
@@ -738,6 +758,18 @@ export function ServiceSupplierDashboard({
     setSavingOffering(true);
     try {
       const submittedTitle = offTitle.trim();
+      const parsedVisit = Math.max(0, Number(offVisitingCharge) || 0);
+      const parsedSrvCharge =
+        offServiceCharge.trim() !== ''
+          ? Math.max(0, Number(offServiceCharge) || 0)
+          : Math.max(0, parsedPrice - parsedVisit);
+      const parsedEstMin =
+        offEstimateMin.trim() !== '' ? Math.max(parsedPrice, Number(offEstimateMin) || parsedPrice) : parsedPrice;
+      const parsedEstMax =
+        offEstimateMax.trim() !== ''
+          ? Math.max(parsedEstMin, Number(offEstimateMax) || parsedEstMin)
+          : parsedEstMin;
+
       const result = await createServiceOffering(providerProfile, {
         category: offCategory,
         title: submittedTitle,
@@ -745,6 +777,13 @@ export function ServiceSupplierDashboard({
         durationMins: parsedDuration,
         price: parsedPrice,
         mrp: Number.isFinite(parsedMrp) && parsedMrp >= parsedPrice ? parsedMrp : parsedPrice,
+        visitingCharge: parsedVisit,
+        serviceCharge: parsedSrvCharge,
+        estimateMin: parsedEstMin,
+        estimateMax: parsedEstMax,
+        pricingUnit: offPricingUnit.trim() || 'Per Visit',
+        estimateNote: offEstimateNote.trim(),
+        costItems: offCostItems.filter((c) => c.label.trim() && c.amount >= 0),
         warrantyDays: Math.max(0, Number(offWarranty) || 0),
         stock: parsedStock,
       });
@@ -752,6 +791,12 @@ export function ServiceSupplierDashboard({
       setOffDescription('');
       setOffPrice('');
       setOffMrp('');
+      setOffVisitingCharge('149');
+      setOffServiceCharge('');
+      setOffEstimateMin('');
+      setOffEstimateMax('');
+      setOffEstimateNote('');
+      setOffCostItems([{ label: 'Doorstep Inspection & Diagnostics', amount: 149 }]);
       setOffDuration('');
       setOffStock('');
       if (result.restocked) {
@@ -1829,6 +1874,170 @@ export function ServiceSupplierDashboard({
                   </div>
                 </div>
 
+                {/* Technician Inspection Quote & Service Charges Panel */}
+                {job.status !== 'completed' && job.status !== 'cancelled' && (
+                  <div className="mb-3 p-3.5 bg-[#FAF9F7] border border-[#E7E3DC] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#171514]">
+                        Service Cost &amp; Inspection Estimate Quote
+                      </span>
+                      <span className="font-mono text-[11px] text-[#6A625A]">
+                        Status:{' '}
+                        <strong
+                          className={
+                            job.estimateStatus === 'approved'
+                              ? 'text-emerald-700'
+                              : job.estimateStatus === 'quoted'
+                                ? 'text-[#9E1B32]'
+                                : 'text-[#171514]'
+                          }
+                        >
+                          {(job.estimateStatus || 'initial').toUpperCase()}
+                        </strong>
+                        {job.quotedEstimateAmount && job.quotedEstimateAmount > 0
+                          ? ` · Quoted ${formatINR(job.quotedEstimateAmount)}`
+                          : ''}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        value={
+                          estimateDrafts[job.bookingId]?.visitingCharge ??
+                          String(job.visitingCharge ?? 149)
+                        }
+                        onChange={(e) =>
+                          setEstimateDrafts((prev) => ({
+                            ...prev,
+                            [job.bookingId]: {
+                              visitingCharge: e.target.value,
+                              serviceCharge:
+                                prev[job.bookingId]?.serviceCharge ??
+                                String(job.serviceCharge ?? job.price),
+                              quotedTotal:
+                                prev[job.bookingId]?.quotedTotal ??
+                                String(job.quotedEstimateAmount || job.price),
+                              note: prev[job.bookingId]?.note ?? job.quotedBreakdownNote ?? '',
+                            },
+                          }))
+                        }
+                        placeholder="Visit Fee (₹)"
+                        className="min-h-[38px] px-2.5 bg-white border border-[#DCD5CA] text-xs font-mono"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={
+                          estimateDrafts[job.bookingId]?.serviceCharge ??
+                          String(job.serviceCharge ?? job.price)
+                        }
+                        onChange={(e) =>
+                          setEstimateDrafts((prev) => ({
+                            ...prev,
+                            [job.bookingId]: {
+                              visitingCharge:
+                                prev[job.bookingId]?.visitingCharge ??
+                                String(job.visitingCharge ?? 149),
+                              serviceCharge: e.target.value,
+                              quotedTotal:
+                                prev[job.bookingId]?.quotedTotal ??
+                                String(job.quotedEstimateAmount || job.price),
+                              note: prev[job.bookingId]?.note ?? job.quotedBreakdownNote ?? '',
+                            },
+                          }))
+                        }
+                        placeholder="Service Charge (₹)"
+                        className="min-h-[38px] px-2.5 bg-white border border-[#DCD5CA] text-xs font-mono"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={
+                          estimateDrafts[job.bookingId]?.quotedTotal ??
+                          String(job.quotedEstimateAmount || job.price)
+                        }
+                        onChange={(e) =>
+                          setEstimateDrafts((prev) => ({
+                            ...prev,
+                            [job.bookingId]: {
+                              visitingCharge:
+                                prev[job.bookingId]?.visitingCharge ??
+                                String(job.visitingCharge ?? 149),
+                              serviceCharge:
+                                prev[job.bookingId]?.serviceCharge ??
+                                String(job.serviceCharge ?? job.price),
+                              quotedTotal: e.target.value,
+                              note: prev[job.bookingId]?.note ?? job.quotedBreakdownNote ?? '',
+                            },
+                          }))
+                        }
+                        placeholder="Final Est Total (₹)"
+                        className="min-h-[38px] px-2.5 bg-white border border-[#DCD5CA] text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyEstimateId === job.bookingId}
+                        onClick={async () => {
+                          const d = estimateDrafts[job.bookingId] || {
+                            visitingCharge: String(job.visitingCharge ?? 149),
+                            serviceCharge: String(job.serviceCharge ?? job.price),
+                            quotedTotal: String(job.quotedEstimateAmount || job.price),
+                            note: job.quotedBreakdownNote ?? '',
+                          };
+                          setBusyEstimateId(job.bookingId);
+                          try {
+                            await submitServiceBookingEstimate(job.bookingId, {
+                              visitingCharge: Math.max(0, Number(d.visitingCharge) || 0),
+                              serviceCharge: Math.max(0, Number(d.serviceCharge) || 0),
+                              quotedEstimateAmount: Math.max(
+                                1,
+                                Number(d.quotedTotal) ||
+                                  (Number(d.visitingCharge) || 0) + (Number(d.serviceCharge) || 0)
+                              ),
+                              quotedBreakdownNote: d.note.trim(),
+                            });
+                            onNotify(`Cost estimate sent to customer for ${job.bookingNumber}.`);
+                          } catch (err) {
+                            onNotify(formatAuthError(err));
+                          } finally {
+                            setBusyEstimateId(null);
+                          }
+                        }}
+                        className="min-h-[38px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium cursor-pointer disabled:opacity-60"
+                      >
+                        {busyEstimateId === job.bookingId ? 'Sending...' : 'Send Quote to Buyer'}
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      maxLength={300}
+                      value={estimateDrafts[job.bookingId]?.note ?? job.quotedBreakdownNote ?? ''}
+                      onChange={(e) =>
+                        setEstimateDrafts((prev) => ({
+                          ...prev,
+                          [job.bookingId]: {
+                            visitingCharge:
+                              prev[job.bookingId]?.visitingCharge ??
+                              String(job.visitingCharge ?? 149),
+                            serviceCharge:
+                              prev[job.bookingId]?.serviceCharge ??
+                              String(job.serviceCharge ?? job.price),
+                            quotedTotal:
+                              prev[job.bookingId]?.quotedTotal ??
+                              String(job.quotedEstimateAmount || job.price),
+                            note: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="Itemized charges note (e.g. Inspection ₹149 + Coil Wash ₹450 + Relay ₹350)..."
+                      className="w-full min-h-[36px] px-2.5 bg-white border border-[#DCD5CA] text-xs"
+                    />
+                  </div>
+                )}
+
                 {/* Step-by-Step Fulfillment Controls */}
                 <div className="pt-3 border-t border-[#F2EFE9] flex flex-wrap items-center justify-between gap-3">
                   {job.status === 'accepted' && (
@@ -2005,6 +2214,149 @@ export function ServiceSupplierDashboard({
               </div>
             </div>
 
+            {/* Cost Breakdown, Service Charges & Price Estimation Builder */}
+            <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#171514]">
+                  Service Cost, Charges &amp; Price Estimation
+                </p>
+                <select
+                  aria-label="Pricing unit"
+                  value={offPricingUnit}
+                  onChange={(e) => setOffPricingUnit(e.target.value)}
+                  className="min-h-[32px] px-2 bg-white border border-[#DCD5CA] text-[11px] font-medium"
+                >
+                  {['Per Visit', 'Per Hour', 'Per Appliance', 'Per Sq Ft', 'Per Day'].map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-[#4A453F] mb-1">
+                    Visiting / Inspection Charge (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={offVisitingCharge}
+                    onChange={(e) => setOffVisitingCharge(e.target.value)}
+                    placeholder="e.g. 149"
+                    className="w-full min-h-[38px] px-2.5 bg-white border border-[#DCD5CA] text-xs font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[#4A453F] mb-1">
+                    Service / Labor Charge (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={offServiceCharge}
+                    onChange={(e) => setOffServiceCharge(e.target.value)}
+                    placeholder="e.g. 450"
+                    className="w-full min-h-[38px] px-2.5 bg-white border border-[#DCD5CA] text-xs font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[#4A453F] mb-1">
+                    Est. Total Min (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={offEstimateMin}
+                    onChange={(e) => setOffEstimateMin(e.target.value)}
+                    placeholder={offPrice || '599'}
+                    className="w-full min-h-[38px] px-2.5 bg-white border border-[#DCD5CA] text-xs font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[#4A453F] mb-1">
+                    Est. Total Max (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={offEstimateMax}
+                    onChange={(e) => setOffEstimateMax(e.target.value)}
+                    placeholder="e.g. 1499"
+                    className="w-full min-h-[38px] px-2.5 bg-white border border-[#DCD5CA] text-xs font-mono tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium text-[#4A453F]">
+                  Itemized Charges &amp; Parts Estimate Lines
+                </p>
+                {offCostItems.map((ci, idx) => (
+                  <div
+                    key={`${ci.label}-${idx}`}
+                    className="flex items-center justify-between gap-2 bg-white border border-[#E7E3DC] px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="truncate text-[#171514]">{ci.label}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono font-semibold">{formatINR(ci.amount)}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOffCostItems((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-[#8A8178] hover:text-[#DC2626] cursor-pointer"
+                        aria-label="Remove cost line"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newCostLabel}
+                    onChange={(e) => setNewCostLabel(e.target.value)}
+                    placeholder="e.g. Gas Top-Up / Spare Filter"
+                    className="flex-1 min-h-[34px] px-2.5 bg-white border border-[#DCD5CA] text-xs"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={newCostAmount}
+                    onChange={(e) => setNewCostAmount(e.target.value)}
+                    placeholder="₹"
+                    className="w-20 min-h-[34px] px-2 bg-white border border-[#DCD5CA] text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lbl = newCostLabel.trim();
+                      const amt = Math.max(0, Number(newCostAmount) || 0);
+                      if (!lbl) return;
+                      setOffCostItems((prev) => [...prev, { label: lbl, amount: amt }]);
+                      setNewCostLabel('');
+                      setNewCostAmount('');
+                    }}
+                    className="min-h-[34px] px-2.5 border border-[#171514] bg-white hover:bg-[#171514] hover:text-white text-[11px] font-medium cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+              </div>
+
+              <input
+                type="text"
+                maxLength={280}
+                value={offEstimateNote}
+                onChange={(e) => setOffEstimateNote(e.target.value)}
+                placeholder="Estimate policy (e.g. Visit charge adjusted in repair; spare parts at actuals)"
+                className="w-full min-h-[36px] px-2.5 bg-white border border-[#DCD5CA] text-xs"
+              />
+            </div>
+
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#4A453F] mb-1">
@@ -2120,7 +2472,33 @@ export function ServiceSupplierDashboard({
                             {formatINR(o.mrp)}
                           </span>
                         )}
+                        {o.pricingUnit ? (
+                          <span className="text-[11px] font-normal text-[#6A625A] ml-1.5">
+                            · {o.pricingUnit}
+                          </span>
+                        ) : null}
                       </p>
+                      {(Number(o.visitingCharge) > 0 ||
+                        Number(o.serviceCharge) > 0 ||
+                        Number(o.estimateMax) > Number(o.price)) && (
+                        <p className="text-[11px] text-[#57524C] mt-1 font-mono tabular-nums">
+                          Visit: {formatINR(o.visitingCharge || 0)} · Service:{' '}
+                          {formatINR(o.serviceCharge || o.price)} · Est Range:{' '}
+                          {formatINR(o.estimateMin || o.price)}–{formatINR(o.estimateMax || o.price)}
+                        </p>
+                      )}
+                      {Array.isArray(o.costItems) && o.costItems.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {o.costItems.map((ci, idx) => (
+                            <span
+                              key={`${o.offeringId}-ci-${idx}`}
+                              className="px-2 py-0.5 text-[10px] bg-[#FAF9F7] border border-[#E7E3DC] text-[#4A453F]"
+                            >
+                              {ci.label}: {formatINR(ci.amount)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">

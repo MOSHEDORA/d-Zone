@@ -364,6 +364,34 @@ export function ProductDetailModal({
                   </div>
                 )}
 
+                {/* Delivery Promise & Superstore Highlights */}
+                <div className="mb-4 p-3 bg-[#FAF9F7] border border-[#E7E3DC] grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4A453F]">
+                  <div>
+                    <p className="font-semibold text-[#171514]">
+                      {normalizeCategory(product.category) === 'Groceries & Essentials'
+                        ? '10-Min Blinkit Mart'
+                        : normalizeCategory(product.category) === 'Food & Restaurants'
+                          ? `${product.attributes?.prepTimeMins || '20-25 mins'} Hot Dispatch`
+                          : normalizeCategory(product.category) === 'Health & Wellness'
+                            ? '1mg Certified Batch Dispatch'
+                            : 'Express Same/Next-Day'}
+                    </p>
+                    <p className="text-[#6A625A]">Tracked live by Delivery Boy</p>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-[#171514]">
+                      {normalizeCategory(product.category) === 'Food & Restaurants'
+                        ? 'Freshly Prepared Kitchen Order'
+                        : '7-Day Easy Return & Replace'}
+                    </p>
+                    <p className="text-[#6A625A]">Direct SQL store guarantee</p>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-[#171514]">UPI, Card &amp; Cash (COD)</p>
+                    <p className="text-[#6A625A]">Zero hidden markup</p>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-y-2.5 text-xs border-t border-[#EFECE6] pt-4 mb-6">
                   <div>
                     <span className="text-[#6A625A]">{catMeta?.specLabel || 'Details'}: </span>

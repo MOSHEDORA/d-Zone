@@ -15,6 +15,7 @@ import {
   Sparkles,
   Store,
   User as UserIcon,
+  UtensilsCrossed,
   Wrench,
   X,
 } from 'lucide-react';
@@ -1533,7 +1534,9 @@ function DivineFashionsApp() {
           ? 'Groceries & Kirana'
           : storefrontSection === 'pharmacy'
             ? 'Health & Pharmacy'
-            : 'Marketplace (All Others)',
+            : storefrontSection === 'food'
+              ? 'Food & Dining'
+              : 'Marketplace (All Others)',
       roleCategory: 'Buy Products',
       sections: [
         primaryNavigationSection,
@@ -1560,6 +1563,13 @@ function DivineFashionsApp() {
               icon: HeartPulse,
               active: activeView === 'shop' && storefrontSection === 'pharmacy',
               onClick: () => handleSelectStorefrontSection('pharmacy'),
+            },
+            {
+              id: 'buyer-screen-food',
+              label: 'Food & Dining (Swiggy/Zomato)',
+              icon: UtensilsCrossed,
+              active: activeView === 'shop' && storefrontSection === 'food',
+              onClick: () => handleSelectStorefrontSection('food'),
             },
           ],
         },

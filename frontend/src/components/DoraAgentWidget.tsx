@@ -11,6 +11,7 @@ import {
   ShoppingBasket,
   Sparkles,
   Store,
+  UtensilsCrossed,
   Wrench,
   X,
 } from 'lucide-react';
@@ -173,6 +174,25 @@ export function DoraAgentWidget({
           actions: [
             { label: 'Upload Prescription', run: () => onOpenAttachmentOrder('medicines') },
           ],
+        });
+        return;
+      }
+
+      if (
+        lower.includes('food') ||
+        lower.includes('biryani') ||
+        lower.includes('pizza') ||
+        lower.includes('dosa') ||
+        lower.includes('swiggy') ||
+        lower.includes('zomato') ||
+        lower.includes('restaurant') ||
+        lower.includes('dining') ||
+        lower.includes('hungry')
+      ) {
+        onSelectStorefrontSection('food');
+        const count = activeDbProducts.filter((p) => p.category === 'Food & Restaurants').length;
+        pushDoraMessage({
+          text: `Switched to the Food & Dining screen (${count} hot kitchen dish${count === 1 ? '' : 'es'} ready in 25 mins).`,
         });
         return;
       }
@@ -352,6 +372,11 @@ export function DoraAgentWidget({
       label: 'Health & Pharmacy',
       icon: HeartPulse,
       onClick: () => onSelectStorefrontSection('pharmacy'),
+    },
+    {
+      label: 'Food & Dining',
+      icon: UtensilsCrossed,
+      onClick: () => onSelectStorefrontSection('food'),
     },
     {
       label: 'Upload Kirana List',

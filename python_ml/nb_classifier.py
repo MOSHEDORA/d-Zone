@@ -17,6 +17,7 @@ STATE_FILE = DATA_DIR / "model_state.json"
 
 PRODUCT_CATEGORIES: List[str] = [
     "Groceries & Essentials",
+    "Food & Restaurants",
     "Mobiles & Tablets",
     "Apparel & Fashion",
     "Electronics & Audio",
@@ -58,6 +59,7 @@ SERVICE_CATEGORIES: List[str] = [
 PRODUCT_SEED_KEYWORDS: Dict[str, List[str]] = {
     "Mobiles & Tablets": ["phone", "mobile", "iphone", "samsung", "redmi", "oneplus", "tablet", "ipad", "vivo", "oppo", "realme", "5g", "smartphone"],
     "Groceries & Essentials": ["atta", "rice", "basmati", "dal", "oil", "milk", "ghee", "tea", "coffee", "snack", "grocery", "kirana", "sugar", "biscuit"],
+    "Food & Restaurants": ["biryani", "pizza", "burger", "dosa", "idli", "paneer", "thali", "momos", "noodles", "rolls", "shawarma", "kebab", "tandoori", "naan", "curry", "paratha", "dessert", "cake", "pastry", "swiggy", "zomato", "restaurant", "kitchen", "combo", "meal"],
     "Health & Wellness": ["tablet", "capsule", "syrup", "medicine", "vitamin", "protein", "ayurveda", "health", "paracetamol", "pharmacy", "supplement"],
     "Electronics & Audio": ["headphone", "earbud", "speaker", "laptop", "watch", "smartwatch", "audio", "camera", "bluetooth", "mouse", "keyboard", "ssd"],
     "TVs & Appliances": ["tv", "fridge", "refrigerator", "washing", "ac", "microwave", "mixer", "fan", "appliance", "purifier", "geyser"],

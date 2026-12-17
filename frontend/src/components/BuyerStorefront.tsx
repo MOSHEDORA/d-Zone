@@ -23,9 +23,13 @@ import {
   ShoppingBag,
   ShoppingBasket,
   Smartphone,
+  Sparkles,
+  Tag,
   Tv,
   User as UserIcon,
+  UtensilsCrossed,
   X,
+  Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { fetchSellerScores } from '../lib/commerceOpsClient';
@@ -79,13 +83,15 @@ interface BuyerStorefrontProps {
   onOpenAttachmentOrder: (desk: 'medicines' | 'kirana') => void;
 }
 
-type SortKey = 'featured' | 'price-asc' | 'price-desc' | 'popular';
+type SortKey = 'featured' | 'discount-desc' | 'fastest' | 'price-asc' | 'price-desc' | 'popular';
 
 const GROCERIES_CATEGORY: ProductCategory = 'Groceries & Essentials';
 const PHARMACY_CATEGORY: ProductCategory = 'Health & Wellness';
+const FOOD_CATEGORY: ProductCategory = 'Food & Restaurants';
 
 const CATEGORY_ICONS: Record<ProductCategory, typeof Shirt> = {
   'Groceries & Essentials': ShoppingBasket,
+  'Food & Restaurants': UtensilsCrossed,
   'Mobiles & Tablets': Smartphone,
   'Apparel & Fashion': Shirt,
   'Electronics & Audio': Laptop,
@@ -102,7 +108,8 @@ const CATEGORY_ICONS: Record<ProductCategory, typeof Shirt> = {
 function matchesStorefrontSection(category: ProductCategory, section: StorefrontSection): boolean {
   if (section === 'groceries') return category === GROCERIES_CATEGORY;
   if (section === 'pharmacy') return category === PHARMACY_CATEGORY;
-  return category !== GROCERIES_CATEGORY && category !== PHARMACY_CATEGORY;
+  if (section === 'food') return category === FOOD_CATEGORY;
+  return category !== GROCERIES_CATEGORY && category !== PHARMACY_CATEGORY && category !== FOOD_CATEGORY;
 }
 
 interface BubblyCategoryTileProps {
@@ -267,6 +274,8 @@ export function BuyerStorefront({
     useState<PythonSmartSearchResponse | null>(null);
   const [visibleCount, setVisibleCount] = useState(36);
   const [sortBy, setSortBy] = useState<SortKey>('featured');
+  const [dealFilter, setDealFilter] = useState<'all' | 'under499' | 'deals20' | 'veg'>('all');
+  const [foodCuisineFilter, setFoodCuisineFilter] = useState<string>('All');
   const [addingId, setAddingId] = useState<string | null>(null);
   const [cardImageIndex, setCardImageIndex] = useState<Record<string, number>>({});
   const [feedbackKind, setFeedbackKind] = useState<'suggestion' | 'feedback'>('suggestion');
@@ -281,6 +290,8 @@ export function BuyerStorefront({
     setSearchQuery('');
     setPythonProductResult(null);
     setVisibleCount(36);
+    setDealFilter('all');
+    setFoodCuisineFilter('All');
   }, [storefrontSection]);
 
   useEffect(() => {
@@ -320,7 +331,9 @@ export function BuyerStorefront({
           ? GROCERIES_CATEGORY
           : storefrontSection === 'pharmacy'
             ? PHARMACY_CATEGORY
-            : '';
+            : storefrontSection === 'food'
+              ? FOOD_CATEGORY
+              : '';
       const res = await runPythonSmartSearch({
         query: q,
         mode: 'product',
@@ -355,9 +368,11 @@ export function BuyerStorefront({
             ? GROCERIES_CATEGORY
             : storefrontSection === 'pharmacy'
               ? PHARMACY_CATEGORY
-              : activeCategory !== 'All'
-                ? activeCategory
-                : undefined,
+              : storefrontSection === 'food'
+                ? FOOD_CATEGORY
+                : activeCategory !== 'All'
+                  ? activeCategory
+                  : undefined,
         userLabel: userProfile?.email || 'shopper',
       });
     }, 1200);
@@ -378,9 +393,11 @@ export function BuyerStorefront({
             ? GROCERIES_CATEGORY
             : storefrontSection === 'pharmacy'
               ? PHARMACY_CATEGORY
-              : activeCategory !== 'All'
-                ? activeCategory
-                : undefined,
+              : storefrontSection === 'food'
+                ? FOOD_CATEGORY
+                : activeCategory !== 'All'
+                  ? activeCategory
+                  : undefined,
         rating: feedbackKind === 'feedback' ? feedbackRating : undefined,
         userLabel: userProfile?.displayName || userProfile?.email || 'shopper',
       });
@@ -416,11 +433,14 @@ export function BuyerStorefront({
     [databaseAvailableProducts, storefrontSection]
   );
 
-  // Separate category counts for the 10 Marketplace departments (excluding Groceries & Health)
+  // Separate category counts for the Marketplace departments (excluding Groceries, Health & Food)
   const marketplaceTiles = useMemo(
     () =>
       CATEGORY_TILES.filter(
-        (tile) => tile.id !== GROCERIES_CATEGORY && tile.id !== PHARMACY_CATEGORY
+        (tile) =>
+          tile.id !== GROCERIES_CATEGORY &&
+          tile.id !== PHARMACY_CATEGORY &&
+          tile.id !== FOOD_CATEGORY
       ),
     []
   );
@@ -491,6 +511,20 @@ export function BuyerStorefront({
         return false;
       }
       if (pyMaxPrice !== null && p.price > pyMaxPrice) return false;
+
+      if (dealFilter === 'under499' && p.price > 499) return false;
+      if (dealFilter === 'deals20' && getDiscountPercent(p.price, p.mrp) < 20) return false;
+      if (dealFilter === 'veg') {
+        const dt = String(p.attributes?.dietaryType || p.color || '').toLowerCase();
+        if (dt !== 'veg' && !dt.includes('pure veg') && dt !== 'vegan' && !dt.includes('vegetarian')) {
+          return false;
+        }
+      }
+      if (storefrontSection === 'food' && foodCuisineFilter !== 'All') {
+        const c = String(p.attributes?.cuisine || p.subCategory || '').toLowerCase();
+        if (!c.includes(foodCuisineFilter.toLowerCase())) return false;
+      }
+
       if (!q) return true;
 
       const fullHaystack =
@@ -510,6 +544,20 @@ export function BuyerStorefront({
       if (sortBy === 'price-asc') return a.price - b.price;
       if (sortBy === 'price-desc') return b.price - a.price;
       if (sortBy === 'popular') return b.soldCount - a.soldCount;
+      if (sortBy === 'discount-desc') {
+        return getDiscountPercent(b.price, b.mrp) - getDiscountPercent(a.price, a.mrp);
+      }
+      if (sortBy === 'fastest') {
+        const etaScore = (p: Product) => {
+          const nc = normalizeCategory(p.category);
+          if (nc === GROCERIES_CATEGORY) return 10;
+          if (nc === FOOD_CATEGORY) return 22;
+          if (nc === PHARMACY_CATEGORY) return 35;
+          return 120;
+        };
+        const diff = etaScore(a) - etaScore(b);
+        if (diff !== 0) return diff;
+      }
 
       if (Object.keys(nearbySellerDistanceMap).length > 0) {
         const da = nearbySellerDistanceMap[a.sellerId] ?? Number.MAX_SAFE_INTEGER;
@@ -524,13 +572,15 @@ export function BuyerStorefront({
     activeCategory,
     searchQuery,
     sortBy,
+    dealFilter,
+    foodCuisineFilter,
     pythonProductResult,
     nearbySellerDistanceMap,
   ]);
 
   useEffect(() => {
     setVisibleCount(36);
-  }, [storefrontSection, activeCategory, searchQuery, sortBy]);
+  }, [storefrontSection, activeCategory, searchQuery, sortBy, dealFilter, foodCuisineFilter]);
 
   const visibleProducts = useMemo(
     () => filteredProducts.slice(0, visibleCount),
@@ -551,9 +601,11 @@ export function BuyerStorefront({
       ? getCategoryMeta(GROCERIES_CATEGORY)
       : storefrontSection === 'pharmacy'
         ? getCategoryMeta(PHARMACY_CATEGORY)
-        : activeCategory === 'All'
-          ? null
-          : getCategoryMeta(activeCategory);
+        : storefrontSection === 'food'
+          ? getCategoryMeta(FOOD_CATEGORY)
+          : activeCategory === 'All'
+            ? null
+            : getCategoryMeta(activeCategory);
 
   const ActiveDepartmentIcon = activeDepartmentMeta
     ? CATEGORY_ICONS[activeDepartmentMeta.id]
@@ -563,13 +615,15 @@ export function BuyerStorefront({
     let marketplace = 0;
     let groceries = 0;
     let pharmacy = 0;
+    let food = 0;
     for (const p of databaseAvailableProducts) {
       const cat = normalizeCategory(p.category);
       if (cat === GROCERIES_CATEGORY) groceries += 1;
       else if (cat === PHARMACY_CATEGORY) pharmacy += 1;
+      else if (cat === FOOD_CATEGORY) food += 1;
       else marketplace += 1;
     }
-    return { marketplace, groceries, pharmacy };
+    return { marketplace, groceries, pharmacy, food };
   }, [databaseAvailableProducts]);
 
   const heroTheme =
@@ -578,8 +632,8 @@ export function BuyerStorefront({
           bgClass: 'bg-gradient-to-br from-[#062E22] via-[#064E3B] to-[#047857] border-[#065F46]',
           glowStyle:
             'radial-gradient(circle at 78% 22%, rgba(52, 211, 153, 0.28), transparent 52%), radial-gradient(circle at 14% 85%, rgba(254, 243, 199, 0.14), transparent 45%)',
-          kicker: 'D-Zone · Groceries & Kirana Mart',
-          heading: 'Fresh Groceries & Kirana Staples — Direct from Database Stock.',
+          kicker: 'D-Zone · Groceries & Kirana Mart (Blinkit Express)',
+          heading: '10-Min Groceries & Kirana Staples — Direct from Database Stock.',
           subcopy:
             'Dedicated daily groceries, organic staples, snacks & household kirana essentials stocked by local verified stores, plus instant Kirana list ordering.',
           ctaLabel: 'Browse Groceries Stock',
@@ -590,29 +644,41 @@ export function BuyerStorefront({
             bgClass: 'bg-gradient-to-br from-[#2B0A13] via-[#591122] to-[#881337] border-[#6F162B]',
             glowStyle:
               'radial-gradient(circle at 78% 22%, rgba(251, 113, 133, 0.30), transparent 52%), radial-gradient(circle at 14% 85%, rgba(232, 213, 176, 0.16), transparent 45%)',
-            kicker: 'D-Zone · Health & Pharmacy Care',
-            heading: 'Medicines, Supplements & Wellness — Verified Database Stock.',
+            kicker: 'D-Zone · Health & Pharmacy Care (1mg Style)',
+            heading: 'Medicines, Composition & Wellness — Verified Batch Stock.',
             subcopy:
-              'Dedicated pharmacy & healthcare screen showing real stocked items from database pharmacies, plus one-tap doctor prescription upload.',
+              'Dedicated pharmacy & healthcare screen showing real stocked items with batch, expiry, Rx/OTC tags, and one-tap doctor prescription upload.',
             ctaLabel: 'Browse Pharmacy Stock',
             ctaClass: 'bg-white text-[#881337] hover:bg-[#FAF9F7] font-semibold',
           }
-        : {
-            bgClass: 'bg-[#151211] border-[#2A2523]',
-            glowStyle:
-              'radial-gradient(circle at 78% 22%, rgba(158, 27, 50, 0.36), transparent 50%), radial-gradient(circle at 16% 85%, rgba(232, 213, 176, 0.16), transparent 44%)',
-            kicker: activeDepartmentMeta
-              ? `D-Zone Marketplace · ${activeDepartmentMeta.shortTitle}`
-              : 'D-Zone Marketplace · All Other Departments',
-            heading: activeDepartmentMeta
-              ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.subtitle}.`
-              : 'Mobiles, electronics, fashion & home — all stocked live in database.',
-            subcopy: activeDepartmentMeta
-              ? `Browsing live stocked ${activeDepartmentMeta.shortTitle} listings from database sellers with transparent stock counts and order tracking.`
-              : 'Browse 10 flagship departments (with dedicated separate screens in the top bar for Groceries & Kirana and Health & Pharmacy).',
-            ctaLabel: activeDepartmentMeta
-              ? `Explore ${activeDepartmentMeta.shortTitle}`
-              : 'Browse Stocked Inventory',
+        : storefrontSection === 'food'
+          ? {
+              bgClass: 'bg-gradient-to-br from-[#431407] via-[#7C2D12] to-[#C2410C] border-[#9A3412]',
+              glowStyle:
+                'radial-gradient(circle at 78% 22%, rgba(251, 146, 60, 0.34), transparent 52%), radial-gradient(circle at 14% 85%, rgba(254, 215, 170, 0.16), transparent 45%)',
+              kicker: 'D-Zone · Hot Food & Restaurants (Swiggy & Zomato Style)',
+              heading: 'Fresh Kitchen Meals & Local Cravings Delivered in 25 Mins.',
+              subcopy:
+                'Explore verified restaurant kitchens in our database — Biryani, North Indian Thalis, South Indian Tiffins, Pure Veg filters & live rider tracking.',
+              ctaLabel: 'Explore Food Menu',
+              ctaClass: 'bg-[#FDBA74] hover:bg-[#FB923C] text-[#431407] font-semibold',
+            }
+          : {
+              bgClass: 'bg-[#151211] border-[#2A2523]',
+              glowStyle:
+                'radial-gradient(circle at 78% 22%, rgba(158, 27, 50, 0.36), transparent 50%), radial-gradient(circle at 16% 85%, rgba(232, 213, 176, 0.16), transparent 44%)',
+              kicker: activeDepartmentMeta
+                ? `D-Zone Marketplace · ${activeDepartmentMeta.shortTitle}`
+                : 'D-Zone Superstore · Flipkart, Amazon & Meesho Style',
+              heading: activeDepartmentMeta
+                ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.subtitle}.`
+                : 'Mobiles, electronics, fashion & budget deals — stocked live in SQL.',
+              subcopy: activeDepartmentMeta
+                ? `Browsing live stocked ${activeDepartmentMeta.shortTitle} listings from database sellers with transparent stock counts and order tracking.`
+                : 'Browse 10 flagship departments with Big-Savings Deals, Under-₹499 picks, and separate top-bar screens for Kirana, Pharmacy & Hot Food.',
+              ctaLabel: activeDepartmentMeta
+                ? `Explore ${activeDepartmentMeta.shortTitle}`
+                : 'Browse Stocked Inventory',
             ctaClass: 'bg-[#9E1B32] hover:bg-[#B8203B] text-white',
           };
 
@@ -764,12 +830,12 @@ export function BuyerStorefront({
 
       {/* Live Inventory Summary Bar Showing Separation Clearly */}
       <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {[
             {
               id: 'marketplace' as const,
               title: 'Marketplace (All Others)',
-              subtitle: '10 Non-Kirana / Non-Pharmacy Depts',
+              subtitle: '10 Superstore Depts & Deals',
               count: sectionCounts.marketplace,
               icon: LayoutGrid,
               activeRing: 'border-[#171514] bg-[#171514] text-white',
@@ -778,7 +844,7 @@ export function BuyerStorefront({
             {
               id: 'groceries' as const,
               title: 'Groceries & Kirana',
-              subtitle: 'Staples, Dairy & Kirana List Desk',
+              subtitle: '10-Min Blinkit Express Mart',
               count: sectionCounts.groceries,
               icon: ShoppingBasket,
               activeRing: 'border-[#047857] bg-[#047857] text-white',
@@ -787,11 +853,20 @@ export function BuyerStorefront({
             {
               id: 'pharmacy' as const,
               title: 'Health & Pharmacy',
-              subtitle: 'Medicines, Care & Rx Upload',
+              subtitle: '1mg Rx / OTC & Batch Care',
               count: sectionCounts.pharmacy,
               icon: HeartPulse,
               activeRing: 'border-[#9E1B32] bg-[#9E1B32] text-white',
               inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#9E1B32] text-[#171514]',
+            },
+            {
+              id: 'food' as const,
+              title: 'Food & Dining',
+              subtitle: 'Swiggy/Zomato Kitchen Meals',
+              count: sectionCounts.food,
+              icon: UtensilsCrossed,
+              activeRing: 'border-[#EA580C] bg-[#EA580C] text-white',
+              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#EA580C] text-[#171514]',
             },
           ].map((card) => {
             const Icon = card.icon;
@@ -887,8 +962,10 @@ export function BuyerStorefront({
                 storefrontSection === 'groceries'
                   ? 'Search available Groceries & Kirana items in database...'
                   : storefrontSection === 'pharmacy'
-                    ? 'Search available Health & Pharmacy items in database...'
-                    : 'Search available Marketplace products in database...'
+                    ? 'Search available Health & Pharmacy medicines in database...'
+                    : storefrontSection === 'food'
+                      ? 'Search biryani, pizza, masala dosa, restaurant meals...'
+                      : 'Search available Marketplace products, deals & brands...'
               }
               ariaLabel="Search available database products"
               className="w-full min-h-[48px] pl-12 pr-10 py-2.5 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#9E1B32] focus:ring-2 focus:ring-[#9E1B32]/15 focus:outline-none transition-all"
@@ -1075,12 +1152,14 @@ export function BuyerStorefront({
                 {isGlobalSearchActive
                   ? `Results for "${searchQuery.trim()}"`
                   : storefrontSection === 'groceries'
-                    ? 'Groceries & Kirana — Available Stock'
+                    ? 'Groceries & Kirana — 10-Min Express Stock'
                     : storefrontSection === 'pharmacy'
-                      ? 'Health & Pharmacy — Available Stock'
-                      : activeDepartmentMeta
-                        ? `${activeDepartmentMeta.shortTitle} — Available Stock`
-                        : 'Marketplace — Available Stock'}
+                      ? 'Health & Pharmacy — Verified Database Stock'
+                      : storefrontSection === 'food'
+                        ? 'Food & Dining — Hot Kitchens Nearby'
+                        : activeDepartmentMeta
+                          ? `${activeDepartmentMeta.shortTitle} — Available Stock`
+                          : 'Marketplace — Available Stock'}
               </h2>
             </div>
           </div>
@@ -1094,6 +1173,8 @@ export function BuyerStorefront({
             >
               <option value="featured">Sort: Nearest / Latest</option>
               <option value="popular">Sort: Best Sellers</option>
+              <option value="discount-desc">Sort: Biggest Discount %</option>
+              <option value="fastest">Sort: Fastest Delivery</option>
               <option value="price-asc">Price: Low to High</option>
               <option value="price-desc">Price: High to Low</option>
             </select>
@@ -1108,6 +1189,52 @@ export function BuyerStorefront({
               <span className="tabular-nums">Wishlist ({wishlist.length})</span>
             </motion.button>
           </div>
+        </div>
+
+        {/* Super-App Quick Filters Strip (Meesho Budget / Flipkart Deals / Swiggy Pure Veg & Cuisines) */}
+        <div className="mb-6 flex flex-wrap items-center gap-2 text-xs">
+          {[
+            { id: 'all' as const, label: 'All Stock', icon: Sparkles },
+            { id: 'under499' as const, label: 'Under ₹499 · Value Picks', icon: Tag },
+            { id: 'deals20' as const, label: '20%+ Off · Super Deals', icon: Zap },
+            ...(storefrontSection === 'food'
+              ? [{ id: 'veg' as const, label: 'Pure Veg Only', icon: UtensilsCrossed }]
+              : []),
+          ].map((pill) => {
+            const PIcon = pill.icon;
+            const active = dealFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setDealFilter(pill.id)}
+                className={`min-h-[34px] px-3 py-1.5 rounded-full border font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#171514] border-[#171514] text-white'
+                    : 'bg-white border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
+                }`}
+              >
+                <PIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{pill.label}</span>
+              </button>
+            );
+          })}
+
+          {storefrontSection === 'food' &&
+            ['All', 'Biryani', 'North Indian', 'South Indian', 'Pizza', 'Chinese'].map((cui) => (
+              <button
+                key={cui}
+                type="button"
+                onClick={() => setFoodCuisineFilter(cui)}
+                className={`min-h-[34px] px-3 py-1.5 rounded-full border font-medium transition-colors cursor-pointer ${
+                  foodCuisineFilter === cui
+                    ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                    : 'bg-[#FFF7ED] border-[#FED7AA] text-[#9A3412] hover:border-[#EA580C]'
+                }`}
+              >
+                {cui === 'All' ? 'All Cuisines' : cui}
+              </button>
+            ))}
         </div>
 
         {pythonProductResult && (
@@ -1179,12 +1306,17 @@ export function BuyerStorefront({
                   ? 'No Groceries & Kirana items are currently stocked in the database. Verified sellers can add stock under Sale Products, or you can upload a Kirana item list above.'
                   : storefrontSection === 'pharmacy'
                     ? 'No Health & Pharmacy items are currently stocked in the database. Verified pharmacies can add stock under Sale Products, or you can upload your prescription above.'
-                    : activeCategory !== 'All'
-                      ? `No stocked items in ${activeCategory} are currently stored in the database.`
-                      : 'No stocked products are currently stored in the database.'}
+                    : storefrontSection === 'food'
+                      ? 'No Food & Restaurants dishes are currently stocked in the database for this filter. Restaurants can add dishes under Sale Products → Food & Restaurants.'
+                      : activeCategory !== 'All'
+                        ? `No stocked items in ${activeCategory} are currently stored in the database.`
+                        : 'No stocked products are currently stored in the database.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
-              {(searchQuery.trim() || (storefrontSection === 'marketplace' && activeCategory !== 'All')) && (
+              {(searchQuery.trim() ||
+                dealFilter !== 'all' ||
+                foodCuisineFilter !== 'All' ||
+                (storefrontSection === 'marketplace' && activeCategory !== 'All')) && (
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.03 }}
@@ -1192,6 +1324,8 @@ export function BuyerStorefront({
                   onClick={() => {
                     setSearchQuery('');
                     setPythonProductResult(null);
+                    setDealFilter('all');
+                    setFoodCuisineFilter('All');
                     onCategoryChange('All');
                   }}
                   className="gloss-btn px-6 min-h-[44px] rounded-full text-sm font-medium bg-[#171514] text-white hover:bg-[#9E1B32] cursor-pointer"
@@ -1358,8 +1492,32 @@ export function BuyerStorefront({
                         <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
                           <div>
                             <div className="flex items-center justify-between gap-2 text-xs text-[#6A625A] mb-1.5">
-                              <span className="uppercase tracking-[0.06em] font-medium truncate">
-                                {product.brand} · {product.subCategory}
+                              <span className="uppercase tracking-[0.06em] font-medium truncate inline-flex items-center gap-1.5">
+                                {normalizedCat === FOOD_CATEGORY && (
+                                  <span
+                                    title={String(product.attributes?.dietaryType || 'Veg')}
+                                    className={`inline-flex w-3.5 h-3.5 border items-center justify-center shrink-0 ${
+                                      String(product.attributes?.dietaryType || 'Veg')
+                                        .toLowerCase()
+                                        .includes('non')
+                                        ? 'border-[#DC2626]'
+                                        : 'border-[#16A34A]'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        String(product.attributes?.dietaryType || 'Veg')
+                                          .toLowerCase()
+                                          .includes('non')
+                                          ? 'bg-[#DC2626]'
+                                          : 'bg-[#16A34A]'
+                                      }`}
+                                    />
+                                  </span>
+                                )}
+                                <span className="truncate">
+                                  {product.brand} · {product.subCategory}
+                                </span>
                               </span>
                               <AnimatedStatusBadge
                                 status="verified"
@@ -1367,6 +1525,33 @@ export function BuyerStorefront({
                                 iconMode="package"
                                 className="text-[11px] font-mono tabular-nums shrink-0"
                               />
+                            </div>
+
+                            {/* Super-App Platform Pill Row (Swiggy ETA / Blinkit 10m / 1mg Rx / Flipkart Deal) */}
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                              {normalizedCat === FOOD_CATEGORY && (
+                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FFF7ED] text-[#C2410C] border border-[#FED7AA]">
+                                  {product.attributes?.prepTimeMins || '20-25 mins'} Hot Delivery
+                                </span>
+                              )}
+                              {normalizedCat === GROCERIES_CATEGORY && (
+                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
+                                  10-Min Blinkit Mart
+                                </span>
+                              )}
+                              {normalizedCat === PHARMACY_CATEGORY && (
+                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FFF1F2] text-[#9E1B32] border border-[#FECDD3]">
+                                  {product.attributes?.prescriptionType || 'Verified Pharma'}
+                                </span>
+                              )}
+                              {normalizedCat !== FOOD_CATEGORY &&
+                                normalizedCat !== GROCERIES_CATEGORY &&
+                                normalizedCat !== PHARMACY_CATEGORY &&
+                                discount >= 20 && (
+                                  <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
+                                    Super Deal · {discount}% Off
+                                  </span>
+                                )}
                             </div>
 
                             <button
@@ -1602,6 +1787,7 @@ export function BuyerStorefront({
             <span>Marketplace</span>
             <span>Groceries &amp; Kirana</span>
             <span>Health &amp; Pharmacy</span>
+            <span>Food &amp; Dining</span>
             <span>UPI &amp; Cash on Delivery</span>
             <span>© {new Date().getFullYear()} D-Zone</span>
           </div>

@@ -61,6 +61,7 @@ import {
   type PythonSmartSearchResponse,
 } from '../lib/pyModelClient';
 import {
+  approveServiceBookingEstimate,
   cancelServiceBookingByBuyer,
   createServiceBookingWithAlerts,
   extractPinPrefix,
@@ -244,6 +245,7 @@ export function ServiceBuyerView({
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [approvingEstimateId, setApprovingEstimateId] = useState<string | null>(null);
   const [serviceBroadcasts, setServiceBroadcasts] = useState<GeoVendorBroadcast[]>([]);
 
   useEffect(() => {
@@ -989,6 +991,18 @@ export function ServiceBuyerView({
     }
   };
 
+  const handleApproveEstimate = async (booking: ServiceBooking) => {
+    setApprovingEstimateId(booking.bookingId);
+    try {
+      await approveServiceBookingEstimate(booking.bookingId);
+      onNotify(`Cost estimate approved for ${booking.bookingNumber}!`);
+    } catch (err) {
+      onNotify(formatAuthError(err));
+    } finally {
+      setApprovingEstimateId(null);
+    }
+  };
+
   // Filtered category list in Step 1 based on what user typed
   const visibleCategoryTiles = useMemo(() => {
     const q = searchInput.trim().toLowerCase();
@@ -1598,6 +1612,44 @@ export function ServiceBuyerView({
                               Provider: <strong>{svc.businessName}</strong> · {svc.city}
                               {svc.warrantyDays > 0 ? ` · ${svc.warrantyDays}-day warranty` : ''}
                             </p>
+
+                            {/* Service Charges & Price Estimation Strip */}
+                            {(Number(svc.visitingCharge) > 0 ||
+                              Number(svc.serviceCharge) > 0 ||
+                              Number(svc.estimateMax) > Number(svc.price) ||
+                              (Array.isArray(svc.costItems) && svc.costItems.length > 0)) && (
+                              <div className="mt-2.5 p-2.5 rounded-lg bg-[#FAF9F7] border border-[#E7E3DC] space-y-1.5 text-[11px]">
+                                <div className="flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums text-[#171514]">
+                                  <span>
+                                    Visit: <strong>{formatINR(svc.visitingCharge || 0)}</strong> ·
+                                    Service:{' '}
+                                    <strong>{formatINR(svc.serviceCharge || svc.price)}</strong>
+                                  </span>
+                                  <span className="text-[#9E1B32] font-semibold">
+                                    Est: {formatINR(svc.estimateMin || svc.price)}–
+                                    {formatINR(svc.estimateMax || svc.price)}
+                                    {svc.pricingUnit ? ` (${svc.pricingUnit})` : ''}
+                                  </span>
+                                </div>
+                                {Array.isArray(svc.costItems) && svc.costItems.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {svc.costItems.slice(0, 3).map((ci, ciIdx) => (
+                                      <span
+                                        key={`${svc.offeringId}-ci-${ciIdx}`}
+                                        className="px-1.5 py-0.5 bg-white border border-[#E7E3DC] text-[#57524C] text-[10px]"
+                                      >
+                                        {ci.label}: {formatINR(ci.amount)}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {svc.estimateNote && (
+                                  <p className="text-[10px] text-[#6A625A] leading-snug">
+                                    {svc.estimateNote}
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <div className="mt-4 pt-3 border-t border-[#EFEAE1] flex items-center justify-between gap-3">
@@ -1783,6 +1835,41 @@ export function ServiceBuyerView({
                           }
                           onNotify={onNotify}
                         />
+                      </div>
+                    )}
+
+                    {!isCancelled && (
+                      <div className="mb-3 p-3 rounded-lg bg-[#FAF9F7] border border-[#E7E3DC] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="space-y-0.5">
+                          <p className="font-semibold text-[#171514]">
+                            Service Cost &amp; Estimate Breakdown
+                          </p>
+                          <p className="text-[11px] font-mono tabular-nums text-[#57524C]">
+                            Visit Charge: {formatINR(b.visitingCharge || 0)} · Service Charge:{' '}
+                            {formatINR(b.serviceCharge || b.price)} · Est Range:{' '}
+                            {formatINR(b.estimatedTotalMin || b.price)}–
+                            {formatINR(b.estimatedTotalMax || b.price)}
+                          </p>
+                          {b.quotedEstimateAmount && b.quotedEstimateAmount > 0 && (
+                            <p className="text-[11px] text-[#9E1B32] font-semibold">
+                              Technician Final Quote: {formatINR(b.quotedEstimateAmount)}{' '}
+                              {b.estimateStatus === 'approved' ? '(Approved)' : '(Pending Approval)'}
+                              {b.quotedBreakdownNote ? ` — ${b.quotedBreakdownNote}` : ''}
+                            </p>
+                          )}
+                        </div>
+                        {b.estimateStatus === 'quoted' && (
+                          <button
+                            type="button"
+                            disabled={approvingEstimateId === b.bookingId}
+                            onClick={() => void handleApproveEstimate(b)}
+                            className="h-9 px-3.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                          >
+                            {approvingEstimateId === b.bookingId
+                              ? 'Approving...'
+                              : 'Approve Final Estimate'}
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -2073,6 +2160,41 @@ export function ServiceBuyerView({
                         Env Vars, or choose Pay After Service.
                       </p>
                     )}
+                </div>
+
+                {/* Transparent Cost & Estimation Summary before booking */}
+                <div className="p-3.5 rounded-lg bg-[#FAF9F7] border border-[#E7E3DC] space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between font-semibold text-[#171514]">
+                    <span>Cost Breakdown &amp; Price Estimation</span>
+                    <span className="font-mono text-[#9E1B32]">
+                      Est {formatINR(selectedOffering.estimateMin || selectedOffering.price)}–
+                      {formatINR(selectedOffering.estimateMax || selectedOffering.price)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-[#4A453F]">
+                    <span>Visiting Fee: {formatINR(selectedOffering.visitingCharge || 0)}</span>
+                    <span>
+                      Service Charge:{' '}
+                      {formatINR(selectedOffering.serviceCharge || selectedOffering.price)}
+                    </span>
+                    {selectedOffering.pricingUnit && <span>Unit: {selectedOffering.pricingUnit}</span>}
+                  </div>
+                  {Array.isArray(selectedOffering.costItems) &&
+                    selectedOffering.costItems.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {selectedOffering.costItems.map((ci, idx) => (
+                          <span
+                            key={`modal-ci-${idx}`}
+                            className="px-2 py-0.5 bg-white border border-[#E7E3DC] text-[10px] text-[#4A453F]"
+                          >
+                            {ci.label}: {formatINR(ci.amount)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  {selectedOffering.estimateNote && (
+                    <p className="text-[11px] text-[#6A625A]">{selectedOffering.estimateNote}</p>
+                  )}
                 </div>
 
                 <div>

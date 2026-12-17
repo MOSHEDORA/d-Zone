@@ -135,8 +135,53 @@ public class ServiceMarketplaceService {
         if (body.containsKey("title")) off.setTitle(clamp(str(body.get("title")), 120));
         if (body.containsKey("description")) off.setDescription(clamp(str(body.get("description")), 500));
         if (body.containsKey("durationMins")) off.setDurationMins(Math.max(15, intVal(body.get("durationMins"), 60)));
-        if (body.containsKey("price")) off.setPrice(Math.max(1, num(body.get("price"), 499)));
+
+        double visitChg = body.containsKey("visitingCharge") ? Math.max(0, num(body.get("visitingCharge"), 0)) : off.getVisitingCharge();
+        double srvChg = body.containsKey("serviceCharge") ? Math.max(0, num(body.get("serviceCharge"), 0)) : off.getServiceCharge();
+        if (body.containsKey("price")) {
+            off.setPrice(Math.max(1, num(body.get("price"), 499)));
+            if (!body.containsKey("serviceCharge") && visitChg >= 0) {
+                srvChg = Math.max(0, off.getPrice() - visitChg);
+            }
+        } else if (visitChg + srvChg > 0) {
+            off.setPrice(visitChg + srvChg);
+        } else if (off.getPrice() <= 0) {
+            off.setPrice(499);
+        }
+        off.setVisitingCharge(visitChg);
+        off.setServiceCharge(srvChg);
+
+        double estMin = body.containsKey("estimateMin") ? Math.max(0, num(body.get("estimateMin"), off.getPrice())) : off.getEstimateMin();
+        double estMax = body.containsKey("estimateMax") ? Math.max(estMin, num(body.get("estimateMax"), Math.max(estMin, off.getPrice()))) : off.getEstimateMax();
+        if (estMin <= 0) estMin = off.getPrice();
+        if (estMax < estMin) estMax = estMin;
+        off.setEstimateMin(estMin);
+        off.setEstimateMax(estMax);
+
+        if (body.containsKey("pricingUnit")) off.setPricingUnit(clamp(strOr(body.get("pricingUnit"), "Per Visit"), 40));
+        if (body.containsKey("estimateNote")) off.setEstimateNote(clamp(str(body.get("estimateNote")), 300));
+        if (body.get("costItems") instanceof List<?> rawItems) {
+            List<Map<String, Object>> cleaned = new ArrayList<>();
+            for (Object entryObj : rawItems) {
+                if (cleaned.size() >= 10) break;
+                if (entryObj instanceof Map<?, ?> m) {
+                    String label = clamp(str(m.get("label")), 80);
+                    double amt = Math.max(0, num(m.get("amount"), 0));
+                    String note = clamp(str(m.get("note")), 120);
+                    if (!label.isBlank()) {
+                        Map<String, Object> item = new LinkedHashMap<>();
+                        item.put("label", label);
+                        item.put("amount", amt);
+                        if (!note.isBlank()) item.put("note", note);
+                        cleaned.add(item);
+                    }
+                }
+            }
+            off.setCostItems(cleaned);
+        }
+
         if (body.containsKey("mrp")) off.setMrp(Math.max(off.getPrice(), num(body.get("mrp"), off.getPrice())));
+        if (off.getMrp() < off.getPrice()) off.setMrp(off.getPrice());
         if (body.containsKey("warrantyDays")) off.setWarrantyDays(Math.max(0, intVal(body.get("warrantyDays"), 15)));
         if (body.containsKey("stock")) off.setStock(Math.max(0, intVal(body.get("stock"), 10)));
         if (body.containsKey("status")) off.setStatus("paused".equalsIgnoreCase(str(body.get("status"))) ? "paused" : "active");
@@ -183,6 +228,25 @@ public class ServiceMarketplaceService {
         booking.setPrice(price);
         booking.setPlatformFee(fee);
         booking.setProviderNetAmount(net);
+        double visitChg = Math.max(0, num(body.get("visitingCharge"), 0));
+        double srvChg = Math.max(0, num(body.get("serviceCharge"), price));
+        double estMin = Math.max(0, num(body.get("estimatedTotalMin"), price));
+        double estMax = Math.max(estMin, num(body.get("estimatedTotalMax"), estMin));
+        if (!"direct_request".equals(booking.getPackageId())) {
+            Optional<ServiceOfferingEntity> linked = offeringRepo.findById(booking.getPackageId());
+            if (linked.isPresent()) {
+                ServiceOfferingEntity lo = linked.get();
+                if (!body.containsKey("visitingCharge")) visitChg = lo.getVisitingCharge();
+                if (!body.containsKey("serviceCharge")) srvChg = lo.getServiceCharge() > 0 ? lo.getServiceCharge() : Math.max(0, price - visitChg);
+                if (!body.containsKey("estimatedTotalMin")) estMin = lo.getEstimateMin() > 0 ? lo.getEstimateMin() : price;
+                if (!body.containsKey("estimatedTotalMax")) estMax = lo.getEstimateMax() >= estMin ? lo.getEstimateMax() : estMin;
+            }
+        }
+        booking.setVisitingCharge(visitChg);
+        booking.setServiceCharge(srvChg);
+        booking.setEstimatedTotalMin(estMin);
+        booking.setEstimatedTotalMax(estMax);
+        booking.setEstimateStatus("initial");
         booking.setPaymentMethod(clamp(strOr(body.get("paymentMethod"), "UPI"), 16));
         booking.setScheduledDate(clamp(strOr(body.get("scheduledDate"), "2026-12-17"), 20));
         booking.setScheduledSlot(clamp(strOr(body.get("scheduledSlot"), "10:00 AM - 12:00 PM"), 40));
@@ -302,6 +366,58 @@ public class ServiceMarketplaceService {
             });
         }
         booking.setStatus(nextStatus);
+        ServiceBookingEntity saved = bookingRepo.save(booking);
+        sse.publish("services", null);
+        return saved;
+    }
+
+    @Transactional
+    public ServiceBookingEntity submitBookingEstimate(AuthUserPrincipal principal, String bookingId, Map<String, Object> body) {
+        ServiceBookingEntity booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+        if (!booking.getAssignedProviderId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the assigned service supplier can submit a cost estimate.");
+        }
+        if ("completed".equals(booking.getStatus()) || "cancelled".equals(booking.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estimate cannot be updated on closed bookings.");
+        }
+        double visitChg = body.containsKey("visitingCharge") ? Math.max(0, num(body.get("visitingCharge"), booking.getVisitingCharge())) : booking.getVisitingCharge();
+        double srvChg = body.containsKey("serviceCharge") ? Math.max(0, num(body.get("serviceCharge"), booking.getServiceCharge())) : booking.getServiceCharge();
+        double quotedTotal = num(body.get("quotedEstimateAmount"), visitChg + srvChg);
+        if (quotedTotal <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quoted estimate total must be greater than zero.");
+        }
+        booking.setVisitingCharge(visitChg);
+        booking.setServiceCharge(srvChg);
+        booking.setQuotedEstimateAmount(quotedTotal);
+        if (body.containsKey("estimatedTotalMin")) booking.setEstimatedTotalMin(Math.max(0, num(body.get("estimatedTotalMin"), quotedTotal)));
+        if (body.containsKey("estimatedTotalMax")) booking.setEstimatedTotalMax(Math.max(booking.getEstimatedTotalMin(), num(body.get("estimatedTotalMax"), quotedTotal)));
+        if (body.containsKey("quotedBreakdownNote")) {
+            booking.setQuotedBreakdownNote(clamp(str(body.get("quotedBreakdownNote")), 400));
+        }
+        booking.setEstimateStatus("quoted");
+        ServiceBookingEntity saved = bookingRepo.save(booking);
+        sse.publish("services", null);
+        return saved;
+    }
+
+    @Transactional
+    public ServiceBookingEntity approveBookingEstimate(AuthUserPrincipal principal, String bookingId) {
+        ServiceBookingEntity booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+        if (!booking.getBuyerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the customer can approve this cost estimate.");
+        }
+        if (!"quoted".equals(booking.getEstimateStatus()) || booking.getQuotedEstimateAmount() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No pending supplier estimate quote found.");
+        }
+        double updatedTotal = booking.getQuotedEstimateAmount();
+        double fee = Math.round(updatedTotal * properties.getCommerce().getPlatformFeeRate() * 100.0) / 100.0;
+        double net = Math.round((updatedTotal - fee) * 100.0) / 100.0;
+        booking.setPrice(updatedTotal);
+        booking.setPlatformFee(fee);
+        booking.setProviderNetAmount(net);
+        booking.setEstimateStatus("approved");
         ServiceBookingEntity saved = bookingRepo.save(booking);
         sse.publish("services", null);
         return saved;
