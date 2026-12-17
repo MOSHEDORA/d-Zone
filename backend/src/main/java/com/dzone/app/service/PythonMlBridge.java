@@ -56,6 +56,8 @@ public class PythonMlBridge {
         try {
             ProcessBuilder pb = new ProcessBuilder(resolvedPythonExec, scriptFile.getAbsolutePath());
             pb.directory(scriptFile.getParentFile());
+            pb.environment().put("PYTHONIOENCODING", "utf-8");
+            pb.environment().put("PYTHONUTF8", "1");
             pb.redirectErrorStream(false);
             Process proc = pb.start();
 

@@ -34,6 +34,8 @@ interface EmployeeDeliveryDeskProps {
   onRefresh: () => Promise<void>;
   onDispatchUpdated: (updated: DeliveryDispatchRecord) => void;
   onNotify: (msg: string) => void;
+  portalLabel?: string;
+  title?: string;
 }
 
 type StageFilter = 'all' | DeliveryDispatchStage | 'returns';
@@ -71,6 +73,8 @@ export function EmployeeDeliveryDesk({
   onRefresh,
   onDispatchUpdated,
   onNotify,
+  portalLabel = 'Employee Last-Mile Delivery Portal',
+  title = 'Delivery Boy Dispatch Queue',
 }: EmployeeDeliveryDeskProps) {
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
   const [search, setSearch] = useState('');
@@ -202,10 +206,10 @@ export function EmployeeDeliveryDesk({
           <div>
             <p className="text-xs font-medium text-[#9E1B32] inline-flex items-center gap-1.5">
               <Bike className="w-3.5 h-3.5 shrink-0" />
-              <span>Employee Last-Mile Delivery Portal</span>
+              <span>{portalLabel}</span>
             </p>
             <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#171514] mt-1">
-              Delivery Boy Dispatch Queue
+              {title}
             </h2>
             <p className="text-xs sm:text-sm text-[#57524C] mt-1 max-w-2xl">
               Every packed seller order, Medicine/Kirana parcel, and refund/replacement pickup lands
@@ -389,14 +393,20 @@ export function EmployeeDeliveryDesk({
                         ·{' '}
                         <span
                           className={
-                            item.paymentMethod === 'COD'
-                              ? 'text-[#9E1B32] font-semibold'
-                              : 'text-[#16A34A] font-medium'
+                            item.sourceType === 'return_pickup' || item.sourceType === 'replacement'
+                              ? 'text-[#9E1B32] font-medium'
+                              : item.paymentMethod === 'COD'
+                                ? 'text-[#9E1B32] font-semibold'
+                                : 'text-[#16A34A] font-medium'
                           }
                         >
-                          {item.paymentMethod === 'COD'
-                            ? `Collect Cash (COD ${formatINR(item.totalAmount)})`
-                            : `Prepaid (${item.paymentMethod})`}
+                          {item.sourceType === 'return_pickup'
+                            ? `Return Pickup (Refund ${formatINR(item.totalAmount)})`
+                            : item.sourceType === 'replacement'
+                              ? 'Replacement Swap (No Cash Collect)'
+                              : item.paymentMethod === 'COD'
+                                ? `Collect Cash (COD ${formatINR(item.totalAmount)})`
+                                : `Prepaid (${item.paymentMethod})`}
                         </span>
                       </p>
 

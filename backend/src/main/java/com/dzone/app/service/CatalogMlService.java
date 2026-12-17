@@ -479,8 +479,13 @@ public class CatalogMlService {
                         rawCaption = ogDesc;
                         Matcher mTitle = Pattern.compile("^(.+?)\\s+on\\s+Instagram:\\s*[\"“](.+?)[\"”]?\\s*$", Pattern.DOTALL).matcher(ogTitle);
                         if (mTitle.find()) {
-                            brand = mTitle.group(1).trim();
-                            rawCaption = mTitle.group(2).trim();
+                            brand = stripEmojisAndNoise(mTitle.group(1));
+                            String titlePart = mTitle.group(2).trim();
+                            if (titlePart.length() > rawCaption.length()) {
+                                rawCaption = titlePart;
+                            } else if (!rawCaption.isBlank() && !rawCaption.contains(titlePart)) {
+                                rawCaption = titlePart + "\n" + rawCaption;
+                            }
                         }
                         if (!rawCaption.isBlank()) {
                             String noTags = unescapeHtml(rawCaption).replaceAll("(?i)(?:^|\\s)#[a-z][a-z0-9_]+", " ").trim();
@@ -531,13 +536,13 @@ public class CatalogMlService {
                     addImageCandidate(candidateImageUrls, meta.get("twitter:image:src"), finalUrl);
                     extractHtmlImageCandidates(body, finalUrl, candidateImageUrls);
 
-                    price = ld.get("price") instanceof Number n ? n.intValue() : parsePriceString(firstNonBlank(
+                    price = ld.get("price") instanceof Number n ? Integer.valueOf(n.intValue()) : parsePriceString(firstNonBlank(
                             meta.get("product:price:amount"),
                             meta.get("og:price:amount")
                     ));
-                    mrp = ld.get("mrp") instanceof Number n ? n.intValue() : null;
+                    mrp = ld.get("mrp") instanceof Number n ? Integer.valueOf(n.intValue()) : null;
                     if (price == null) {
-                        int[] extractedPrices = extractPricesFromText(title + " " + description + " " + rawCaption);
+                        int[] extractedPrices = extractPricesFromText(unescapeHtml(title + " " + description + " " + rawCaption));
                         if (extractedPrices[0] > 0) price = extractedPrices[0];
                         if (extractedPrices[1] > 0 && mrp == null) mrp = extractedPrices[1];
                     }

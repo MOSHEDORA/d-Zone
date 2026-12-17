@@ -6,10 +6,12 @@ import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
 import com.dzone.app.service.RealtimeEventService;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 
 @RestController
@@ -23,6 +25,9 @@ public class CommerceOpsController {
     private final ReturnRequestRepository returnRepo;
     private final SellerStoreRepository sellerRepo;
     private final OrderRepository orderRepo;
+    private final AssistedOrderRepository assistedOrderRepo;
+    private final ProductRepository productRepo;
+    private final FinanceEntryRepository financeRepo;
     private final RealtimeEventService sse;
 
     public CommerceOpsController(
@@ -33,6 +38,9 @@ public class CommerceOpsController {
             ReturnRequestRepository returnRepo,
             SellerStoreRepository sellerRepo,
             OrderRepository orderRepo,
+            AssistedOrderRepository assistedOrderRepo,
+            ProductRepository productRepo,
+            FinanceEntryRepository financeRepo,
             RealtimeEventService sse
     ) {
         this.authHelper = authHelper;
@@ -42,6 +50,9 @@ public class CommerceOpsController {
         this.returnRepo = returnRepo;
         this.sellerRepo = sellerRepo;
         this.orderRepo = orderRepo;
+        this.assistedOrderRepo = assistedOrderRepo;
+        this.productRepo = productRepo;
+        this.financeRepo = financeRepo;
         this.sse = sse;
     }
 
@@ -60,28 +71,33 @@ public class CommerceOpsController {
         }
 
         DeliveryDispatchEntity d = new DeliveryDispatchEntity();
+        String sellerId = clamp(strOr(body.get("sellerId"), p.uid()), 128);
+        String pickupCity = str(body.get("pickupCity"));
+        if (pickupCity.isBlank() && !sellerId.isBlank()) {
+            pickupCity = sellerRepo.findById(sellerId).map(SellerStoreEntity::getCity).orElse("");
+        }
         d.setDispatchId("dsp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
-        d.setSourceType(sourceType);
-        d.setOrderId(orderId);
-        d.setOrderNumber(strOr(body.get("orderNumber"), orderId));
-        d.setReturnRequestId(str(body.get("returnRequestId")));
-        d.setSellerId(strOr(body.get("sellerId"), p.uid()));
-        d.setStoreName(strOr(body.get("storeName"), "D-Zone Partner"));
-        d.setPickupCity(str(body.get("pickupCity")));
-        d.setBuyerId(str(body.get("buyerId")));
-        d.setBuyerName(strOr(body.get("buyerName"), "Customer"));
-        d.setBuyerPhone(str(body.get("buyerPhone")));
-        d.setShippingAddress(str(body.get("shippingAddress")));
-        d.setShippingCity(str(body.get("shippingCity")));
-        d.setShippingPostalCode(str(body.get("shippingPostalCode")));
-        d.setProductId(str(body.get("productId")));
-        d.setProductTitle(strOr(body.get("productTitle"), "Order Item"));
-        d.setProductImage(str(body.get("productImage")));
-        d.setItemSummary(str(body.get("itemSummary")));
-        d.setPaymentMethod(strOr(body.get("paymentMethod"), "UPI"));
+        d.setSourceType(clamp(sourceType, 32));
+        d.setOrderId(clamp(orderId, 128));
+        d.setOrderNumber(clamp(strOr(body.get("orderNumber"), orderId), 48));
+        d.setReturnRequestId(clamp(str(body.get("returnRequestId")), 128));
+        d.setSellerId(sellerId);
+        d.setStoreName(clamp(strOr(body.get("storeName"), "D-Zone Partner"), 80));
+        d.setPickupCity(clamp(pickupCity, 80));
+        d.setBuyerId(clamp(str(body.get("buyerId")), 128));
+        d.setBuyerName(clamp(strOr(body.get("buyerName"), "Customer"), 80));
+        d.setBuyerPhone(clamp(str(body.get("buyerPhone")), 24));
+        d.setShippingAddress(clamp(str(body.get("shippingAddress")), 200));
+        d.setShippingCity(clamp(str(body.get("shippingCity")), 80));
+        d.setShippingPostalCode(clamp(str(body.get("shippingPostalCode")), 16));
+        d.setProductId(clamp(str(body.get("productId")), 128));
+        d.setProductTitle(clamp(strOr(body.get("productTitle"), "Order Item"), 140));
+        d.setProductImage(clamp(str(body.get("productImage")), 500));
+        d.setItemSummary(clamp(str(body.get("itemSummary")), 240));
+        d.setPaymentMethod(clamp(strOr(body.get("paymentMethod"), "UPI"), 16));
         d.setTotalAmount(num(body.get("totalAmount"), 0));
         d.setStage("ready_for_pickup");
-        d.setTrackingCode(strOr(body.get("trackingCode"), "TRK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase()));
+        d.setTrackingCode(clamp(strOr(body.get("trackingCode"), "TRK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase()), 48));
         d.setPackedAt(Instant.now());
 
         DeliveryDispatchEntity saved = dispatchRepo.save(d);
@@ -103,35 +119,103 @@ public class CommerceOpsController {
     }
 
     @PatchMapping("/delivery/dispatches/{dispatchId}")
+    @Transactional
     public Map<String, Object> updateDispatchStage(@PathVariable String dispatchId, @RequestBody Map<String, String> body) {
         AuthUserPrincipal p = authHelper.requirePrincipal();
-        authHelper.requireStaff();
         DeliveryDispatchEntity d = dispatchRepo.findById(dispatchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery dispatch not found."));
-        String stage = body.getOrDefault("stage", "picked");
-        Instant now = Instant.now();
-        d.setStage(stage);
-        d.setDeliveryBoyEmail(p.email());
-        d.setDeliveryBoyName(p.displayName());
-        if ("picked".equals(stage) && d.getPickedAt() == null) d.setPickedAt(now);
-        if ("taken".equals(stage) && d.getTakenAt() == null) d.setTakenAt(now);
-        if ("delivered".equals(stage) && d.getDeliveredAt() == null) d.setDeliveredAt(now);
-        if (body.containsKey("deliveryNote") && body.get("deliveryNote") != null) d.setDeliveryNote(body.get("deliveryNote"));
-        if (body.containsKey("trackingCode") && body.get("trackingCode") != null && !body.get("trackingCode").isBlank()) {
-            d.setTrackingCode(body.get("trackingCode"));
+        AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
+        boolean isStaff = access.isAdmin() || access.isEmployee();
+        boolean isOwningSeller = !d.getSellerId().isBlank() && d.getSellerId().equals(p.uid());
+        if (!isStaff && !isOwningSeller) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned staff or the store seller can update delivery dispatches.");
         }
 
-        if ("marketplace".equals(d.getSourceType())) {
+        String stage = strOr(body.get("stage"), "picked").toLowerCase();
+        if (!Set.of("ready_for_pickup", "picked", "taken", "delivered").contains(stage)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid dispatch stage: " + stage);
+        }
+
+        Instant now = Instant.now();
+        d.setStage(stage);
+        String actorName = p.displayName().isBlank() ? p.email() : p.displayName();
+        d.setDeliveryBoyEmail(clamp(p.email(), 160));
+        d.setDeliveryBoyName(clamp(actorName, 80));
+        if ("picked".equals(stage) || "taken".equals(stage) || "delivered".equals(stage)) {
+            if (d.getPickedAt() == null) d.setPickedAt(now);
+        }
+        if ("taken".equals(stage) || "delivered".equals(stage)) {
+            if (d.getTakenAt() == null) d.setTakenAt(now);
+        }
+        if ("delivered".equals(stage) && d.getDeliveredAt() == null) {
+            d.setDeliveredAt(now);
+        }
+        if (body.containsKey("deliveryNote") && body.get("deliveryNote") != null) {
+            d.setDeliveryNote(clamp(body.get("deliveryNote").trim(), 300));
+        }
+        if (body.containsKey("trackingCode") && body.get("trackingCode") != null && !body.get("trackingCode").isBlank()) {
+            d.setTrackingCode(clamp(body.get("trackingCode").trim(), 48));
+        }
+
+        String src = strOr(d.getSourceType(), "marketplace");
+        if ("marketplace".equals(src)) {
             orderRepo.findById(d.getOrderId()).ifPresent(ord -> {
-                if ("taken".equals(stage) && !"delivered".equals(ord.getStatus())) {
+                if ("taken".equals(stage) && !"delivered".equals(ord.getStatus()) && !"cancelled".equals(ord.getStatus())) {
                     ord.setStatus("shipped");
-                    ord.setTrackingCode(d.getTrackingCode());
+                    if (!d.getTrackingCode().isBlank()) ord.setTrackingCode(clamp(d.getTrackingCode(), 40));
                     orderRepo.save(ord);
-                } else if ("delivered".equals(stage)) {
+                } else if ("delivered".equals(stage) && !"cancelled".equals(ord.getStatus())) {
                     ord.setStatus("delivered");
-                    ord.setTrackingCode(d.getTrackingCode());
+                    if (!d.getTrackingCode().isBlank()) ord.setTrackingCode(clamp(d.getTrackingCode(), 40));
                     orderRepo.save(ord);
                 }
+            });
+        } else if ("assisted".equals(src)) {
+            assistedOrderRepo.findById(d.getOrderId()).ifPresent(ao -> {
+                if ("taken".equals(stage) && !"delivered".equals(ao.getStatus())) {
+                    ao.setStatus("shipped");
+                    if (!d.getTrackingCode().isBlank()) ao.setTrackingCode(clamp(d.getTrackingCode(), 40));
+                    assistedOrderRepo.save(ao);
+                } else if ("delivered".equals(stage)) {
+                    ao.setStatus("delivered");
+                    if (!d.getTrackingCode().isBlank()) ao.setTrackingCode(clamp(d.getTrackingCode(), 40));
+                    assistedOrderRepo.save(ao);
+                }
+            });
+        } else if (("return_pickup".equals(src) || "replacement".equals(src)) && !d.getReturnRequestId().isBlank()) {
+            returnRepo.findById(d.getReturnRequestId()).ifPresent(ret -> {
+                String prevStatus = ret.getStatus();
+                if ("return_pickup".equals(src)) {
+                    if (("picked".equals(stage) || "taken".equals(stage))
+                            && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("picked_up");
+                        returnRepo.save(ret);
+                    } else if ("delivered".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("completed");
+                        ret.setUpdatedAt(now);
+                        if (ret.getResolutionNote().isBlank()) {
+                            ret.setResolutionNote(clamp("Return pickup completed by " + actorName + " & settled.", 400));
+                        }
+                        returnRepo.save(ret);
+                        applyRefundCompletionEffects(ret);
+                    }
+                } else {
+                    // replacement dispatch
+                    if (("picked".equals(stage) || "taken".equals(stage))
+                            && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("delivered".equals(stage) ? "completed" : "replacement_out_for_delivery");
+                        returnRepo.save(ret);
+                    }
+                    if ("delivered".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("completed");
+                        ret.setUpdatedAt(now);
+                        if (ret.getResolutionNote().isBlank()) {
+                            ret.setResolutionNote(clamp("Replacement delivered to customer by " + actorName + ".", 400));
+                        }
+                        returnRepo.save(ret);
+                    }
+                }
+                sse.publish("returns", null);
             });
         }
 
@@ -318,31 +402,96 @@ public class CommerceOpsController {
     @PostMapping("/returns")
     public Map<String, Object> createReturn(@RequestBody Map<String, Object> body) {
         AuthUserPrincipal p = authHelper.requirePrincipal();
+        String orderId = clamp(str(body.get("orderId")), 128);
+        if (orderId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "orderId is required for return/refund requests.");
+        }
+
+        boolean alreadyOpen = returnRepo.findByBuyerIdOrderByCreatedAtDesc(p.uid()).stream()
+                .anyMatch(existing -> existing.getOrderId().equals(orderId) && !"rejected".equals(existing.getStatus()));
+        if (alreadyOpen) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A refund or replacement request is already active for this order.");
+        }
+
+        String orderSource = "assisted".equalsIgnoreCase(str(body.get("orderSource"))) ? "assisted" : "marketplace";
+        String sellerId = str(body.get("sellerId"));
+        String storeName = str(body.get("storeName"));
+        String orderNumber = str(body.get("orderNumber"));
+        String productId = str(body.get("productId"));
+        String productTitle = str(body.get("productTitle"));
+        String productImage = str(body.get("productImage"));
+        String size = str(body.get("size"));
+        int qty = Math.max(1, intVal(body.get("quantity"), 1));
+        double refundAmount = Math.max(0, num(body.get("refundAmount"), 0));
+        String buyerName = strOr(body.get("buyerName"), p.displayName());
+        String buyerPhone = str(body.get("buyerPhone"));
+        String shippingAddress = str(body.get("shippingAddress"));
+        String shippingCity = str(body.get("shippingCity"));
+        String shippingPostalCode = str(body.get("shippingPostalCode"));
+
+        if ("marketplace".equals(orderSource)) {
+            Optional<OrderEntity> ordOpt = orderRepo.findById(orderId);
+            if (ordOpt.isPresent()) {
+                OrderEntity ord = ordOpt.get();
+                if (!ord.getBuyerId().equals(p.uid())) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only request returns for your own orders.");
+                }
+                if (!"delivered".equals(ord.getStatus())) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Refunds & replacements are available once the order is Delivered.");
+                }
+                if (sellerId.isBlank()) sellerId = ord.getSellerId();
+                if (storeName.isBlank()) storeName = ord.getStoreName();
+                if (orderNumber.isBlank()) orderNumber = ord.getOrderNumber();
+                if (productId.isBlank()) productId = ord.getProductId();
+                if (productTitle.isBlank()) productTitle = ord.getProductTitle();
+                if (productImage.isBlank()) productImage = ord.getProductImage();
+                if (size.isBlank()) size = ord.getSize();
+                qty = Math.max(1, ord.getQuantity());
+                if (refundAmount <= 0) refundAmount = ord.getTotalAmount();
+                if (buyerName.isBlank()) buyerName = ord.getBuyerName();
+                if (buyerPhone.isBlank()) buyerPhone = ord.getBuyerPhone();
+                if (shippingAddress.isBlank()) shippingAddress = ord.getShippingAddress();
+                if (shippingCity.isBlank()) shippingCity = ord.getShippingCity();
+                if (shippingPostalCode.isBlank()) shippingPostalCode = ord.getShippingPostalCode();
+            }
+        } else {
+            Optional<AssistedOrderEntity> aoOpt = assistedOrderRepo.findById(orderId);
+            if (aoOpt.isPresent()) {
+                AssistedOrderEntity ao = aoOpt.get();
+                if (orderNumber.isBlank()) orderNumber = ao.getOrderNumber();
+                if (refundAmount <= 0) refundAmount = ao.getTotalAmount();
+                if (shippingAddress.isBlank()) shippingAddress = ao.getShippingAddress();
+                if (shippingCity.isBlank()) shippingCity = ao.getShippingCity();
+                if (shippingPostalCode.isBlank()) shippingPostalCode = ao.getShippingPostalCode();
+                if (buyerPhone.isBlank()) buyerPhone = ao.getCustomerPhone();
+            }
+        }
+
         ReturnRequestEntity r = new ReturnRequestEntity();
         r.setRequestId("ret_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
         r.setRequestNumber("RET-" + UUID.randomUUID().toString().replace("-", "").substring(0, 7).toUpperCase());
         r.setType("replacement".equalsIgnoreCase(str(body.get("type"))) ? "replacement" : "refund");
-        r.setOrderSource("assisted".equalsIgnoreCase(str(body.get("orderSource"))) ? "assisted" : "marketplace");
-        r.setOrderId(str(body.get("orderId")));
-        r.setOrderNumber(str(body.get("orderNumber")));
-        r.setProductId(str(body.get("productId")));
-        r.setProductTitle(strOr(body.get("productTitle"), "Item"));
-        r.setProductImage(str(body.get("productImage")));
-        r.setSize(str(body.get("size")));
-        r.setReplacementSize(str(body.get("replacementSize")));
-        r.setQuantity(Math.max(1, intVal(body.get("quantity"), 1)));
-        r.setRefundAmount(Math.max(0, num(body.get("refundAmount"), 0)));
-        r.setRefundMethod(strOr(body.get("refundMethod"), "Original Payment Method"));
-        r.setSellerId(str(body.get("sellerId")));
-        r.setStoreName(strOr(body.get("storeName"), "Store"));
-        r.setBuyerId(p.uid());
-        r.setBuyerName(strOr(body.get("buyerName"), p.displayName()));
-        r.setBuyerPhone(str(body.get("buyerPhone")));
-        r.setShippingAddress(str(body.get("shippingAddress")));
-        r.setShippingCity(str(body.get("shippingCity")));
-        r.setShippingPostalCode(str(body.get("shippingPostalCode")));
-        r.setReasonCategory(strOr(body.get("reasonCategory"), "Other"));
-        r.setReasonDetail(strOr(body.get("reasonDetail"), "Return requested"));
+        r.setOrderSource(orderSource);
+        r.setOrderId(orderId);
+        r.setOrderNumber(clamp(orderNumber.isBlank() ? orderId : orderNumber, 32));
+        r.setProductId(clamp(productId, 128));
+        r.setProductTitle(clamp(productTitle.isBlank() ? "Item" : productTitle, 140));
+        r.setProductImage(clamp(productImage, 500));
+        r.setSize(clamp(size, 32));
+        r.setReplacementSize(clamp(str(body.get("replacementSize")), 32));
+        r.setQuantity(qty);
+        r.setRefundAmount(refundAmount);
+        r.setRefundMethod(clamp(strOr(body.get("refundMethod"), "Original Payment Method"), 40));
+        r.setSellerId(clamp(sellerId, 128));
+        r.setStoreName(clamp(storeName.isBlank() ? "D-Zone Store" : storeName, 80));
+        r.setBuyerId(clamp(p.uid(), 128));
+        r.setBuyerName(clamp(buyerName.isBlank() ? "Customer" : buyerName, 80));
+        r.setBuyerPhone(clamp(buyerPhone, 24));
+        r.setShippingAddress(clamp(shippingAddress, 200));
+        r.setShippingCity(clamp(shippingCity, 80));
+        r.setShippingPostalCode(clamp(shippingPostalCode, 16));
+        r.setReasonCategory(clamp(strOr(body.get("reasonCategory"), "Other"), 80));
+        r.setReasonDetail(clamp(strOr(body.get("reasonDetail"), "Return requested"), 500));
         r.setStatus("requested");
         ReturnRequestEntity saved = returnRepo.save(r);
         sse.publish("returns", null);
@@ -363,42 +512,87 @@ public class CommerceOpsController {
     }
 
     @PatchMapping("/returns/{requestId}")
+    @Transactional
     public Map<String, Object> updateReturnStatus(@PathVariable String requestId, @RequestBody Map<String, String> body) {
-        authHelper.requirePrincipal();
+        AuthUserPrincipal p = authHelper.requirePrincipal();
         ReturnRequestEntity r = returnRepo.findById(requestId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Return request not found."));
-        String status = body.getOrDefault("status", r.getStatus());
+        AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
+        boolean isStaff = access.isAdmin() || access.isEmployee();
+        boolean isOwningSeller = !r.getSellerId().isBlank() && r.getSellerId().equals(p.uid());
+        if (!isStaff && !isOwningSeller) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller or support staff can update return status.");
+        }
+
+        String prevStatus = r.getStatus();
+        String status = strOr(body.get("status"), r.getStatus());
+        if (!Set.of("requested", "pickup_scheduled", "picked_up", "replacement_packed", "replacement_out_for_delivery", "completed", "rejected").contains(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported return status: " + status);
+        }
+
+        Instant now = Instant.now();
         r.setStatus(status);
         if (body.containsKey("resolutionNote") && body.get("resolutionNote") != null) {
-            r.setResolutionNote(body.get("resolutionNote"));
+            r.setResolutionNote(clamp(body.get("resolutionNote").trim(), 400));
         }
 
         DeliveryDispatchEntity createdDispatch = null;
         if ("pickup_scheduled".equals(status) || "replacement_packed".equals(status)) {
-            DeliveryDispatchEntity d = new DeliveryDispatchEntity();
-            d.setDispatchId("dsp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
-            d.setSourceType("replacement_packed".equals(status) ? "replacement" : "return_pickup");
-            d.setOrderId(r.getOrderId());
-            d.setOrderNumber(r.getOrderNumber());
-            d.setReturnRequestId(r.getRequestId());
-            d.setSellerId(r.getSellerId());
-            d.setStoreName(r.getStoreName());
-            d.setBuyerId(r.getBuyerId());
-            d.setBuyerName(r.getBuyerName());
-            d.setBuyerPhone(r.getBuyerPhone());
-            d.setShippingAddress(r.getShippingAddress());
-            d.setShippingCity(r.getShippingCity());
-            d.setShippingPostalCode(r.getShippingPostalCode());
-            d.setProductId(r.getProductId());
-            d.setProductTitle(r.getProductTitle());
-            d.setProductImage(r.getProductImage());
-            d.setPaymentMethod("COD");
-            d.setTotalAmount(r.getRefundAmount());
-            d.setStage("ready_for_pickup");
-            d.setTrackingCode("RET-" + UUID.randomUUID().toString().replace("-", "").substring(0, 7).toUpperCase());
-            d.setPackedAt(Instant.now());
-            createdDispatch = dispatchRepo.save(d);
-            r.setDispatchId(createdDispatch.getDispatchId());
+            String dispatchSource = "replacement_packed".equals(status) ? "replacement" : "return_pickup";
+            Optional<DeliveryDispatchEntity> existingDispatch = r.getDispatchId().isBlank()
+                    ? Optional.empty()
+                    : dispatchRepo.findById(r.getDispatchId())
+                            .filter(d -> dispatchSource.equals(d.getSourceType()) && !"delivered".equals(d.getStage()));
+
+            if (existingDispatch.isPresent()) {
+                createdDispatch = existingDispatch.get();
+            } else {
+                DeliveryDispatchEntity d = new DeliveryDispatchEntity();
+                d.setDispatchId("dsp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
+                d.setSourceType(dispatchSource);
+                d.setOrderId(r.getOrderId());
+                d.setOrderNumber(clamp(r.getOrderNumber(), 48));
+                d.setReturnRequestId(r.getRequestId());
+                d.setSellerId(r.getSellerId());
+                d.setStoreName(clamp(r.getStoreName(), 80));
+                String pickupCity = sellerRepo.findById(r.getSellerId())
+                        .map(SellerStoreEntity::getCity)
+                        .filter(c -> !c.isBlank())
+                        .orElse(r.getShippingCity());
+                d.setPickupCity(clamp(pickupCity, 80));
+                d.setBuyerId(r.getBuyerId());
+                d.setBuyerName(clamp(r.getBuyerName(), 80));
+                d.setBuyerPhone(clamp(r.getBuyerPhone(), 24));
+                d.setShippingAddress(clamp(r.getShippingAddress(), 200));
+                d.setShippingCity(clamp(r.getShippingCity(), 80));
+                d.setShippingPostalCode(clamp(r.getShippingPostalCode(), 16));
+                d.setProductId(r.getProductId());
+                d.setProductTitle(clamp(r.getProductTitle(), 140));
+                d.setProductImage(clamp(r.getProductImage(), 500));
+                String opt = "replacement".equals(r.getType()) && !r.getReplacementSize().isBlank()
+                        ? r.getReplacementSize()
+                        : (r.getSize().isBlank() ? "Standard" : r.getSize());
+                d.setItemSummary(clamp(r.getProductTitle() + " (" + opt + " × " + r.getQuantity() + ")", 240));
+                d.setPaymentMethod("replacement_packed".equals(status) ? "REPLACE" : "REFUND");
+                d.setTotalAmount(r.getRefundAmount());
+                d.setStage("ready_for_pickup");
+                d.setTrackingCode("RET-" + UUID.randomUUID().toString().replace("-", "").substring(0, 7).toUpperCase());
+                d.setPackedAt(now);
+                createdDispatch = dispatchRepo.save(d);
+                r.setDispatchId(createdDispatch.getDispatchId());
+            }
+        }
+
+        if ("completed".equals(status) || "rejected".equals(status)) {
+            r.setUpdatedAt(now);
+            if ("completed".equals(status) && !"completed".equals(prevStatus)) {
+                if (r.getResolutionNote().isBlank()) {
+                    r.setResolutionNote("refund".equals(r.getType())
+                            ? clamp("Refund completed to " + r.getRefundMethod() + ".", 400)
+                            : clamp("Replacement fulfilled and completed.", 400));
+                }
+                applyRefundCompletionEffects(r);
+            }
         }
 
         ReturnRequestEntity saved = returnRepo.save(r);
@@ -410,6 +604,50 @@ public class CommerceOpsController {
         return out;
     }
 
+    private void applyRefundCompletionEffects(ReturnRequestEntity ret) {
+        if (!"refund".equals(ret.getType())) return;
+
+        // Restock inventory once for marketplace returns
+        if ("marketplace".equals(ret.getOrderSource()) && !ret.getProductId().isBlank()) {
+            productRepo.findById(ret.getProductId()).ifPresent(prod -> {
+                int addQty = Math.max(1, ret.getQuantity());
+                Map<String, Integer> sizeStock = new LinkedHashMap<>(prod.getSizeStock());
+                String key = ret.getSize();
+                if (!key.isBlank() && sizeStock.containsKey(key)) {
+                    sizeStock.put(key, sizeStock.getOrDefault(key, 0) + addQty);
+                    prod.setSizeStock(sizeStock);
+                }
+                int newStock = Math.max(0, prod.getStock()) + addQty;
+                prod.setStock(newStock);
+                if (newStock > 0 && "out_of_stock".equals(prod.getStatus())) {
+                    prod.setStatus("active");
+                }
+                productRepo.save(prod);
+                sse.publish("products", null);
+            });
+        }
+
+        // Record finance refund ledger entry idempotently
+        String marker = "Refund settled for " + ret.getRequestNumber();
+        boolean alreadyLogged = financeRepo.findAllByOrderByCreatedAtDesc().stream()
+                .anyMatch(f -> f.getNotes() != null && f.getNotes().contains(marker));
+        if (!alreadyLogged && ret.getRefundAmount() > 0) {
+            FinanceEntryEntity fin = new FinanceEntryEntity();
+            fin.setEntryId("fin_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
+            fin.setType("expense");
+            fin.setCategory("Customer Refund");
+            fin.setAmount(ret.getRefundAmount());
+            fin.setAccountName(clamp(strOr(ret.getRefundMethod(), "Original Mode"), 24));
+            fin.setCounterparty(clamp(ret.getBuyerName(), 100));
+            fin.setRelatedUserId(clamp(ret.getSellerId(), 128));
+            fin.setEntryDate(LocalDate.now().toString());
+            fin.setNotes(clamp(marker + " (" + ret.getOrderNumber() + ")", 240));
+            financeRepo.save(fin);
+            sse.publish("admin", null);
+        }
+    }
+
+    private String clamp(String s, int max) { return s == null ? "" : (s.length() <= max ? s : s.substring(0, max)); }
     private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
     private String strOr(Object o, String fb) { String s = str(o); return s.isEmpty() ? fb : s; }
     private double num(Object o, double fb) {

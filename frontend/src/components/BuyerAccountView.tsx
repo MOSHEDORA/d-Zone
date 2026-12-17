@@ -25,7 +25,7 @@ import {
   recordOrderCancellation,
 } from '../lib/commerceOpsClient';
 import { formatINR, formatTimestamp } from '../lib/format';
-import { formatAuthError } from '../lib/firebase';
+import { formatAuthError, subscribeRealtimeTopic } from '../lib/firebase';
 import { fetchGeoBroadcasts } from '../lib/geoDispatchClient';
 import { cancelOrderByBuyer, saveUserProfile } from '../lib/storeService';
 import { fetchAssistedOrders } from '../lib/supportClient';
@@ -235,7 +235,11 @@ export function BuyerAccountView({
 
   useEffect(() => {
     void loadSyncedData();
-  }, [loadSyncedData]);
+    if (!firebaseUser) return;
+    return subscribeRealtimeTopic(['orders', 'delivery', 'returns'], () => {
+      void loadSyncedData();
+    }, 10000);
+  }, [firebaseUser, loadSyncedData]);
 
   // Poll live expanding-radius order broadcasts every 6s while any order is still searching nearby vendors
   const hasSearchingOrderBroadcast = orderBroadcasts.some((b) => b.status === 'searching');

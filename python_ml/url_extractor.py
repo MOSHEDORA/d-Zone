@@ -576,7 +576,11 @@ def extract_url_with_images(
                     m = re.match(r'^(.+?)\s+on\s+Instagram:\s*["“](.+?)["”]?\s*$', og_title, re.DOTALL)
                     if m:
                         brand = _strip_emojis_and_noise(m.group(1))
-                        raw_caption = m.group(2).strip()
+                        title_snippet = m.group(2).strip()
+                        if len(title_snippet) > len(raw_caption):
+                            raw_caption = title_snippet
+                        elif raw_caption and title_snippet not in raw_caption:
+                            raw_caption = f"{title_snippet}\n{raw_caption}"
 
             if not login_wall:
                 parsed_caption = _parse_rich_caption(raw_caption or _decode_entities(meta.get("og:description") or ""))

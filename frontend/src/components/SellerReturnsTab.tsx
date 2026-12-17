@@ -233,6 +233,17 @@ export function SellerReturnsTab({
                               <Bike className="w-3.5 h-3.5 shrink-0" />
                               <span>Approve &amp; Send Rider Pickup</span>
                             </button>
+                            {item.type === 'refund' && (
+                              <button
+                                type="button"
+                                disabled={busyId === item.requestId}
+                                onClick={() => void handleTransition(item, 'completed')}
+                                className="gloss-btn flex-1 min-h-[40px] px-3 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Approve &amp; Refund Now</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={busyId === item.requestId}
@@ -257,6 +268,20 @@ export function SellerReturnsTab({
                             >
                               <PackageCheck className="w-3.5 h-3.5 shrink-0" />
                               <span>Pack Replacement → Delivery Boy</span>
+                            </button>
+                          )}
+
+                        {item.type === 'replacement' &&
+                          (item.status === 'replacement_packed' ||
+                            item.status === 'replacement_out_for_delivery') && (
+                            <button
+                              type="button"
+                              disabled={busyId === item.requestId}
+                              onClick={() => void handleTransition(item, 'completed')}
+                              className="gloss-btn flex-1 min-h-[40px] px-3 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Mark Replacement Delivered</span>
                             </button>
                           )}
 

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -26,6 +27,7 @@ public class StoreService {
     private final PayoutRepository payoutRepo;
     private final EmployeeRepository employeeRepo;
     private final FinanceEntryRepository financeRepo;
+    private final DeliveryDispatchRepository dispatchRepo;
     private final RealtimeEventService sse;
     private final AppProperties properties;
 
@@ -41,6 +43,7 @@ public class StoreService {
             PayoutRepository payoutRepo,
             EmployeeRepository employeeRepo,
             FinanceEntryRepository financeRepo,
+            DeliveryDispatchRepository dispatchRepo,
             RealtimeEventService sse,
             AppProperties properties
     ) {
@@ -55,6 +58,7 @@ public class StoreService {
         this.payoutRepo = payoutRepo;
         this.employeeRepo = employeeRepo;
         this.financeRepo = financeRepo;
+        this.dispatchRepo = dispatchRepo;
         this.sse = sse;
         this.properties = properties;
     }
@@ -455,20 +459,112 @@ public class StoreService {
     public OrderEntity advanceOrderStatus(AuthUserPrincipal principal, String orderId, String nextStatus, String trackingCode) {
         OrderEntity order = orderRepo.findById(orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
-        AuthHelper.CallerAccess access = null;
         if (!order.getSellerId().equals(principal.uid())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can advance fulfillment.");
         }
         if ("delivered".equals(order.getStatus()) || "cancelled".equals(order.getStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Terminal orders cannot be modified.");
         }
-        order.setStatus(nextStatus);
-        if (trackingCode != null && !trackingCode.isBlank()) {
-            order.setTrackingCode(clamp(trackingCode, 40));
+        String normalizedStatus = str(nextStatus).toLowerCase();
+        if (!Set.of("confirmed", "packed", "shipped", "delivered").contains(normalizedStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported order status: " + nextStatus);
+        }
+
+        order.setStatus(normalizedStatus);
+        String effectiveTracking = (trackingCode != null && !trackingCode.isBlank())
+                ? clamp(trackingCode.trim(), 40)
+                : (!order.getTrackingCode().isBlank()
+                    ? order.getTrackingCode()
+                    : "DZX" + order.getOrderNumber().replaceAll("^(DZ|DF)-", ""));
+        if ("packed".equals(normalizedStatus) || "shipped".equals(normalizedStatus) || "delivered".equals(normalizedStatus)) {
+            order.setTrackingCode(effectiveTracking);
         }
         OrderEntity saved = orderRepo.save(order);
+
+        if ("packed".equals(normalizedStatus) || "shipped".equals(normalizedStatus) || "delivered".equals(normalizedStatus)) {
+            syncDispatchForMarketplaceOrder(principal, saved, normalizedStatus, effectiveTracking);
+        }
+
         sse.publish("orders", null);
         return saved;
+    }
+
+    private void syncDispatchForMarketplaceOrder(
+            AuthUserPrincipal principal,
+            OrderEntity order,
+            String orderStatus,
+            String trackingCode
+    ) {
+        Instant now = Instant.now();
+        DeliveryDispatchEntity d = dispatchRepo
+                .findFirstByOrderIdAndSourceType(order.getOrderId(), "marketplace")
+                .orElseGet(() -> {
+                    DeliveryDispatchEntity created = new DeliveryDispatchEntity();
+                    created.setDispatchId(genId("dsp"));
+                    created.setSourceType("marketplace");
+                    created.setOrderId(order.getOrderId());
+                    created.setOrderNumber(order.getOrderNumber());
+                    created.setReturnRequestId("");
+                    created.setSellerId(order.getSellerId());
+                    created.setStoreName(order.getStoreName());
+                    created.setPickupCity(sellerRepo.findById(order.getSellerId())
+                            .map(SellerStoreEntity::getCity)
+                            .filter(c -> !c.isBlank())
+                            .orElse(order.getShippingCity()));
+                    created.setBuyerId(order.getBuyerId());
+                    created.setBuyerName(order.getBuyerName());
+                    created.setBuyerPhone(order.getBuyerPhone());
+                    created.setShippingAddress(order.getShippingAddress());
+                    created.setShippingCity(order.getShippingCity());
+                    created.setShippingPostalCode(order.getShippingPostalCode());
+                    created.setProductId(order.getProductId());
+                    created.setProductTitle(clamp(order.getProductTitle(), 140));
+                    created.setProductImage(order.getProductImage());
+                    created.setItemSummary(clamp(order.getProductTitle() + " (" + order.getSize() + " × " + order.getQuantity() + ")", 240));
+                    created.setPaymentMethod(order.getPaymentMethod());
+                    created.setTotalAmount(order.getTotalAmount());
+                    created.setPackedAt(now);
+                    return created;
+                });
+
+        if (trackingCode != null && !trackingCode.isBlank()) {
+            d.setTrackingCode(clamp(trackingCode, 48));
+        }
+        if ("packed".equals(orderStatus)) {
+            if (d.getStage() == null || d.getStage().isBlank()) {
+                d.setStage("ready_for_pickup");
+            }
+            if (d.getPackedAt() == null) d.setPackedAt(now);
+        } else if ("shipped".equals(orderStatus)) {
+            if (!"delivered".equals(d.getStage())) {
+                d.setStage("taken");
+                if (d.getPackedAt() == null) d.setPackedAt(now);
+                if (d.getPickedAt() == null) d.setPickedAt(now);
+                if (d.getTakenAt() == null) d.setTakenAt(now);
+                if (d.getDeliveryBoyName().isBlank()) {
+                    String actor = principal.displayName().isBlank() ? order.getStoreName() : principal.displayName();
+                    d.setDeliveryBoyName(clamp(actor + " (Dispatched)", 80));
+                    d.setDeliveryBoyEmail(clamp(principal.email(), 160));
+                }
+            }
+        } else if ("delivered".equals(orderStatus)) {
+            d.setStage("delivered");
+            if (d.getPackedAt() == null) d.setPackedAt(now);
+            if (d.getPickedAt() == null) d.setPickedAt(now);
+            if (d.getTakenAt() == null) d.setTakenAt(now);
+            if (d.getDeliveredAt() == null) d.setDeliveredAt(now);
+            if (d.getDeliveryBoyName().isBlank()) {
+                String actor = principal.displayName().isBlank() ? order.getStoreName() : principal.displayName();
+                d.setDeliveryBoyName(clamp(actor + " (Seller Direct)", 80));
+                d.setDeliveryBoyEmail(clamp(principal.email(), 160));
+            }
+            if (d.getDeliveryNote().isBlank()) {
+                d.setDeliveryNote("Marked delivered by seller");
+            }
+        }
+
+        dispatchRepo.save(d);
+        sse.publish("delivery", null);
     }
 
     @Transactional

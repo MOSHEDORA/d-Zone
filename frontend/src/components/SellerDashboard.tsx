@@ -43,7 +43,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatAuthError } from '../lib/firebase';
+import { formatAuthError, subscribeRealtimeTopic } from '../lib/firebase';
 import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib/format';
 import { upsertVendorLocation } from '../lib/geoDispatchClient';
 import { uploadAttachedProductImage } from '../lib/imageUpload';
@@ -111,6 +111,7 @@ import {
 import { AddWithAgentModal } from './AddWithAgentModal';
 import { AutocompleteInput, type SuggestionOption } from './AutocompleteInput';
 import { CancelOrderModal } from './CancelOrderModal';
+import { EmployeeDeliveryDesk } from './EmployeeDeliveryDesk';
 import { GlossySurface, GlossyViewTransition } from './GlossySurface';
 import { GovernmentProofSection } from './GovernmentProofSection';
 import { PartnerApprovalGate } from './PartnerApprovalGate';
@@ -132,6 +133,7 @@ type SellerTab =
   | 'overview'
   | 'nearby'
   | 'orders'
+  | 'delivery'
   | 'returns'
   | 'reviews'
   | 'catalog'
@@ -142,6 +144,7 @@ const VALID_SELLER_TABS: readonly SellerTab[] = [
   'overview',
   'nearby',
   'orders',
+  'delivery',
   'returns',
   'reviews',
   'catalog',
@@ -475,6 +478,10 @@ export function SellerDashboard({
       city: sellerStore.city,
       isOnline: true,
     }).catch(() => {});
+
+    return subscribeRealtimeTopic(['delivery', 'returns', 'orders', 'reviews'], () => {
+      void loadSellerOps();
+    }, 10000);
   }, [firebaseUser, sellerStore, sellerProducts, registeredCategories, loadSellerOps, isSellerApproved]);
 
   const dispatchByOrderId = useMemo(() => {
@@ -1221,10 +1228,13 @@ export function SellerDashboard({
             `Order ${order.orderNumber} packed & automatically routed to the Delivery Boy queue.`
           );
         } catch {
-          onNotify(`Order ${order.orderNumber} marked packed.`);
+          onNotify(`Order ${order.orderNumber} packed & routed to Delivery Boy.`);
         }
       } else {
         onNotify(`Order ${order.orderNumber} updated to ${nextStatus}.`);
+      }
+      if (nextStatus === 'packed' || nextStatus === 'shipped' || nextStatus === 'delivered') {
+        void loadSellerOps();
       }
     } finally {
       setUpdatingOrderId(null);
@@ -1358,10 +1368,15 @@ export function SellerDashboard({
 
   const hasValidSellerKyc = isSellerApproved;
 
+  const pendingDispatchesCount = sellerDispatches.filter(
+    (d) => d.stage !== 'delivered'
+  ).length;
+
   const navTabs: { id: SellerTab; label: string; icon: typeof BarChart3; count?: number }[] = [
     { id: 'overview', label: 'Sales Overview', icon: BarChart3 },
     { id: 'nearby', label: 'Nearby Order Alerts', icon: BellRing },
     { id: 'orders', label: 'Orders & Dispatch', icon: Truck, count: analytics.activeOrdersCount },
+    { id: 'delivery', label: 'Delivery Boy Page', icon: Bike, count: pendingDispatchesCount },
     {
       id: 'returns',
       label: 'Refunds & Replacements',
@@ -1378,6 +1393,7 @@ export function SellerDashboard({
     overview: 'Sales Overview',
     nearby: 'Nearby Order Alerts & Store Location',
     orders: 'Orders & Dispatch',
+    delivery: 'Delivery Boy Dispatch Page',
     returns: 'Refunds & Replacements',
     reviews: 'Customer Reviews & Seller Score',
     catalog: 'Catalog & Stock',
@@ -1998,6 +2014,39 @@ export function SellerDashboard({
                               </motion.button>
                             )}
 
+                            {ord.status === 'packed' && (
+                              <>
+                                <motion.button
+                                  type="button"
+                                  whileTap={{ scale: 0.97 }}
+                                  disabled={updatingOrderId === ord.orderId}
+                                  onClick={() => void handleAdvanceOrder(ord, 'delivered')}
+                                  className="gloss-btn min-h-[44px] px-4 py-2 text-xs font-medium bg-[#16A34A] hover:bg-[#15803D] text-white whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                                >
+                                  {updatingOrderId === ord.orderId ? 'Updating...' : 'Mark Delivered'}
+                                </motion.button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('delivery')}
+                                  className="min-h-[44px] px-3.5 py-2 text-xs font-medium border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-[#171514] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Bike className="w-3.5 h-3.5 text-[#9E1B32]" />
+                                  <span>Delivery Boy Page</span>
+                                </button>
+                              </>
+                            )}
+
+                            {ord.status === 'shipped' && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('delivery')}
+                                className="min-h-[44px] px-3.5 py-2 text-xs font-medium border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-[#171514] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              >
+                                <Bike className="w-3.5 h-3.5 text-[#9E1B32]" />
+                                <span>Delivery Boy Page</span>
+                              </button>
+                            )}
+
                             {(ord.status === 'placed' || ord.status === 'confirmed') && (
                               <motion.button
                                 type="button"
@@ -2015,6 +2064,27 @@ export function SellerDashboard({
                     })}
                   </div>
                 )}
+              </GlossyViewTransition>
+            )}
+
+            {/* ================= TAB 2A-DELIVERY: DELIVERY BOY PAGE ================= */}
+            {activeTab === 'delivery' && (
+              <GlossyViewTransition key="seller-delivery">
+                <EmployeeDeliveryDesk
+                  dispatches={sellerDispatches}
+                  marketplaceOrders={sellerOrders}
+                  loading={loadingSellerOps}
+                  onRefresh={loadSellerOps}
+                  onDispatchUpdated={(updated) => {
+                    setSellerDispatches((prev) =>
+                      prev.map((d) => (d.dispatchId === updated.dispatchId ? updated : d))
+                    );
+                    void loadSellerOps();
+                  }}
+                  onNotify={onNotify}
+                  portalLabel="Seller Delivery Boy Queue"
+                  title="Packed Parcels & Delivery Handover Page"
+                />
               </GlossyViewTransition>
             )}
 

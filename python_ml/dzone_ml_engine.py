@@ -61,11 +61,15 @@ def dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def main() -> int:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
         raw_input = sys.stdin.read()
         req = json.loads(raw_input) if raw_input and raw_input.strip() else {"action": "status"}
         res = dispatch(req)
-        sys.stdout.write(json.dumps(res, ensure_ascii=False))
+        sys.stdout.write(json.dumps(res, ensure_ascii=True))
         return 0
     except ValueError as ve:
         sys.stdout.write(json.dumps({"error": str(ve), "statusCode": 400}))
