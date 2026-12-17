@@ -56,6 +56,20 @@ public class AuthController {
         return ResponseEntity.ok(authService.login(body.get("email"), body.get("password")));
     }
 
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(authService.requestPasswordReset(body.get("email")));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Map<String, Object>> resetPassword(@RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(authService.resetPassword(
+                body.get("email"),
+                body.get("code"),
+                body.get("newPassword")
+        ));
+    }
+
     @PostMapping("/quick-signin")
     public ResponseEntity<Map<String, Object>> quickSignIn(@RequestBody Map<String, String> body) {
         return ResponseEntity.ok(authService.googleOrEmailQuickSignIn(

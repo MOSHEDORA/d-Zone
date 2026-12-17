@@ -11,10 +11,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
+  confirmPasswordReset,
   fetchGoogleSignInConfig,
   formatAuthError,
   quickSignInWithEmail,
   registerWithEmailPassword,
+  requestPasswordReset,
   signInWithEmailPassword,
   signInWithGmail,
   signOutAccount,
@@ -68,10 +70,17 @@ export function AuthModal({
   onSuccess,
 }: AuthModalProps) {
   const [accountMode, setAccountMode] = useState<AccountMode>(defaultMode);
-  const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin');
+  const [authTab, setAuthTab] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [signupName, setSignupName] = useState('');
+  const [forgotStep, setForgotStep] = useState<'request' | 'verify'>('request');
+  const [resetCodeInput, setResetCodeInput] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [onScreenResetCode, setOnScreenResetCode] = useState('');
+  const [resetInfoMsg, setResetInfoMsg] = useState('');
+  const [authSuccessMsg, setAuthSuccessMsg] = useState('');
   const [gmailNotice, setGmailNotice] = useState('');
   const [googleClientId, setGoogleClientId] = useState('');
   const googleButtonRef = useRef<HTMLDivElement | null>(null);
@@ -232,6 +241,7 @@ export function AuthModal({
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setAuthSuccessMsg('');
     setBusy(true);
     try {
       const credential =
@@ -246,6 +256,82 @@ export function AuthModal({
       void ensureUserProfileExists(credential.user, accountMode).catch(() => {});
       onSignedIn(credential.user);
       onClose();
+    } catch (err) {
+      setErrorMsg(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openForgotPasswordTab = () => {
+    setErrorMsg('');
+    setAuthSuccessMsg('');
+    setGmailNotice('');
+    setResetInfoMsg('');
+    setOnScreenResetCode('');
+    setResetCodeInput('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setForgotStep('request');
+    setAuthTab('forgot');
+  };
+
+  const handleRequestResetCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setResetInfoMsg('');
+    setOnScreenResetCode('');
+    const email = loginEmail.trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      setErrorMsg('Please enter the email address associated with your account.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await requestPasswordReset(email);
+      setLoginEmail(res.email);
+      setResetInfoMsg(res.message);
+      if (res.delivery === 'on_screen' && res.verificationCode) {
+        setOnScreenResetCode(res.verificationCode);
+      }
+      setForgotStep('verify');
+    } catch (err) {
+      setErrorMsg(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (resetCodeInput.trim().length !== 6) {
+      setErrorMsg('Please enter the 6-digit verification code.');
+      return;
+    }
+    if (resetNewPassword.length < 6) {
+      setErrorMsg('New password must be at least 6 characters.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setErrorMsg('New password and Confirm Password do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await confirmPasswordReset({
+        email: loginEmail.trim().toLowerCase(),
+        code: resetCodeInput.trim(),
+        newPassword: resetNewPassword,
+      });
+      setLoginPassword('');
+      setResetCodeInput('');
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+      setOnScreenResetCode('');
+      setResetInfoMsg('');
+      setAuthSuccessMsg(res.message);
+      setAuthTab('signin');
     } catch (err) {
       setErrorMsg(formatAuthError(err));
     } finally {
@@ -631,6 +717,7 @@ export function AuthModal({
                       onClick={() => {
                         setAuthTab('signup');
                         setErrorMsg('');
+                        setAuthSuccessMsg('');
                       }}
                       className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-[0.08em] cursor-pointer border-b-2 transition-colors ${
                         authTab === 'signup'
@@ -640,69 +727,232 @@ export function AuthModal({
                     >
                       Create Account
                     </button>
+                    <button
+                      type="button"
+                      onClick={openForgotPasswordTab}
+                      className={`flex-1 py-2.5 text-xs font-semibold uppercase tracking-[0.08em] cursor-pointer border-b-2 transition-colors ${
+                        authTab === 'forgot'
+                          ? 'border-[#9E1B32] text-[#9E1B32]'
+                          : 'border-transparent text-[#6A625A] hover:text-[#171514]'
+                      }`}
+                    >
+                      Forgot Password
+                    </button>
                   </div>
 
-                  <form onSubmit={handleEmailAuth} className="space-y-3.5">
-                    {authTab === 'signup' && (
+                  {authSuccessMsg && (
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed">
+                      {authSuccessMsg}
+                    </div>
+                  )}
+
+                  {authTab === 'forgot' ? (
+                    forgotStep === 'request' ? (
+                      <form onSubmit={handleRequestResetCode} className="space-y-3.5">
+                        <p className="text-xs text-[#57524C] leading-relaxed">
+                          Enter your registered Gmail or email address and we will generate a
+                          6-digit verification code to reset your password.
+                        </p>
+                        <div>
+                          <label className="block text-xs font-medium text-[#171514] mb-1">
+                            Registered Email / Gmail Address
+                          </label>
+                          <input
+                            ref={emailInputRef}
+                            type="email"
+                            required
+                            value={loginEmail}
+                            onChange={(e) => setLoginEmail(e.target.value)}
+                            placeholder="yourname@gmail.com"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                          />
+                        </div>
+                        <motion.button
+                          type="submit"
+                          whileTap={{ scale: 0.98 }}
+                          disabled={busy}
+                          className="gloss-btn w-full min-h-[46px] px-6 bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                        >
+                          <span>{busy ? 'Generating Code...' : 'Send Reset Code'}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </motion.button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleConfirmResetPassword} className="space-y-3.5">
+                        {resetInfoMsg && (
+                          <div className="p-3 bg-[#FAF9F7] border border-[#DCD4C8] text-xs text-[#171514] space-y-2">
+                            <p className="leading-relaxed">{resetInfoMsg}</p>
+                            {onScreenResetCode && (
+                              <div className="flex items-center justify-between gap-2 bg-white border border-[#E7E3DC] px-3 py-2">
+                                <div>
+                                  <span className="text-[10px] uppercase tracking-wider text-[#6A625A] block">
+                                    Verification Code
+                                  </span>
+                                  <span className="font-mono text-base font-bold tracking-[0.22em] text-[#9E1B32]">
+                                    {onScreenResetCode}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setResetCodeInput(onScreenResetCode)}
+                                  className="px-2.5 py-1 bg-[#171514] hover:bg-[#9E1B32] text-white text-[11px] font-medium cursor-pointer"
+                                >
+                                  Use Code
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div>
+                          <label className="block text-xs font-medium text-[#171514] mb-1">
+                            6-Digit Verification Code
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            required
+                            maxLength={6}
+                            value={resetCodeInput}
+                            onChange={(e) => setResetCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="6-digit code"
+                            className="w-full px-3.5 py-2.5 text-sm font-mono tracking-widest border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-[#171514] mb-1">
+                            New Password
+                          </label>
+                          <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={resetNewPassword}
+                            onChange={(e) => setResetNewPassword(e.target.value)}
+                            placeholder="Minimum 6 characters"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-[#171514] mb-1">
+                            Confirm New Password
+                          </label>
+                          <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={resetConfirmPassword}
+                            onChange={(e) => setResetConfirmPassword(e.target.value)}
+                            placeholder="Re-enter new password"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-xs pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorMsg('');
+                              setForgotStep('request');
+                            }}
+                            className="text-[#57524C] hover:text-[#171514] underline cursor-pointer"
+                          >
+                            Change email / Resend code
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorMsg('');
+                              setAuthTab('signin');
+                            }}
+                            className="text-[#9E1B32] hover:underline font-medium cursor-pointer"
+                          >
+                            Back to Sign In
+                          </button>
+                        </div>
+                        <motion.button
+                          type="submit"
+                          whileTap={{ scale: 0.98 }}
+                          disabled={busy}
+                          className="gloss-btn w-full min-h-[46px] px-6 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                        >
+                          <span>{busy ? 'Updating Password...' : 'Reset Password'}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </motion.button>
+                      </form>
+                    )
+                  ) : (
+                    <form onSubmit={handleEmailAuth} className="space-y-3.5">
+                      {authTab === 'signup' && (
+                        <div>
+                          <label className="block text-xs font-medium text-[#171514] mb-1">
+                            Full Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={signupName}
+                            onChange={(e) => setSignupName(e.target.value)}
+                            placeholder="e.g. Aarav Sharma"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                          />
+                        </div>
+                      )}
                       <div>
                         <label className="block text-xs font-medium text-[#171514] mb-1">
-                          Full Name
+                          Email Address
                         </label>
                         <input
-                          type="text"
+                          ref={emailInputRef}
+                          type="email"
                           required
-                          value={signupName}
-                          onChange={(e) => setSignupName(e.target.value)}
-                          placeholder="e.g. Aarav Sharma"
+                          value={loginEmail}
+                          onChange={(e) => setLoginEmail(e.target.value)}
+                          placeholder="yourname@gmail.com"
                           className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
                         />
                       </div>
-                    )}
-                    <div>
-                      <label className="block text-xs font-medium text-[#171514] mb-1">
-                        Email Address
-                      </label>
-                      <input
-                        ref={emailInputRef}
-                        type="email"
-                        required
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                        placeholder="yourname@gmail.com"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#171514] mb-1">
-                        Password
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={loginPassword}
-                        onChange={(e) => setLoginPassword(e.target.value)}
-                        placeholder="Minimum 6 characters"
-                        className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
-                      />
-                    </div>
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="block text-xs font-medium text-[#171514]">
+                            Password
+                          </label>
+                          {authTab === 'signin' && (
+                            <button
+                              type="button"
+                              onClick={openForgotPasswordTab}
+                              className="text-xs font-medium text-[#9E1B32] hover:underline cursor-pointer"
+                            >
+                              Forgot password?
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          placeholder="Minimum 6 characters"
+                          className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                        />
+                      </div>
 
-                    <motion.button
-                      type="submit"
-                      whileTap={{ scale: 0.98 }}
-                      disabled={busy}
-                      className="gloss-btn w-full min-h-[46px] px-6 bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-medium flex items-center justify-center gap-3 disabled:opacity-60 cursor-pointer"
-                    >
-                      <span>
-                        {busy
-                          ? 'Authenticating...'
-                          : authTab === 'signin'
-                            ? 'Sign In with Email'
-                            : 'Create SQL Account'}
-                      </span>
-                      <ArrowRight className="w-4 h-4" />
-                    </motion.button>
-                  </form>
+                      <motion.button
+                        type="submit"
+                        whileTap={{ scale: 0.98 }}
+                        disabled={busy}
+                        className="gloss-btn w-full min-h-[46px] px-6 bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-medium flex items-center justify-center gap-3 disabled:opacity-60 cursor-pointer"
+                      >
+                        <span>
+                          {busy
+                            ? 'Authenticating...'
+                            : authTab === 'signin'
+                              ? 'Sign In with Email'
+                              : 'Create SQL Account'}
+                        </span>
+                        <ArrowRight className="w-4 h-4" />
+                      </motion.button>
+                    </form>
+                  )}
 
                   <div className="pt-3 border-t border-[#EAE5DD] space-y-2.5">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6A625A]">

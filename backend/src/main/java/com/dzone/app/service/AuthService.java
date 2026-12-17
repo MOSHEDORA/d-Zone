@@ -2,7 +2,9 @@ package com.dzone.app.service;
 
 import com.dzone.app.config.AppProperties;
 import com.dzone.app.model.AppUserEntity;
+import com.dzone.app.model.PasswordResetTokenEntity;
 import com.dzone.app.repository.AppUserRepository;
+import com.dzone.app.repository.PasswordResetTokenRepository;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
 import com.dzone.app.security.JwtService;
@@ -18,7 +20,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -26,21 +32,25 @@ import java.util.UUID;
 public class AuthService {
 
     private final AppUserRepository userRepo;
+    private final PasswordResetTokenRepository resetTokenRepo;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthHelper authHelper;
     private final AppProperties properties;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newHttpClient();
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public AuthService(
             AppUserRepository userRepo,
+            PasswordResetTokenRepository resetTokenRepo,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             AuthHelper authHelper,
             AppProperties properties
     ) {
         this.userRepo = userRepo;
+        this.resetTokenRepo = resetTokenRepo;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.authHelper = authHelper;
@@ -88,6 +98,147 @@ public class AuthService {
         }
 
         return buildAuthResponse(user);
+    }
+
+    public Map<String, Object> requestPasswordReset(String emailRaw) {
+        String email = emailRaw == null ? "" : emailRaw.trim().toLowerCase();
+        if (!email.contains("@") || email.length() < 3 || email.length() > 160) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please enter a valid email address.");
+        }
+
+        AppUserEntity user = userRepo.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "No account found for " + email + ". Please click Create Account first."
+                ));
+
+        // Invalidate previous active codes for this email
+        List<PasswordResetTokenEntity> activeTokens = resetTokenRepo.findByEmailIgnoreCaseAndUsedFalse(email);
+        if (!activeTokens.isEmpty()) {
+            for (PasswordResetTokenEntity prev : activeTokens) {
+                prev.setUsed(true);
+            }
+            resetTokenRepo.saveAll(activeTokens);
+        }
+
+        String code = String.format("%06d", 100000 + secureRandom.nextInt(900000));
+        PasswordResetTokenEntity token = new PasswordResetTokenEntity();
+        token.setTokenId("prt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20));
+        token.setEmail(user.getEmail());
+        token.setCodeHash(passwordEncoder.encode(code));
+        token.setExpiresAt(Instant.now().plus(15, ChronoUnit.MINUTES));
+        token.setUsed(false);
+        token.setAttempts(0);
+        resetTokenRepo.save(token);
+
+        boolean sentEmail = trySendResetEmailViaResend(user.getEmail(), user.getDisplayName(), code);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("email", user.getEmail());
+        out.put("expiresInMinutes", 15);
+        if (sentEmail) {
+            out.put("delivery", "email");
+            out.put("message", "Verification code sent to " + user.getEmail() + ". Check your inbox.");
+        } else {
+            out.put("delivery", "on_screen");
+            out.put("verificationCode", code);
+            out.put(
+                    "message",
+                    "Email delivery is not configured on this server yet — use this 6-digit verification code to reset your password."
+            );
+        }
+        return out;
+    }
+
+    public Map<String, Object> resetPassword(String emailRaw, String codeRaw, String newPassword) {
+        String email = emailRaw == null ? "" : emailRaw.trim().toLowerCase();
+        String code = codeRaw == null ? "" : codeRaw.trim();
+        if (!email.contains("@")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please enter a valid email address.");
+        }
+        if (code.length() != 6) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please enter the 6-digit verification code.");
+        }
+        if (newPassword == null || newPassword.length() < 6) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "New password must be at least 6 characters.");
+        }
+
+        AppUserEntity user = userRepo.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found."));
+
+        PasswordResetTokenEntity token = resetTokenRepo
+                .findFirstByEmailIgnoreCaseAndUsedFalseOrderByCreatedAtDesc(email)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "No active reset code found. Please request a new reset code."
+                ));
+
+        if (Instant.now().isAfter(token.getExpiresAt())) {
+            token.setUsed(true);
+            resetTokenRepo.save(token);
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Verification code has expired. Please request a new code."
+            );
+        }
+
+        if (token.getAttempts() >= 5) {
+            token.setUsed(true);
+            resetTokenRepo.save(token);
+            throw new ResponseStatusException(
+                    HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many incorrect attempts. Please request a new verification code."
+            );
+        }
+
+        if (!passwordEncoder.matches(code, token.getCodeHash())) {
+            token.setAttempts(token.getAttempts() + 1);
+            resetTokenRepo.save(token);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Incorrect verification code.");
+        }
+
+        token.setUsed(true);
+        resetTokenRepo.save(token);
+
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepo.save(user);
+
+        return Map.of(
+                "ok", true,
+                "email", user.getEmail(),
+                "message", "Password reset successfully. Please sign in with your new password."
+        );
+    }
+
+    private boolean trySendResetEmailViaResend(String toEmail, String displayName, String code) {
+        String apiKey = System.getenv("RESEND_API_KEY");
+        if (apiKey == null || apiKey.isBlank()) {
+            return false;
+        }
+        String fromEmail = System.getenv("MAIL_FROM");
+        if (fromEmail == null || fromEmail.isBlank()) {
+            fromEmail = "D-Zone <onboarding@resend.dev>";
+        }
+        try {
+            String safeName = (displayName == null || displayName.isBlank()) ? "Customer" : displayName;
+            Map<String, Object> payload = Map.of(
+                    "from", fromEmail,
+                    "to", List.of(toEmail),
+                    "subject", "D-Zone Password Reset Code: " + code,
+                    "text", "Hi " + safeName + ",\n\nYour D-Zone password reset verification code is: " + code + "\nThis code expires in 15 minutes.\n\nIf you did not request this, you can safely ignore this email."
+            );
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create("https://api.resend.com/emails"))
+                    .header("Authorization", "Bearer " + apiKey.trim())
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            return resp.statusCode() >= 200 && resp.statusCode() < 300;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     public Map<String, Object> googleOrEmailQuickSignIn(String emailRaw, String displayNameRaw) {

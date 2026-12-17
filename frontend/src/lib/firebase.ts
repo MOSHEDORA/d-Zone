@@ -215,6 +215,67 @@ export async function signOutAccount(): Promise<void> {
   setSession(null, null);
 }
 
+export async function requestPasswordReset(email: string): Promise<{
+  ok: boolean;
+  email: string;
+  delivery: 'email' | 'on_screen';
+  verificationCode?: string;
+  expiresInMinutes: number;
+  message: string;
+}> {
+  const res = await fetch('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    email?: string;
+    delivery?: 'email' | 'on_screen';
+    verificationCode?: string;
+    expiresInMinutes?: number;
+    message?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'Unable to generate password reset code.');
+  }
+  return {
+    ok: true,
+    email: data.email || email,
+    delivery: data.delivery === 'email' ? 'email' : 'on_screen',
+    verificationCode: data.verificationCode,
+    expiresInMinutes: data.expiresInMinutes ?? 15,
+    message: data.message || 'Verification code generated.',
+  };
+}
+
+export async function confirmPasswordReset(input: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; email: string; message: string }> {
+  const res = await fetch('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    email?: string;
+    message?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || 'Unable to reset password.');
+  }
+  return {
+    ok: true,
+    email: data.email || input.email,
+    message: data.message || 'Password updated successfully.',
+  };
+}
+
 export function formatAuthError(error: unknown): string {
   if (error instanceof Error && error.message.trim()) {
     return error.message;

@@ -191,4 +191,48 @@ class DzoneApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(forwardedUrl("/index.html"));
     }
+
+    @Test
+    void forgotAndResetPasswordFlowWorks() throws Exception {
+        String email = "reset_" + System.currentTimeMillis() + "@gmail.com";
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", email,
+                                "password", "Initial@123",
+                                "displayName", "Reset Tester",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult forgotRes = mockMvc.perform(post("/api/auth/forgot-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("email", email))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.verificationCode").isNotEmpty())
+                .andReturn();
+
+        String code = mapper.readTree(forgotRes.getResponse().getContentAsString())
+                .get("verificationCode").asText();
+
+        mockMvc.perform(post("/api/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", email,
+                                "code", code,
+                                "newPassword", "Updated@456"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", email,
+                                "password", "Updated@456"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+    }
 }

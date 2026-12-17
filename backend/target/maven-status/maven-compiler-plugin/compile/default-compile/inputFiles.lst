@@ -30,6 +30,7 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\MlRuleEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\OrderCancellationEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\OrderEntity.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\PasswordResetTokenEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\PaymentLedgerEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\PayoutEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\ProductEntity.java
@@ -61,6 +62,7 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\MlRuleRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\OrderCancellationRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\OrderRepository.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\PasswordResetTokenRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\PaymentLedgerRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\PayoutRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\ProductImageRepository.java
