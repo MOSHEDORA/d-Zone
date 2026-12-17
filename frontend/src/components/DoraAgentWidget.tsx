@@ -1,0 +1,597 @@
+import {
+  Bot,
+  Heart,
+  HeartPulse,
+  LayoutGrid,
+  LifeBuoy,
+  Loader2,
+  Package,
+  Send,
+  ShoppingBag,
+  ShoppingBasket,
+  Sparkles,
+  Store,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useState, type FormEvent } from 'react';
+import { formatINR } from '../lib/format';
+import {
+  askPyModel,
+  runPythonServiceApplyAgent,
+  runPythonSmartSearch,
+} from '../lib/pyModelClient';
+import {
+  getFirstInStockSize,
+  type GarmentSize,
+  type Product,
+  type StorefrontSection,
+  type UserRole,
+} from '../types';
+
+interface DoraAgentWidgetProps {
+  userRole: UserRole;
+  storefrontSection: StorefrontSection;
+  isSignedIn: boolean;
+  products: Product[];
+  bagCount: number;
+  ordersCount: number;
+  serviceBookingsCount: number;
+  onSelectStorefrontSection: (section: StorefrontSection) => void;
+  onSelectRole: (role: UserRole) => void;
+  onOpenView: (view: 'orders' | 'support') => void;
+  onOpenAttachmentOrder: (desk: 'medicines' | 'kirana') => void;
+  onOpenBag: () => void;
+  onOpenWishlist: () => void;
+  onOpenAuth: () => void;
+  onSelectProduct: (product: Product) => void;
+  onQuickAddProduct: (product: Product, size: GarmentSize) => Promise<void>;
+  onNotify: (msg: string) => void;
+}
+
+interface DoraActionButton {
+  label: string;
+  run: () => void;
+}
+
+interface DoraMessage {
+  id: string;
+  sender: 'dora' | 'user';
+  text: string;
+  matchedProducts?: Product[];
+  actions?: DoraActionButton[];
+}
+
+export function DoraAgentWidget({
+  userRole,
+  storefrontSection,
+  isSignedIn,
+  products,
+  bagCount,
+  ordersCount,
+  serviceBookingsCount,
+  onSelectStorefrontSection,
+  onSelectRole,
+  onOpenView,
+  onOpenAttachmentOrder,
+  onOpenBag,
+  onOpenWishlist,
+  onOpenAuth,
+  onSelectProduct,
+  onQuickAddProduct,
+  onNotify,
+}: DoraAgentWidgetProps) {
+  const [open, setOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [messages, setMessages] = useState<DoraMessage[]>([
+    {
+      id: 'dora-welcome',
+      sender: 'dora',
+      text: 'Hi, I am DORA — your Agentic Helper across D-Zone. Ask me to switch screens, search live DB products, upload a Kirana list or prescription, book local services, track orders, or open Seller/Service Partner tools.',
+    },
+  ]);
+
+  const activeDbProducts = products.filter((p) => p.status === 'active' && p.stock > 0);
+
+  const pushDoraMessage = (msg: Omit<DoraMessage, 'id' | 'sender'>) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `dora-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'dora',
+        ...msg,
+      },
+    ]);
+  };
+
+  const handleRunCommand = async (rawText: string) => {
+    const clean = rawText.trim();
+    if (!clean || busy) return;
+
+    setMessages((prev) => [
+      ...prev,
+      { id: `usr-${Date.now()}`, sender: 'user', text: clean },
+    ]);
+    setInput('');
+    setBusy(true);
+
+    try {
+      const lower = clean.toLowerCase();
+
+      // 1. Prescription / Medicine upload
+      if (
+        (lower.includes('upload') || lower.includes('attach') || lower.includes('order')) &&
+        (lower.includes('prescription') || lower.includes('rx'))
+      ) {
+        onOpenAttachmentOrder('medicines');
+        pushDoraMessage({
+          text: 'Opened the Medicine Prescription Upload desk for you.',
+          actions: [
+            { label: 'Go to Health & Pharmacy', run: () => onSelectStorefrontSection('pharmacy') },
+          ],
+        });
+        return;
+      }
+
+      // 2. Kirana List upload
+      if (
+        (lower.includes('upload') || lower.includes('attach') || lower.includes('list')) &&
+        lower.includes('kirana')
+      ) {
+        onOpenAttachmentOrder('kirana');
+        pushDoraMessage({
+          text: 'Opened the Kirana Item List Upload desk for you.',
+          actions: [
+            { label: 'Go to Groceries & Kirana', run: () => onSelectStorefrontSection('groceries') },
+          ],
+        });
+        return;
+      }
+
+      // 3. Direct navigation intents
+      if (lower.includes('grocer') || lower.includes('kirana')) {
+        onSelectStorefrontSection('groceries');
+        const count = activeDbProducts.filter(
+          (p) => p.category === 'Groceries & Essentials'
+        ).length;
+        pushDoraMessage({
+          text: `Switched to the Groceries & Kirana screen (${count} stocked item${count === 1 ? '' : 's'} currently in DB).`,
+          actions: [
+            { label: 'Upload Kirana List', run: () => onOpenAttachmentOrder('kirana') },
+          ],
+        });
+        return;
+      }
+
+      if (lower.includes('pharmac') || lower.includes('health') || lower.includes('medicine')) {
+        onSelectStorefrontSection('pharmacy');
+        const count = activeDbProducts.filter((p) => p.category === 'Health & Wellness').length;
+        pushDoraMessage({
+          text: `Switched to the Health & Pharmacy screen (${count} stocked item${count === 1 ? '' : 's'} currently in DB).`,
+          actions: [
+            { label: 'Upload Prescription', run: () => onOpenAttachmentOrder('medicines') },
+          ],
+        });
+        return;
+      }
+
+      if (
+        lower.includes('marketplace') ||
+        lower.includes('all products') ||
+        lower.includes('home page')
+      ) {
+        onSelectStorefrontSection('marketplace');
+        pushDoraMessage({
+          text: 'Opened Marketplace (All Others) showing all live stocked items from the database.',
+        });
+        return;
+      }
+
+      if (lower.includes('bag') || lower.includes('cart') || lower.includes('checkout')) {
+        onOpenBag();
+        pushDoraMessage({
+          text: `Opened your Shopping Bag (${bagCount} item${bagCount === 1 ? '' : 's'}).`,
+        });
+        return;
+      }
+
+      if (lower.includes('wishlist') || lower.includes('saved')) {
+        if (!isSignedIn) {
+          onOpenAuth();
+          pushDoraMessage({ text: 'Please sign in first to view your synced wishlist.' });
+        } else {
+          onOpenWishlist();
+          pushDoraMessage({ text: 'Opened your Wishlist drawer.' });
+        }
+        return;
+      }
+
+      if (lower.includes('track') || lower.includes('my order') || lower.includes('delivery status')) {
+        onOpenView('orders');
+        pushDoraMessage({
+          text: `Opened My Orders & Profile (${ordersCount} order${ordersCount === 1 ? '' : 's'} recorded) with live animated delivery timelines.`,
+        });
+        return;
+      }
+
+      if (lower.includes('support') || lower.includes('ticket') || lower.includes('help desk')) {
+        onOpenView('support');
+        pushDoraMessage({ text: 'Opened Customer Support & SLA Desk.' });
+        return;
+      }
+
+      if (lower.includes('sale product') || lower.includes('sell product') || lower.includes('seller hub')) {
+        onSelectRole('seller');
+        pushDoraMessage({
+          text: 'Switched to Sale Products (Seller Hub) to manage your inventory, payouts, and packed orders.',
+        });
+        return;
+      }
+
+      if (
+        lower.includes('sale service') ||
+        lower.includes('sell service') ||
+        lower.includes('delivery boy') ||
+        lower.includes('apply as ')
+      ) {
+        onSelectRole('service_supplier');
+        if (lower.includes('apply as ') || lower.length > 26) {
+          try {
+            const applyRes = await runPythonServiceApplyAgent({ prompt: clean });
+            pushDoraMessage({
+              text: `Opened Sale Services. DORA pre-analyzed your request: ${applyRes.reply}`,
+            });
+            return;
+          } catch {
+            // fallback summary below
+          }
+        }
+        pushDoraMessage({
+          text: 'Opened Sale Services (Service Supplier Hub & Delivery Boy Dispatch Desk).',
+        });
+        return;
+      }
+
+      if (
+        lower.includes('service') ||
+        lower.includes('plumber') ||
+        lower.includes('electrician') ||
+        lower.includes('ac ') ||
+        lower.includes('salon') ||
+        lower.includes('mechanic') ||
+        lower.includes('cleaning')
+      ) {
+        onSelectRole('service_buyer');
+        pushDoraMessage({
+          text: `Switched to Services (${serviceBookingsCount} active/past booking${serviceBookingsCount === 1 ? '' : 's'}). Follow the guided search to find verified nearby specialists.`,
+        });
+        return;
+      }
+
+      if (lower.includes('sign in') || lower.includes('login')) {
+        onOpenAuth();
+        pushDoraMessage({ text: 'Opened Sign In with Gmail & account options.' });
+        return;
+      }
+
+      // 4. Smart DB Product Search + Agentic Helper response
+      const tokens = lower.split(/\s+/).filter((t) => t.length >= 2 && !['find', 'search', 'show', 'buy', 'want', 'need', 'under', 'below'].includes(t));
+      const matched = activeDbProducts.filter((p) => {
+        const hay = `${p.title} ${p.brand} ${p.category} ${p.subCategory} ${p.description} ${p.storeName}`.toLowerCase();
+        return tokens.length > 0 && tokens.some((tok) => hay.includes(tok));
+      });
+
+      const budgetMatch = lower.match(/\b(?:under|below|max|within|rs\.?|₹)\s*(\d{2,6})\b/);
+      const maxPrice = budgetMatch ? Number(budgetMatch[1]) : null;
+      const budgetFiltered =
+        maxPrice !== null ? matched.filter((p) => p.price <= maxPrice) : matched;
+
+      if (budgetFiltered.length > 0) {
+        pushDoraMessage({
+          text: `DORA found ${budgetFiltered.length} available database item${budgetFiltered.length === 1 ? '' : 's'} matching "${clean}":`,
+          matchedProducts: budgetFiltered.slice(0, 4),
+        });
+        return;
+      }
+
+      // 5. Fallback to backend Smart Search & Agentic Assistant endpoint
+      let replyText = '';
+      try {
+        if (isSignedIn) {
+          const askRes = await askPyModel(clean, {
+            userRole,
+            storefrontSection,
+            availableProductsCount: activeDbProducts.length,
+            bagCount,
+            ordersCount,
+          });
+          replyText = askRes.reply;
+        } else {
+          const smartRes = await runPythonSmartSearch({
+            query: clean,
+            mode: 'product',
+          });
+          replyText = `${smartRes.summary}. Currently ${activeDbProducts.length} stocked item${activeDbProducts.length === 1 ? '' : 's'} live in DB.`;
+        }
+      } catch {
+        replyText = `I checked the live database (${activeDbProducts.length} stocked products available right now). Use any quick task below or ask me to open Groceries & Kirana, Health & Pharmacy, Services, Orders, Seller Hub, or Service Supplier tools.`;
+      }
+
+      pushDoraMessage({
+        text: replyText,
+        actions: [
+          { label: 'Browse Marketplace', run: () => onSelectStorefrontSection('marketplace') },
+          { label: 'Find Services', run: () => onSelectRole('service_buyer') },
+          { label: 'Upload Prescription', run: () => onOpenAttachmentOrder('medicines') },
+        ],
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void handleRunCommand(input);
+  };
+
+  const quickTasks: { label: string; icon: typeof Sparkles; onClick: () => void }[] = [
+    {
+      label: 'Marketplace',
+      icon: LayoutGrid,
+      onClick: () => onSelectStorefrontSection('marketplace'),
+    },
+    {
+      label: 'Groceries & Kirana',
+      icon: ShoppingBasket,
+      onClick: () => onSelectStorefrontSection('groceries'),
+    },
+    {
+      label: 'Health & Pharmacy',
+      icon: HeartPulse,
+      onClick: () => onSelectStorefrontSection('pharmacy'),
+    },
+    {
+      label: 'Upload Kirana List',
+      icon: ShoppingBasket,
+      onClick: () => onOpenAttachmentOrder('kirana'),
+    },
+    {
+      label: 'Upload Prescription',
+      icon: HeartPulse,
+      onClick: () => onOpenAttachmentOrder('medicines'),
+    },
+    {
+      label: 'Services',
+      icon: Sparkles,
+      onClick: () => onSelectRole('service_buyer'),
+    },
+    {
+      label: 'Sale Products',
+      icon: Store,
+      onClick: () => onSelectRole('seller'),
+    },
+    {
+      label: 'Sale Services',
+      icon: Wrench,
+      onClick: () => onSelectRole('service_supplier'),
+    },
+    {
+      label: 'Track Orders',
+      icon: Package,
+      onClick: () => onOpenView('orders'),
+    },
+    {
+      label: `Bag (${bagCount})`,
+      icon: ShoppingBag,
+      onClick: onOpenBag,
+    },
+    {
+      label: 'Wishlist',
+      icon: Heart,
+      onClick: () => (isSignedIn ? onOpenWishlist() : onOpenAuth()),
+    },
+    {
+      label: 'Support Desk',
+      icon: LifeBuoy,
+      onClick: () => onOpenView('support'),
+    },
+  ];
+
+  return (
+    <>
+      {/* Floating DORA Launcher Button */}
+      <motion.button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        whileHover={{ y: -2, scale: 1.03 }}
+        whileTap={{ scale: 0.96 }}
+        aria-label="Open DORA Agentic Helper"
+        className="fixed bottom-5 right-5 z-45 h-12 px-4 rounded-full bg-[#171514] hover:bg-[#9E1B32] text-white shadow-xl border border-white/15 inline-flex items-center gap-2.5 transition-colors cursor-pointer"
+      >
+        <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#E8D5B0] opacity-75" />
+          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#E8D5B0]" />
+        </span>
+        <Bot className="w-4 h-4 text-[#E8D5B0]" />
+        <div className="text-left leading-none">
+          <span className="block text-xs font-bold tracking-wider">DORA</span>
+          <span className="block text-[9px] text-white/75 tracking-wide">Agentic Helper</span>
+        </div>
+      </motion.button>
+
+      {/* DORA Interactive Work Panel */}
+      <AnimatePresence>
+        {open && (
+          <motion.section
+            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            aria-label="DORA Agentic Helper Panel"
+            className="fixed bottom-20 right-4 sm:right-5 z-50 w-[calc(100vw-2rem)] sm:w-[410px] max-h-[78vh] flex flex-col bg-white border border-[#DCD5CA] rounded-2xl shadow-2xl overflow-hidden"
+          >
+            {/* Header */}
+            <div className="px-4 py-3.5 bg-[#171514] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#9E1B32] to-[#C92A49] flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold tracking-[0.12em] uppercase text-[#E8D5B0]">
+                    DORA · Agentic Helper
+                  </p>
+                  <p className="text-[11px] text-white/80 truncate">
+                    One assistant for shopping, services, selling &amp; tracking
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close DORA Helper"
+                className="p-1.5 rounded-lg text-white/75 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* 1-Tap Quick Work Buttons */}
+            <div className="px-3.5 py-2.5 bg-[#FAF9F7] border-b border-[#EFECE6]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#787168] mb-2">
+                Quick App Actions
+              </p>
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto no-scrollbar">
+                {quickTasks.map((task) => {
+                  const Icon = task.icon;
+                  return (
+                    <button
+                      key={task.label}
+                      type="button"
+                      onClick={() => {
+                        task.onClick();
+                        onNotify(`DORA opened ${task.label}.`);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#E4DDD2] hover:border-[#9E1B32] hover:text-[#9E1B32] text-[11px] font-medium text-[#171514] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span>{task.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Conversation & Action Feed */}
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#FAF9F7]/60 min-h-[200px]">
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}
+                >
+                  <div
+                    className={`max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                      m.sender === 'user'
+                        ? 'bg-[#171514] text-white'
+                        : 'bg-white border border-[#E7E3DC] text-[#171514] shadow-2xs'
+                    }`}
+                  >
+                    {m.sender === 'dora' && (
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#9E1B32] mb-1">
+                        DORA · Agentic Helper
+                      </p>
+                    )}
+                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+
+                    {m.matchedProducts && m.matchedProducts.length > 0 && (
+                      <div className="mt-2.5 space-y-2 border-t border-[#F2EFE9] pt-2">
+                        {m.matchedProducts.map((prod) => {
+                          const defaultSize = getFirstInStockSize(prod);
+                          return (
+                            <div
+                              key={prod.productId}
+                              className="p-2 rounded-lg bg-[#FAF9F7] border border-[#E7E3DC] flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectProduct(prod)}
+                                  className="text-left font-semibold text-[#171514] hover:text-[#9E1B32] truncate block w-full cursor-pointer"
+                                >
+                                  {prod.title}
+                                </button>
+                                <p className="text-[10px] text-[#6A625A]">
+                                  {formatINR(prod.price)} · {prod.stock} in DB
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void onQuickAddProduct(prod, defaultSize)}
+                                className="px-2.5 py-1 rounded-md bg-[#171514] hover:bg-[#9E1B32] text-white text-[10px] font-semibold shrink-0 cursor-pointer"
+                              >
+                                + Bag
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {m.actions && m.actions.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {m.actions.map((act) => (
+                          <button
+                            key={act.label}
+                            type="button"
+                            onClick={act.run}
+                            className="px-2.5 py-1 rounded-md bg-[#FAF9F7] border border-[#DCD5CA] hover:border-[#9E1B32] text-[11px] font-semibold text-[#171514] cursor-pointer"
+                          >
+                            {act.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+              {busy && (
+                <div className="flex items-start">
+                  <div className="bg-white border border-[#E7E3DC] rounded-xl px-3 py-2 text-xs text-[#57524C] inline-flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9E1B32]" />
+                    <span>DORA is working on it...</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Command Input Bar */}
+            <form
+              onSubmit={handleSubmit}
+              className="p-3 bg-white border-t border-[#E7E3DC] flex items-center gap-2"
+            >
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Ask DORA: e.g. 'search kurta', 'open groceries', 'track orders'..."
+                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#DCD5CA] text-xs text-[#171514] focus:outline-none focus:border-[#171514]"
+              />
+              <button
+                type="submit"
+                disabled={busy || !input.trim()}
+                aria-label="Send task to DORA"
+                className="h-10 px-3.5 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Ask</span>
+              </button>
+            </form>
+          </motion.section>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}

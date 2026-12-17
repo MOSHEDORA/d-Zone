@@ -1,0 +1,177 @@
+package com.dzone.app.model;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "delivery_dispatches", indexes = {
+        @Index(name = "idx_dd_order", columnList = "orderId"),
+        @Index(name = "idx_dd_seller", columnList = "sellerId"),
+        @Index(name = "idx_dd_buyer", columnList = "buyerId")
+})
+public class DeliveryDispatchEntity {
+    @Id
+    @Column(length = 128)
+    private String dispatchId;
+
+    @Column(nullable = false, length = 32)
+    private String sourceType = "marketplace";
+
+    @Column(nullable = false, length = 128)
+    private String orderId;
+
+    @Column(nullable = false, length = 48)
+    private String orderNumber;
+
+    @Column(length = 128)
+    private String returnRequestId = "";
+
+    @Column(nullable = false, length = 128)
+    private String sellerId;
+
+    @Column(nullable = false, length = 80)
+    private String storeName;
+
+    @Column(nullable = false, length = 80)
+    private String pickupCity = "";
+
+    @Column(nullable = false, length = 128)
+    private String buyerId;
+
+    @Column(nullable = false, length = 80)
+    private String buyerName;
+
+    @Column(nullable = false, length = 24)
+    private String buyerPhone;
+
+    @Column(nullable = false, length = 200)
+    private String shippingAddress;
+
+    @Column(nullable = false, length = 80)
+    private String shippingCity;
+
+    @Column(nullable = false, length = 16)
+    private String shippingPostalCode;
+
+    @Column(nullable = false, length = 128)
+    private String productId;
+
+    @Column(nullable = false, length = 140)
+    private String productTitle;
+
+    @Column(nullable = false, length = 500)
+    private String productImage = "";
+
+    @Column(nullable = false, length = 240)
+    private String itemSummary = "";
+
+    @Column(nullable = false, length = 16)
+    private String paymentMethod = "UPI";
+
+    @Column(nullable = false)
+    private double totalAmount;
+
+    @Column(nullable = false, length = 32)
+    private String stage = "ready_for_pickup";
+
+    @Column(nullable = false, length = 48)
+    private String trackingCode = "";
+
+    @Column(nullable = false, length = 160)
+    private String deliveryBoyEmail = "";
+
+    @Column(nullable = false, length = 80)
+    private String deliveryBoyName = "";
+
+    @Column(nullable = false)
+    private Instant packedAt;
+
+    private Instant pickedAt;
+    private Instant takenAt;
+    private Instant deliveredAt;
+
+    @Column(nullable = false, length = 300)
+    private String deliveryNote = "";
+
+    @Column(nullable = false)
+    private Instant createdAt;
+
+    @Column(nullable = false)
+    private Instant updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        Instant now = Instant.now();
+        if (packedAt == null) packedAt = now;
+        if (createdAt == null) createdAt = now;
+        if (updatedAt == null) updatedAt = now;
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = Instant.now();
+    }
+
+    public String getDispatchId() { return dispatchId; }
+    public void setDispatchId(String dispatchId) { this.dispatchId = dispatchId; }
+    public String getSourceType() { return sourceType; }
+    public void setSourceType(String sourceType) { this.sourceType = sourceType; }
+    public String getOrderId() { return orderId; }
+    public void setOrderId(String orderId) { this.orderId = orderId; }
+    public String getOrderNumber() { return orderNumber; }
+    public void setOrderNumber(String orderNumber) { this.orderNumber = orderNumber; }
+    public String getReturnRequestId() { return returnRequestId; }
+    public void setReturnRequestId(String returnRequestId) { this.returnRequestId = returnRequestId; }
+    public String getSellerId() { return sellerId; }
+    public void setSellerId(String sellerId) { this.sellerId = sellerId; }
+    public String getStoreName() { return storeName; }
+    public void setStoreName(String storeName) { this.storeName = storeName; }
+    public String getPickupCity() { return pickupCity; }
+    public void setPickupCity(String pickupCity) { this.pickupCity = pickupCity; }
+    public String getBuyerId() { return buyerId; }
+    public void setBuyerId(String buyerId) { this.buyerId = buyerId; }
+    public String getBuyerName() { return buyerName; }
+    public void setBuyerName(String buyerName) { this.buyerName = buyerName; }
+    public String getBuyerPhone() { return buyerPhone; }
+    public void setBuyerPhone(String buyerPhone) { this.buyerPhone = buyerPhone; }
+    public String getShippingAddress() { return shippingAddress; }
+    public void setShippingAddress(String shippingAddress) { this.shippingAddress = shippingAddress; }
+    public String getShippingCity() { return shippingCity; }
+    public void setShippingCity(String shippingCity) { this.shippingCity = shippingCity; }
+    public String getShippingPostalCode() { return shippingPostalCode; }
+    public void setShippingPostalCode(String shippingPostalCode) { this.shippingPostalCode = shippingPostalCode; }
+    public String getProductId() { return productId; }
+    public void setProductId(String productId) { this.productId = productId; }
+    public String getProductTitle() { return productTitle; }
+    public void setProductTitle(String productTitle) { this.productTitle = productTitle; }
+    public String getProductImage() { return productImage; }
+    public void setProductImage(String productImage) { this.productImage = productImage; }
+    public String getItemSummary() { return itemSummary; }
+    public void setItemSummary(String itemSummary) { this.itemSummary = itemSummary; }
+    public String getPaymentMethod() { return paymentMethod; }
+    public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
+    public double getTotalAmount() { return totalAmount; }
+    public void setTotalAmount(double totalAmount) { this.totalAmount = totalAmount; }
+    public String getStage() { return stage; }
+    public void setStage(String stage) { this.stage = stage; }
+    public String getTrackingCode() { return trackingCode; }
+    public void setTrackingCode(String trackingCode) { this.trackingCode = trackingCode; }
+    public String getDeliveryBoyEmail() { return deliveryBoyEmail; }
+    public void setDeliveryBoyEmail(String deliveryBoyEmail) { this.deliveryBoyEmail = deliveryBoyEmail; }
+    public String getDeliveryBoyName() { return deliveryBoyName; }
+    public void setDeliveryBoyName(String deliveryBoyName) { this.deliveryBoyName = deliveryBoyName; }
+    public Instant getPackedAt() { return packedAt; }
+    public void setPackedAt(Instant packedAt) { this.packedAt = packedAt; }
+    public Instant getPickedAt() { return pickedAt; }
+    public void setPickedAt(Instant pickedAt) { this.pickedAt = pickedAt; }
+    public Instant getTakenAt() { return takenAt; }
+    public void setTakenAt(Instant takenAt) { this.takenAt = takenAt; }
+    public Instant getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(Instant deliveredAt) { this.deliveredAt = deliveredAt; }
+    public String getDeliveryNote() { return deliveryNote; }
+    public void setDeliveryNote(String deliveryNote) { this.deliveryNote = deliveryNote; }
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+}

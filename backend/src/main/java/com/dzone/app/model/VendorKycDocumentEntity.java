@@ -1,0 +1,55 @@
+package com.dzone.app.model;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "vendor_kyc_documents")
+public class VendorKycDocumentEntity {
+    @Id
+    @Column(length = 128)
+    private String documentId;
+
+    @Column(nullable = false, length = 128)
+    private String userId;
+
+    @Column(nullable = false, length = 24)
+    private String vendorRole;
+
+    @Column(nullable = false, length = 180)
+    private String fileName;
+
+    @Column(nullable = false, length = 80)
+    private String mimeType;
+
+    @Column(columnDefinition = "TEXT", nullable = false)
+    private String dataUrl;
+
+    @Column(nullable = false)
+    private int sizeBytes;
+
+    @Column(nullable = false)
+    private Instant uploadedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (uploadedAt == null) uploadedAt = Instant.now();
+    }
+
+    public String getDocumentId() { return documentId; }
+    public void setDocumentId(String documentId) { this.documentId = documentId; }
+    public String getUserId() { return userId; }
+    public void setUserId(String userId) { this.userId = userId; }
+    public String getVendorRole() { return vendorRole; }
+    public void setVendorRole(String vendorRole) { this.vendorRole = vendorRole; }
+    public String getFileName() { return fileName; }
+    public void setFileName(String fileName) { this.fileName = fileName; }
+    public String getMimeType() { return mimeType; }
+    public void setMimeType(String mimeType) { this.mimeType = mimeType; }
+    public String getDataUrl() { return dataUrl; }
+    public void setDataUrl(String dataUrl) { this.dataUrl = dataUrl; }
+    public int getSizeBytes() { return sizeBytes; }
+    public void setSizeBytes(int sizeBytes) { this.sizeBytes = sizeBytes; }
+    public Instant getUploadedAt() { return uploadedAt; }
+    public void setUploadedAt(Instant uploadedAt) { this.uploadedAt = uploadedAt; }
+}

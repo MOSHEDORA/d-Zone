@@ -1,0 +1,560 @@
+package com.dzone.app.service;
+
+import com.dzone.app.config.AppProperties;
+import com.dzone.app.model.*;
+import com.dzone.app.repository.*;
+import com.dzone.app.security.AuthHelper;
+import com.dzone.app.security.AuthUserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.*;
+
+@Service
+public class StoreService {
+
+    private final AppUserRepository userRepo;
+    private final CartItemRepository cartRepo;
+    private final WishlistItemRepository wishlistRepo;
+    private final SellerStoreRepository sellerRepo;
+    private final SellerPayoutAccountRepository payoutAccountRepo;
+    private final ProductRepository productRepo;
+    private final ProductImageRepository imageRepo;
+    private final OrderRepository orderRepo;
+    private final PayoutRepository payoutRepo;
+    private final EmployeeRepository employeeRepo;
+    private final FinanceEntryRepository financeRepo;
+    private final RealtimeEventService sse;
+    private final AppProperties properties;
+
+    public StoreService(
+            AppUserRepository userRepo,
+            CartItemRepository cartRepo,
+            WishlistItemRepository wishlistRepo,
+            SellerStoreRepository sellerRepo,
+            SellerPayoutAccountRepository payoutAccountRepo,
+            ProductRepository productRepo,
+            ProductImageRepository imageRepo,
+            OrderRepository orderRepo,
+            PayoutRepository payoutRepo,
+            EmployeeRepository employeeRepo,
+            FinanceEntryRepository financeRepo,
+            RealtimeEventService sse,
+            AppProperties properties
+    ) {
+        this.userRepo = userRepo;
+        this.cartRepo = cartRepo;
+        this.wishlistRepo = wishlistRepo;
+        this.sellerRepo = sellerRepo;
+        this.payoutAccountRepo = payoutAccountRepo;
+        this.productRepo = productRepo;
+        this.imageRepo = imageRepo;
+        this.orderRepo = orderRepo;
+        this.payoutRepo = payoutRepo;
+        this.employeeRepo = employeeRepo;
+        this.financeRepo = financeRepo;
+        this.sse = sse;
+        this.properties = properties;
+    }
+
+    public AppUserEntity getProfile(String uid) {
+        return userRepo.findById(uid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User profile not found."));
+    }
+
+    public AppUserEntity ensureAndSaveProfile(AuthUserPrincipal principal, Map<String, Object> body) {
+        AppUserEntity user = userRepo.findById(principal.uid()).orElseGet(() -> {
+            AppUserEntity u = new AppUserEntity();
+            u.setUid(principal.uid());
+            u.setEmail(principal.email());
+            u.setDisplayName(principal.displayName().isBlank() ? "D-Zone Member" : principal.displayName());
+            u.setEmailVerified(principal.emailVerified());
+            return u;
+        });
+        if (body.containsKey("displayName") && body.get("displayName") != null) {
+            String dn = String.valueOf(body.get("displayName")).trim();
+            if (!dn.isEmpty()) user.setDisplayName(clamp(dn, 80));
+        }
+        if (body.containsKey("email") && body.get("email") != null) {
+            String em = String.valueOf(body.get("email")).trim().toLowerCase();
+            if (em.contains("@")) user.setEmail(clamp(em, 160));
+        }
+        if (body.containsKey("phone")) user.setPhone(clamp(str(body.get("phone")), 24));
+        if (body.containsKey("addressLine")) user.setAddressLine(clamp(str(body.get("addressLine")), 200));
+        if (body.containsKey("city")) user.setCity(clamp(str(body.get("city")), 80));
+        if (body.containsKey("postalCode")) user.setPostalCode(clamp(str(body.get("postalCode")), 16));
+        if (body.containsKey("accountMode")) {
+            String mode = str(body.get("accountMode"));
+            user.setAccountMode("seller".equalsIgnoreCase(mode) ? "seller" : "buyer");
+        }
+        AppUserEntity saved = userRepo.save(user);
+        sse.publish("profile", saved.getUid());
+        return saved;
+    }
+
+    public SellerStoreEntity saveSellerStore(AuthUserPrincipal principal, Map<String, Object> body) {
+        String storeName = clamp(str(body.get("storeName")), 80);
+        String city = clamp(str(body.get("city")), 80);
+        if (storeName.length() < 2) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Store name must be at least 2 characters.");
+        if (city.length() < 2) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Store city must be at least 2 characters.");
+
+        SellerStoreEntity store = sellerRepo.findById(principal.uid()).orElseGet(() -> {
+            SellerStoreEntity s = new SellerStoreEntity();
+            s.setSellerId(principal.uid());
+            return s;
+        });
+        store.setStoreName(storeName);
+        store.setTagline(clamp(str(body.get("tagline")), 160));
+        store.setCategoryFocus(clamp(strOr(body.get("categoryFocus"), "Multi-Category Superstore"), 64));
+        store.setCity(city);
+        store.setGstVerified(Boolean.TRUE.equals(body.get("gstVerified")));
+        if (body.get("registeredCategories") instanceof List<?> rawCats) {
+            List<String> cats = rawCats.stream().map(String::valueOf).map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(12).toList();
+            if (!cats.isEmpty()) store.setRegisteredCategories(new ArrayList<>(cats));
+        }
+        if (store.getRegisteredCategories().isEmpty()) {
+            store.setRegisteredCategories(new ArrayList<>(List.of("Apparel & Fashion")));
+        }
+        SellerStoreEntity saved = sellerRepo.save(store);
+        sse.publish("seller", principal.uid());
+        return saved;
+    }
+
+    public SellerStoreEntity registerSellerCategories(AuthUserPrincipal principal, List<String> categories) {
+        SellerStoreEntity store = sellerRepo.findById(principal.uid())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Create your seller store first."));
+        List<String> clean = categories.stream().map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(12).toList();
+        if (clean.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select at least one category.");
+        store.setRegisteredCategories(new ArrayList<>(clean));
+        SellerStoreEntity saved = sellerRepo.save(store);
+        sse.publish("seller", principal.uid());
+        return saved;
+    }
+
+    public SellerPayoutAccountEntity savePayoutAccount(AuthUserPrincipal principal, Map<String, Object> body) {
+        if (sellerRepo.findById(principal.uid()).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Register a seller store first.");
+        }
+        SellerPayoutAccountEntity acc = payoutAccountRepo.findById(principal.uid()).orElseGet(() -> {
+            SellerPayoutAccountEntity a = new SellerPayoutAccountEntity();
+            a.setSellerId(principal.uid());
+            return a;
+        });
+        String beneficiary = clamp(str(body.get("beneficiaryName")), 80);
+        String bankName = clamp(str(body.get("bankName")), 80);
+        String last4 = clamp(str(body.get("accountLast4")).replaceAll("\\D", ""), 4);
+        String ifsc = clamp(str(body.get("ifscCode")).toUpperCase(), 16);
+        if (beneficiary.length() < 2 || bankName.length() < 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Beneficiary and bank name are required.");
+        }
+        if (last4.length() != 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Account last 4 digits must be 4 numbers.");
+        }
+        acc.setBeneficiaryName(beneficiary);
+        acc.setBankName(bankName);
+        acc.setAccountLast4(last4);
+        acc.setIfscCode(ifsc.isEmpty() ? "SBIN0000" : ifsc);
+        acc.setUpiId(clamp(str(body.get("upiId")), 80));
+        acc.setGstNumber(clamp(str(body.get("gstNumber")).toUpperCase(), 20));
+        acc.setSettlementCycle(clamp(strOr(body.get("settlementCycle"), "T+2 Days"), 24));
+        SellerPayoutAccountEntity saved = payoutAccountRepo.save(acc);
+        sse.publish("seller", principal.uid());
+        return saved;
+    }
+
+    public ProductEntity createOrUpdateProduct(AuthUserPrincipal principal, String productIdOpt, Map<String, Object> body) {
+        SellerStoreEntity store = sellerRepo.findById(principal.uid())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Only registered sellers can list products."));
+        boolean isUpdate = productIdOpt != null && !productIdOpt.isBlank();
+        ProductEntity p;
+        if (isUpdate) {
+            p = productRepo.findById(productIdOpt)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+            if (!p.getSellerId().equals(principal.uid())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only update your own products.");
+            }
+        } else {
+            p = new ProductEntity();
+            p.setProductId(strOr(body.get("productId"), genId("prod")));
+            p.setSellerId(principal.uid());
+            p.setStoreName(store.getStoreName());
+        }
+
+        if (body.containsKey("title")) p.setTitle(clamp(str(body.get("title")), 120));
+        if (body.containsKey("brand")) p.setBrand(clamp(str(body.get("brand")), 60));
+        if (body.containsKey("category")) p.setCategory(clamp(str(body.get("category")), 64));
+        if (body.containsKey("subCategory")) p.setSubCategory(clamp(str(body.get("subCategory")), 60));
+        if (body.containsKey("description")) p.setDescription(clamp(str(body.get("description")), 1000));
+        if (body.containsKey("price")) p.setPrice(Math.max(1, num(body.get("price"), 1)));
+        if (body.containsKey("mrp")) p.setMrp(Math.max(p.getPrice(), num(body.get("mrp"), p.getPrice())));
+        if (body.containsKey("color")) p.setColor(clamp(strOr(body.get("color"), "Standard"), 40));
+        if (body.containsKey("fabric")) p.setFabric(clamp(strOr(body.get("fabric"), "Standard"), 60));
+        if (body.containsKey("status")) {
+            String st = str(body.get("status"));
+            p.setStatus("paused".equalsIgnoreCase(st) ? "paused" : "active");
+        }
+
+        if (body.get("sizeStock") instanceof Map<?, ?> rawMap) {
+            Map<String, Integer> sizeStock = new LinkedHashMap<>();
+            List<String> sizes = new ArrayList<>();
+            int total = 0;
+            for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                String sz = String.valueOf(entry.getKey());
+                int q = Math.max(0, intVal(entry.getValue(), 0));
+                sizeStock.put(sz, q);
+                if (q > 0) sizes.add(sz);
+                total += q;
+            }
+            p.setSizeStock(sizeStock);
+            if (!sizes.isEmpty()) p.setSizes(sizes);
+            p.setStock(total);
+        } else if (body.containsKey("stock")) {
+            p.setStock(Math.max(0, intVal(body.get("stock"), 0)));
+        }
+
+        if (body.get("sizes") instanceof List<?> rawSizes && p.getSizes().isEmpty()) {
+            p.setSizes(rawSizes.stream().map(String::valueOf).toList());
+        }
+        if (p.getSizes().isEmpty()) {
+            p.setSizes(new ArrayList<>(List.of("Standard")));
+        }
+
+        if (body.get("imageUrls") instanceof List<?> rawImgs) {
+            List<String> imgs = rawImgs.stream().map(String::valueOf).map(String::trim).filter(s -> !s.isEmpty()).limit(6).toList();
+            if (!imgs.isEmpty()) {
+                p.setImageUrls(new ArrayList<>(imgs));
+                p.setImageUrl(imgs.get(0));
+            }
+        }
+        if (body.containsKey("imageUrl") && (p.getImageUrl() == null || p.getImageUrl().isBlank())) {
+            p.setImageUrl(clamp(str(body.get("imageUrl")), 500));
+        }
+        if (p.getImageUrl() == null || p.getImageUrl().isBlank()) {
+            p.setImageUrl("https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80");
+        }
+        if (p.getImageUrls().isEmpty()) {
+            p.setImageUrls(new ArrayList<>(List.of(p.getImageUrl())));
+        }
+
+        ProductEntity saved = productRepo.save(p);
+        sse.publish("products", null);
+        return saved;
+    }
+
+    public ProductImageEntity uploadProductImage(AuthUserPrincipal principal, Map<String, Object> body) {
+        String dataUrl = str(body.get("dataUrl"));
+        if (!dataUrl.startsWith("data:image/")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image data URL.");
+        }
+        ProductImageEntity img = new ProductImageEntity();
+        img.setImageId(strOr(body.get("imageId"), genId("img")));
+        img.setSellerId(principal.uid());
+        img.setFileName(clamp(strOr(body.get("fileName"), "product.jpg"), 120));
+        img.setMimeType(clamp(strOr(body.get("mimeType"), "image/jpeg"), 40));
+        img.setDataUrl(dataUrl);
+        img.setSizeBytes(dataUrl.length());
+        return imageRepo.save(img);
+    }
+
+    public CartItemEntity addOrIncrementCart(AuthUserPrincipal principal, Map<String, Object> body) {
+        String productId = str(body.get("productId"));
+        String size = strOr(body.get("size"), "Standard");
+        int qty = Math.max(1, intVal(body.get("quantity"), 1));
+        ProductEntity product = productRepo.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+
+        String cartItemId = productId + "__" + size.replaceAll("[^a-zA-Z0-9_\\-]", "_");
+        CartItemEntity item = cartRepo.findById(principal.uid() + "__" + cartItemId).orElse(null);
+        if (item != null) {
+            item.setQuantity(Math.min(20, item.getQuantity() + qty));
+        } else {
+            item = new CartItemEntity();
+            item.setCartItemId(principal.uid() + "__" + cartItemId);
+            item.setUserId(principal.uid());
+            item.setProductId(product.getProductId());
+            item.setSellerId(product.getSellerId());
+            item.setStoreName(product.getStoreName());
+            item.setTitle(product.getTitle());
+            item.setBrand(product.getBrand());
+            item.setImageUrl(product.getImageUrl());
+            item.setSize(size);
+            item.setColor(product.getColor());
+            item.setPrice(product.getPrice());
+            item.setMrp(product.getMrp());
+            item.setQuantity(Math.min(20, qty));
+        }
+        CartItemEntity saved = cartRepo.save(item);
+        sse.publish("cart", principal.uid());
+        return saved;
+    }
+
+    public CartItemEntity updateCartQty(AuthUserPrincipal principal, String cartItemId, int quantity) {
+        CartItemEntity item = cartRepo.findById(cartItemId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cart item not found."));
+        if (!item.getUserId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your cart item.");
+        }
+        if (quantity <= 0) {
+            cartRepo.delete(item);
+            sse.publish("cart", principal.uid());
+            return null;
+        }
+        item.setQuantity(Math.min(20, quantity));
+        CartItemEntity saved = cartRepo.save(item);
+        sse.publish("cart", principal.uid());
+        return saved;
+    }
+
+    @Transactional
+    public boolean toggleWishlist(AuthUserPrincipal principal, Map<String, Object> body) {
+        String productId = str(body.get("productId"));
+        String wishId = principal.uid() + "__" + productId;
+        Optional<WishlistItemEntity> existing = wishlistRepo.findById(wishId);
+        if (existing.isPresent()) {
+            wishlistRepo.delete(existing.get());
+            sse.publish("wishlist", principal.uid());
+            return false;
+        }
+        ProductEntity product = productRepo.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+        WishlistItemEntity item = new WishlistItemEntity();
+        item.setWishlistId(wishId);
+        item.setUserId(principal.uid());
+        item.setProductId(productId);
+        item.setTitle(product.getTitle());
+        item.setBrand(product.getBrand());
+        item.setCategory(product.getCategory());
+        item.setPrice(product.getPrice());
+        item.setMrp(product.getMrp());
+        item.setImageUrl(product.getImageUrl());
+        wishlistRepo.save(item);
+        sse.publish("wishlist", principal.uid());
+        return true;
+    }
+
+    @Transactional
+    public List<Map<String, Object>> checkout(AuthUserPrincipal principal, Map<String, Object> body) {
+        List<CartItemEntity> cart = cartRepo.findByUserId(principal.uid());
+        if (cart.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your shopping bag is empty.");
+        }
+        String buyerName = clamp(strOr(body.get("buyerName"), principal.displayName()), 80);
+        String buyerPhone = clamp(str(body.get("buyerPhone")), 24);
+        String shippingAddress = clamp(str(body.get("shippingAddress")), 200);
+        String shippingCity = clamp(str(body.get("shippingCity")), 80);
+        String shippingPostalCode = clamp(str(body.get("shippingPostalCode")), 16);
+        String paymentMethod = clamp(strOr(body.get("paymentMethod"), "COD").toUpperCase(), 16);
+        if (buyerPhone.length() < 6 || shippingAddress.length() < 4 || shippingCity.length() < 2) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Complete shipping phone, address, and city are required.");
+        }
+
+        double feeRate = properties.getCommerce().getPlatformFeeRate();
+        List<Map<String, Object>> createdSummaries = new ArrayList<>();
+
+        for (CartItemEntity ci : cart) {
+            ProductEntity prod = productRepo.findById(ci.getProductId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product no longer exists: " + ci.getTitle()));
+            if (!"active".equals(prod.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prod.getTitle() + " is currently paused.");
+            }
+            Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
+            int sizeAvail = ss.getOrDefault(ci.getSize(), prod.getStock());
+            if (prod.getStock() < ci.getQuantity() || sizeAvail < ci.getQuantity()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient stock for " + prod.getTitle() + " (" + ci.getSize() + ").");
+            }
+            if (ss.containsKey(ci.getSize())) {
+                ss.put(ci.getSize(), Math.max(0, sizeAvail - ci.getQuantity()));
+                prod.setSizeStock(ss);
+            }
+            prod.setStock(Math.max(0, prod.getStock() - ci.getQuantity()));
+            prod.setSoldCount(prod.getSoldCount() + ci.getQuantity());
+
+            double unitPrice = prod.getPrice();
+            double totalAmount = Math.round(unitPrice * ci.getQuantity() * 100.0) / 100.0;
+            double platformFee = Math.round(totalAmount * feeRate * 100.0) / 100.0;
+            double sellerNet = Math.round((totalAmount - platformFee) * 100.0) / 100.0;
+
+            String orderId = genId("ord");
+            String orderNumber = "DZ-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+            prod.setLastOrderId(orderId);
+            productRepo.save(prod);
+
+            OrderEntity order = new OrderEntity();
+            order.setOrderId(orderId);
+            order.setOrderNumber(orderNumber);
+            order.setBuyerId(principal.uid());
+            order.setBuyerName(buyerName);
+            order.setBuyerPhone(buyerPhone);
+            order.setShippingAddress(shippingAddress);
+            order.setShippingCity(shippingCity);
+            order.setShippingPostalCode(shippingPostalCode);
+            order.setSellerId(prod.getSellerId());
+            order.setStoreName(prod.getStoreName());
+            order.setProductId(prod.getProductId());
+            order.setProductTitle(prod.getTitle());
+            order.setProductImage(prod.getImageUrl());
+            order.setSize(ci.getSize());
+            order.setQuantity(ci.getQuantity());
+            order.setUnitPrice(unitPrice);
+            order.setTotalAmount(totalAmount);
+            order.setPlatformFee(platformFee);
+            order.setSellerNetAmount(sellerNet);
+            order.setPaymentMethod(paymentMethod);
+            order.setStatus("placed");
+            order.setTrackingCode("");
+            orderRepo.save(order);
+
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("orderId", orderId);
+            summary.put("orderNumber", orderNumber);
+            summary.put("sellerId", prod.getSellerId());
+            summary.put("storeName", prod.getStoreName());
+            summary.put("productId", prod.getProductId());
+            summary.put("productTitle", prod.getTitle());
+            summary.put("size", ci.getSize());
+            summary.put("quantity", ci.getQuantity());
+            summary.put("totalAmount", totalAmount);
+            createdSummaries.add(summary);
+        }
+
+        cartRepo.deleteByUserId(principal.uid());
+        sse.publish("orders", null);
+        sse.publish("products", null);
+        sse.publish("cart", principal.uid());
+        return createdSummaries;
+    }
+
+    @Transactional
+    public OrderEntity advanceOrderStatus(AuthUserPrincipal principal, String orderId, String nextStatus, String trackingCode) {
+        OrderEntity order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        AuthHelper.CallerAccess access = null;
+        if (!order.getSellerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can advance fulfillment.");
+        }
+        if ("delivered".equals(order.getStatus()) || "cancelled".equals(order.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Terminal orders cannot be modified.");
+        }
+        order.setStatus(nextStatus);
+        if (trackingCode != null && !trackingCode.isBlank()) {
+            order.setTrackingCode(clamp(trackingCode, 40));
+        }
+        OrderEntity saved = orderRepo.save(order);
+        sse.publish("orders", null);
+        return saved;
+    }
+
+    @Transactional
+    public OrderEntity cancelOrderByBuyer(AuthUserPrincipal principal, String orderId) {
+        OrderEntity order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        if (!order.getBuyerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the buyer can cancel this order.");
+        }
+        if (!"placed".equals(order.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only newly placed orders can be cancelled.");
+        }
+        order.setStatus("cancelled");
+        OrderEntity saved = orderRepo.save(order);
+
+        productRepo.findById(order.getProductId()).ifPresent(prod -> {
+            prod.setStock(prod.getStock() + order.getQuantity());
+            prod.setSoldCount(Math.max(0, prod.getSoldCount() - order.getQuantity()));
+            Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
+            if (ss.containsKey(order.getSize())) {
+                ss.put(order.getSize(), ss.get(order.getSize()) + order.getQuantity());
+                prod.setSizeStock(ss);
+            }
+            productRepo.save(prod);
+        });
+
+        sse.publish("orders", null);
+        sse.publish("products", null);
+        return saved;
+    }
+
+    public PayoutEntity requestPayout(AuthUserPrincipal principal, Map<String, Object> body) {
+        if (sellerRepo.findById(principal.uid()).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Seller store required.");
+        }
+        double amount = num(body.get("amount"), 0);
+        if (amount <= 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payout amount must be positive.");
+        PayoutEntity p = new PayoutEntity();
+        p.setPayoutId(genId("pay"));
+        p.setSellerId(principal.uid());
+        p.setAmount(amount);
+        p.setMethod(clamp(strOr(body.get("method"), "Bank Transfer"), 32));
+        p.setDestinationMasked(clamp(strOr(body.get("destinationMasked"), "Bank A/C"), 80));
+        p.setReferenceNo("PAY-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase());
+        p.setStatus("requested");
+        p.setNote(clamp(str(body.get("note")), 160));
+        PayoutEntity saved = payoutRepo.save(p);
+        sse.publish("payouts", principal.uid());
+        return saved;
+    }
+
+    public PayoutEntity updatePayoutStatus(String payoutId, String status) {
+        PayoutEntity p = payoutRepo.findById(payoutId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payout not found."));
+        if ("settled".equals(p.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Settled payouts cannot be modified.");
+        }
+        p.setStatus(status);
+        PayoutEntity saved = payoutRepo.save(p);
+        sse.publish("payouts", p.getSellerId());
+        return saved;
+    }
+
+    public EmployeeEntity saveEmployee(String empIdOpt, Map<String, Object> body) {
+        EmployeeEntity emp = (empIdOpt != null && !empIdOpt.isBlank())
+                ? employeeRepo.findById(empIdOpt).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee not found."))
+                : new EmployeeEntity();
+        if (emp.getEmployeeId() == null) emp.setEmployeeId(genId("emp"));
+        if (body.containsKey("fullName")) emp.setFullName(clamp(str(body.get("fullName")), 80));
+        if (body.containsKey("email")) emp.setEmail(clamp(str(body.get("email")).toLowerCase(), 160));
+        if (body.containsKey("phone")) emp.setPhone(clamp(str(body.get("phone")), 24));
+        if (body.containsKey("roleTitle")) emp.setRoleTitle(clamp(str(body.get("roleTitle")), 80));
+        if (body.containsKey("department")) emp.setDepartment(clamp(strOr(body.get("department"), "Operations"), 60));
+        if (body.containsKey("monthlySalary")) emp.setMonthlySalary(Math.max(0, num(body.get("monthlySalary"), 0)));
+        if (body.containsKey("status")) emp.setStatus(clamp(strOr(body.get("status"), "active"), 24));
+        if (body.containsKey("joinedDate")) emp.setJoinedDate(clamp(strOr(body.get("joinedDate"), "2026-01-01"), 20));
+        if (body.containsKey("notes")) emp.setNotes(clamp(str(body.get("notes")), 240));
+        EmployeeEntity saved = employeeRepo.save(emp);
+        sse.publish("admin", null);
+        return saved;
+    }
+
+    public FinanceEntryEntity createFinanceEntry(Map<String, Object> body) {
+        FinanceEntryEntity f = new FinanceEntryEntity();
+        f.setEntryId(genId("fin"));
+        f.setType(clamp(strOr(body.get("type"), "expense"), 24));
+        f.setCategory(clamp(strOr(body.get("category"), "Other"), 60));
+        f.setAmount(Math.max(0, num(body.get("amount"), 0)));
+        f.setAccountName(clamp(strOr(body.get("accountName"), "Bank"), 24));
+        f.setCounterparty(clamp(str(body.get("counterparty")), 100));
+        f.setRelatedUserId(clamp(str(body.get("relatedUserId")), 128));
+        f.setEntryDate(clamp(strOr(body.get("entryDate"), "2026-01-01"), 20));
+        f.setNotes(clamp(str(body.get("notes")), 240));
+        FinanceEntryEntity saved = financeRepo.save(f);
+        sse.publish("admin", null);
+        return saved;
+    }
+
+    private String genId(String prefix) {
+        return prefix + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    }
+
+    private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
+    private String strOr(Object o, String fb) { String s = str(o); return s.isEmpty() ? fb : s; }
+    private String clamp(String s, int max) { return s.length() <= max ? s : s.substring(0, max); }
+    private double num(Object o, double fb) {
+        if (o instanceof Number n) return n.doubleValue();
+        try { return o == null ? fb : Double.parseDouble(String.valueOf(o)); } catch (Exception e) { return fb; }
+    }
+    private int intVal(Object o, int fb) {
+        if (o instanceof Number n) return n.intValue();
+        try { return o == null ? fb : Integer.parseInt(String.valueOf(o)); } catch (Exception e) { return fb; }
+    }
+}

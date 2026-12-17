@@ -1,0 +1,100 @@
+package com.dzone.app.security;
+
+import com.dzone.app.config.AppProperties;
+import com.dzone.app.model.AdminRecordEntity;
+import com.dzone.app.model.EmployeeEntity;
+import com.dzone.app.repository.AdminRecordRepository;
+import com.dzone.app.repository.EmployeeRepository;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+
+import java.util.*;
+
+@Component
+public class AuthHelper {
+
+    private final AdminRecordRepository adminRepo;
+    private final EmployeeRepository employeeRepo;
+    private final AppProperties properties;
+
+    public AuthHelper(AdminRecordRepository adminRepo, EmployeeRepository employeeRepo, AppProperties properties) {
+        this.adminRepo = adminRepo;
+        this.employeeRepo = employeeRepo;
+        this.properties = properties;
+    }
+
+    public record CallerAccess(
+            boolean isAdmin,
+            boolean isPrimaryAdmin,
+            boolean isEmployee,
+            EmployeeEntity employeeRecord,
+            List<String> adminEmails
+    ) {}
+
+    public AuthUserPrincipal requirePrincipal() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof AuthUserPrincipal principal)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required.");
+        }
+        return principal;
+    }
+
+    public Optional<AuthUserPrincipal> optionalPrincipal() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof AuthUserPrincipal principal) {
+            return Optional.of(principal);
+        }
+        return Optional.empty();
+    }
+
+    public CallerAccess resolveAccess(AuthUserPrincipal principal) {
+        String email = principal.email() == null ? "" : principal.email().trim().toLowerCase();
+        String primary = properties.getAccess().getPrimaryAdminEmail().trim().toLowerCase();
+
+        Set<String> admins = new LinkedHashSet<>();
+        if (!primary.isBlank()) admins.add(primary);
+        if (properties.getAccess().getAdditionalAdminEmails() != null) {
+            for (String extra : properties.getAccess().getAdditionalAdminEmails().split(",")) {
+                String clean = extra.trim().toLowerCase();
+                if (!clean.isBlank()) admins.add(clean);
+            }
+        }
+        for (AdminRecordEntity rec : adminRepo.findAll()) {
+            if (rec.getEmail() != null && !rec.getEmail().isBlank()) {
+                admins.add(rec.getEmail().trim().toLowerCase());
+            }
+        }
+
+        boolean isPrimaryAdmin = !email.isBlank() && email.equals(primary);
+        boolean isAdmin = !email.isBlank() && admins.contains(email);
+
+        EmployeeEntity emp = null;
+        if (!email.isBlank()) {
+            emp = employeeRepo.findFirstByEmailIgnoreCase(email).orElse(null);
+        }
+        boolean isEmployee = isAdmin || (emp != null && !"inactive".equalsIgnoreCase(emp.getStatus()));
+
+        return new CallerAccess(isAdmin, isPrimaryAdmin, isEmployee, emp, new ArrayList<>(admins));
+    }
+
+    public CallerAccess requireAdmin() {
+        AuthUserPrincipal principal = requirePrincipal();
+        CallerAccess access = resolveAccess(principal);
+        if (!access.isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin access required.");
+        }
+        return access;
+    }
+
+    public CallerAccess requireStaff() {
+        AuthUserPrincipal principal = requirePrincipal();
+        CallerAccess access = resolveAccess(principal);
+        if (!access.isAdmin() && !access.isEmployee()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Employee or Admin access required.");
+        }
+        return access;
+    }
+}

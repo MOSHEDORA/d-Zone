@@ -1,0 +1,529 @@
+package com.dzone.app.service;
+
+import com.dzone.app.config.AppProperties;
+import com.dzone.app.model.GeoBroadcastEntity;
+import com.dzone.app.model.VendorLocationEntity;
+import com.dzone.app.repository.GeoBroadcastRepository;
+import com.dzone.app.repository.VendorLocationRepository;
+import com.dzone.app.security.AuthUserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.*;
+
+@Service
+public class GeoDispatchService {
+
+    private static final Map<String, double[]> INDIAN_CITY_COORDS = Map.ofEntries(
+            Map.entry("bengaluru", new double[]{12.9716, 77.5946}),
+            Map.entry("bangalore", new double[]{12.9716, 77.5946}),
+            Map.entry("mumbai", new double[]{19.0760, 72.8777}),
+            Map.entry("delhi", new double[]{28.6139, 77.2090}),
+            Map.entry("new delhi", new double[]{28.6139, 77.2090}),
+            Map.entry("hyderabad", new double[]{17.3850, 78.4867}),
+            Map.entry("chennai", new double[]{13.0827, 80.2707}),
+            Map.entry("kolkata", new double[]{22.5726, 88.3639}),
+            Map.entry("pune", new double[]{18.5204, 73.8567}),
+            Map.entry("ahmedabad", new double[]{23.0225, 72.5714}),
+            Map.entry("jaipur", new double[]{26.9124, 75.7873}),
+            Map.entry("surat", new double[]{21.1702, 72.8311}),
+            Map.entry("lucknow", new double[]{26.8467, 80.9462}),
+            Map.entry("kochi", new double[]{9.9312, 76.2673}),
+            Map.entry("visakhapatnam", new double[]{17.6868, 83.2185}),
+            Map.entry("vizag", new double[]{17.6868, 83.2185}),
+            Map.entry("indore", new double[]{22.7196, 75.8577}),
+            Map.entry("chandigarh", new double[]{30.7333, 76.7794}),
+            Map.entry("gurugram", new double[]{28.4595, 77.0266}),
+            Map.entry("noida", new double[]{28.5355, 77.3910})
+    );
+
+    private final VendorLocationRepository locationRepo;
+    private final GeoBroadcastRepository broadcastRepo;
+    private final RealtimeEventService sse;
+    private final AppProperties properties;
+
+    public GeoDispatchService(
+            VendorLocationRepository locationRepo,
+            GeoBroadcastRepository broadcastRepo,
+            RealtimeEventService sse,
+            AppProperties properties
+    ) {
+        this.locationRepo = locationRepo;
+        this.broadcastRepo = broadcastRepo;
+        this.sse = sse;
+        this.properties = properties;
+    }
+
+    public Map<String, Object> locate(String city, String postalCode, String areaName) {
+        String apiKey = properties.getGeo().getGoogleMapsApiKey();
+        String queryStr = String.join(", ", java.util.stream.Stream.of(areaName, city, postalCode)
+                .filter(s -> s != null && !s.isBlank())
+                .map(String::trim)
+                .toList());
+        if (apiKey != null && !apiKey.isBlank() && !queryStr.isBlank()) {
+            try {
+                String url = "https://maps.googleapis.com/maps/api/geocode/json?address="
+                        + java.net.URLEncoder.encode(queryStr, java.nio.charset.StandardCharsets.UTF_8)
+                        + "&components=country:IN&language=en&region=in&key="
+                        + java.net.URLEncoder.encode(apiKey, java.nio.charset.StandardCharsets.UTF_8);
+                var client = java.net.http.HttpClient.newHttpClient();
+                var req = java.net.http.HttpRequest.newBuilder().uri(java.net.URI.create(url)).GET().build();
+                var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
+                    if ("OK".equals(json.path("status").asText()) && json.path("results").size() > 0) {
+                        var first = json.path("results").get(0);
+                        double gLat = first.path("geometry").path("location").path("lat").asDouble();
+                        double gLng = first.path("geometry").path("location").path("lng").asDouble();
+                        String formatted = first.path("formatted_address").asText("");
+                        if (Math.abs(gLat) > 0.001 || Math.abs(gLng) > 0.001) {
+                            Map<String, Object> out = new LinkedHashMap<>();
+                            out.put("lat", gLat);
+                            out.put("lng", gLng);
+                            out.put("city", (city == null || city.isBlank()) ? "India" : city.trim());
+                            out.put("postalCode", postalCode == null ? "" : postalCode.trim());
+                            out.put("areaName", areaName == null ? "" : areaName.trim());
+                            out.put("formattedAddress", formatted);
+                            out.put("source", "google_maps");
+                            out.put("label", formatted);
+                            return out;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        String key = city == null ? "" : city.trim().toLowerCase();
+        double[] coords = INDIAN_CITY_COORDS.getOrDefault(key, new double[]{12.9716, 77.5946});
+        String resolvedCity = (city == null || city.isBlank()) ? "Bengaluru" : city.trim();
+        String resolvedPin = (postalCode == null || postalCode.isBlank()) ? "560001" : postalCode.trim();
+        String resolvedArea = (areaName == null || areaName.isBlank()) ? resolvedCity : areaName.trim();
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("lat", coords[0]);
+        out.put("lng", coords[1]);
+        out.put("city", resolvedCity);
+        out.put("postalCode", resolvedPin);
+        out.put("areaName", resolvedArea);
+        out.put("formattedAddress", resolvedArea + ", " + resolvedCity + " - " + resolvedPin);
+        out.put("source", "city_lookup");
+        out.put("label", resolvedCity);
+        return out;
+    }
+
+    public Map<String, Object> reverseGeocode(double lat, double lng) {
+        try {
+            String url = "https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat="
+                    + lat + "&lon=" + lng;
+            var client = java.net.http.HttpClient.newHttpClient();
+            var req = java.net.http.HttpRequest.newBuilder()
+                    .uri(java.net.URI.create(url))
+                    .header("User-Agent", "DZoneMarketplace/1.0")
+                    .timeout(java.time.Duration.ofSeconds(3))
+                    .GET()
+                    .build();
+            var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() == 200) {
+                var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
+                var addr = json.path("address");
+                String city = addr.path("city").asText(addr.path("town").asText(addr.path("village").asText(addr.path("state_district").asText(""))));
+                String pin = addr.path("postcode").asText("");
+                String area = addr.path("suburb").asText(addr.path("neighbourhood").asText(addr.path("road").asText("")));
+                if (!city.isBlank() || !pin.isBlank()) {
+                    return Map.of(
+                            "city", city,
+                            "postalCode", pin,
+                            "areaName", area,
+                            "formattedAddress", json.path("display_name").asText(""),
+                            "source", "nominatim"
+                    );
+                }
+            }
+        } catch (Exception ignored) {}
+
+        String bestCity = "Bengaluru";
+        double bestDist = Double.MAX_VALUE;
+        for (Map.Entry<String, double[]> e : INDIAN_CITY_COORDS.entrySet()) {
+            double d = ServiceMarketplaceService.haversineKm(lat, lng, e.getValue()[0], e.getValue()[1]);
+            if (d < bestDist) {
+                bestDist = d;
+                bestCity = Character.toUpperCase(e.getKey().charAt(0)) + e.getKey().substring(1);
+            }
+        }
+        return Map.of(
+                "city", bestCity,
+                "postalCode", "560001",
+                "areaName", bestCity + " Central",
+                "formattedAddress", bestCity + ", India",
+                "source", "city_lookup"
+        );
+    }
+
+    public VendorLocationEntity upsertVendorLocation(AuthUserPrincipal principal, Map<String, Object> body) {
+        String vendorType = "seller".equals(str(body.get("vendorType"))) ? "seller" : "service_provider";
+        String id = principal.uid() + ":" + vendorType;
+        VendorLocationEntity loc = locationRepo.findById(id).orElseGet(() -> {
+            VendorLocationEntity e = new VendorLocationEntity();
+            e.setId(id);
+            e.setVendorId(principal.uid());
+            e.setVendorType(vendorType);
+            return e;
+        });
+
+        String city = strOr(body.get("city"), "Bengaluru");
+        double lat = num(body.get("lat"), 0);
+        double lng = num(body.get("lng"), 0);
+        boolean hasCoords = Boolean.TRUE.equals(body.get("hasCoords")) || Math.abs(lat) > 0.001;
+        if (!hasCoords) {
+            Map<String, Object> resolved = locate(city, str(body.get("postalCode")), str(body.get("areaName")));
+            lat = ((Number) resolved.get("lat")).doubleValue();
+            lng = ((Number) resolved.get("lng")).doubleValue();
+            hasCoords = true;
+            loc.setCoordsSource("city_lookup");
+        } else {
+            loc.setCoordsSource("gps");
+        }
+
+        loc.setBusinessName(strOr(body.get("businessName"), "D-Zone Partner"));
+        loc.setOwnerName(strOr(body.get("ownerName"), principal.displayName()));
+        loc.setCity(city);
+        loc.setAreaName(strOr(body.get("areaName"), city));
+        loc.setPostalCode(str(body.get("postalCode")));
+        loc.setLat(lat);
+        loc.setLng(lng);
+        loc.setHasCoords(hasCoords);
+        loc.setBaseRadiusKm(Math.max(5, Math.min(120, intVal(body.get("baseRadiusKm"), 15))));
+        if (body.containsKey("isOnline")) loc.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
+        if (body.get("categories") instanceof List<?> cats) {
+            loc.setCategories(new ArrayList<>(cats.stream().map(String::valueOf).toList()));
+        }
+        VendorLocationEntity saved = locationRepo.save(loc);
+        sse.publish("geo", null);
+        return saved;
+    }
+
+    public Map<String, Object> nearbyPreview(String type, String category, String city, String postalCode, Double lat, Double lng) {
+        double rLat = lat != null && Math.abs(lat) > 0.001 ? lat : ((Number) locate(city, postalCode, "").get("lat")).doubleValue();
+        double rLng = lng != null && Math.abs(lng) > 0.001 ? lng : ((Number) locate(city, postalCode, "").get("lng")).doubleValue();
+        String vendorType = "order".equalsIgnoreCase(type) ? "seller" : "service_provider";
+
+        List<VendorLocationEntity> online = locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
+        List<Integer> rings = properties.getGeo().getRingsList();
+        List<Map<String, Object>> buckets = new ArrayList<>();
+        Double nearest = null;
+        int matchedTotal = 0;
+
+        List<Double> dists = new ArrayList<>();
+        for (VendorLocationEntity v : online) {
+            if (category != null && !category.isBlank() && !v.getCategories().isEmpty()
+                    && v.getCategories().stream().noneMatch(c -> c.equalsIgnoreCase(category))) {
+                continue;
+            }
+            double d = ServiceMarketplaceService.haversineKm(rLat, rLng, v.getLat(), v.getLng());
+            dists.add(d);
+            if (nearest == null || d < nearest) nearest = d;
+            matchedTotal++;
+        }
+
+        for (int i = 0; i < rings.size(); i++) {
+            int r = rings.get(i);
+            long count = dists.stream().filter(d -> d <= r).count();
+            buckets.add(Map.of(
+                    "ringIndex", i,
+                    "radiusKm", r,
+                    "label", r >= 1000 ? "All India" : ("Within " + r + " km"),
+                    "vendorCount", count
+            ));
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("resolvedLat", rLat);
+        out.put("resolvedLng", rLng);
+        out.put("coordsSource", lat != null ? "gps" : "city_lookup");
+        out.put("totalOnlineVendors", matchedTotal);
+        out.put("nearestDistanceKm", nearest);
+        out.put("rings", buckets);
+        return out;
+    }
+
+    public Map<String, Object> createBroadcast(AuthUserPrincipal principal, Map<String, Object> body) {
+        String refId = str(body.get("referenceId"));
+        if (refId.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "referenceId is required.");
+
+        List<Integer> rings = properties.getGeo().getRingsList();
+        int firstRadius = rings.isEmpty() ? 5 : rings.get(0);
+        int timeoutSecs = Math.max(10, Math.min(600, intVal(body.get("ringTimeoutSeconds"), properties.getGeo().getRingTimeoutSeconds())));
+
+        String city = strOr(body.get("buyerCity"), "Bengaluru");
+        String pin = str(body.get("buyerPostalCode"));
+        double lat = num(body.get("buyerLat"), 0);
+        double lng = num(body.get("buyerLng"), 0);
+        boolean hasGps = Boolean.TRUE.equals(body.get("buyerHasGps")) || Math.abs(lat) > 0.001;
+        if (!hasGps) {
+            Map<String, Object> loc = locate(city, pin, "");
+            lat = ((Number) loc.get("lat")).doubleValue();
+            lng = ((Number) loc.get("lng")).doubleValue();
+        }
+
+        Instant now = Instant.now();
+        GeoBroadcastEntity gb = new GeoBroadcastEntity();
+        gb.setBroadcastId("geo_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+        gb.setBroadcastType("service".equals(str(body.get("broadcastType"))) ? "service" : "order");
+        gb.setReferenceId(refId);
+        gb.setReferenceNumber(strOr(body.get("referenceNumber"), refId));
+        gb.setCategory(strOr(body.get("category"), "Multi-Category"));
+        gb.setTitle(strOr(body.get("title"), "Customer Request"));
+        gb.setItemSummary(str(body.get("itemSummary")));
+        gb.setAmount(num(body.get("amount"), 0));
+        gb.setPaymentMethod(strOr(body.get("paymentMethod"), "UPI"));
+        gb.setPreferredVendorId(str(body.get("preferredVendorId")));
+        gb.setBuyerId(principal.uid());
+        gb.setBuyerName(strOr(body.get("buyerName"), principal.displayName()));
+        gb.setBuyerPhone(str(body.get("buyerPhone")));
+        gb.setBuyerAddress(str(body.get("buyerAddress")));
+        gb.setBuyerCity(city);
+        gb.setBuyerPostalCode(pin);
+        gb.setBuyerLat(lat);
+        gb.setBuyerLng(lng);
+        gb.setBuyerHasGps(hasGps);
+        gb.setRingsKmRaw(rings.stream().map(String::valueOf).toList());
+        gb.setRingTimeoutSeconds(timeoutSecs);
+        gb.setCurrentRingIndex(0);
+        gb.setCurrentRadiusKm(firstRadius);
+        gb.setNextEscalateAt(now.plusSeconds(timeoutSecs));
+        gb.setAppTeamEscalateAt(now.plusSeconds(properties.getGeo().getAppTeamTimeoutSeconds()));
+        gb.setStatus("searching");
+
+        pingVendorsInRing(gb, 0, firstRadius, now);
+        GeoBroadcastEntity saved = broadcastRepo.save(gb);
+        sse.publish("geo", null);
+        return toDto(saved);
+    }
+
+    public List<Map<String, Object>> listBroadcasts(AuthUserPrincipal principal, boolean isStaff, String scope, String typeFilter) {
+        List<GeoBroadcastEntity> all = broadcastRepo.findAllByOrderByCreatedAtDesc();
+        Instant now = Instant.now();
+        for (GeoBroadcastEntity gb : all) {
+            if ("searching".equals(gb.getStatus()) && gb.getNextEscalateAt() != null && now.isAfter(gb.getNextEscalateAt())) {
+                escalateInternal(gb, false, now);
+            }
+        }
+
+        return all.stream()
+                .filter(gb -> typeFilter == null || typeFilter.isBlank() || typeFilter.equalsIgnoreCase(gb.getBroadcastType()))
+                .filter(gb -> {
+                    if ("all".equalsIgnoreCase(scope) && isStaff) return true;
+                    if ("vendor".equalsIgnoreCase(scope)) {
+                        return principal.uid().equals(gb.getAcceptedByVendorId())
+                                || gb.getPings().stream().anyMatch(p -> principal.uid().equals(p.get("vendorId")));
+                    }
+                    return principal.uid().equals(gb.getBuyerId());
+                })
+                .map(gb -> {
+                    Map<String, Object> dto = toDto(gb);
+                    if ("vendor".equalsIgnoreCase(scope) && !principal.uid().equals(gb.getAcceptedByVendorId())) {
+                        dto.put("buyerPhone", "");
+                        String cityArea = (gb.getBuyerCity() == null || gb.getBuyerCity().isBlank()) ? "Nearby Area" : gb.getBuyerCity();
+                        String pinSuffix = (gb.getBuyerPostalCode() != null && !gb.getBuyerPostalCode().isBlank()) ? " · PIN " + gb.getBuyerPostalCode() : "";
+                        dto.put("buyerAddress", cityArea + pinSuffix);
+                    }
+                    return dto;
+                })
+                .toList();
+    }
+
+    public Map<String, Object> respondToBroadcast(AuthUserPrincipal principal, String broadcastId, String action, String declineReason) {
+        GeoBroadcastEntity gb = broadcastRepo.findById(broadcastId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Broadcast not found."));
+        Instant now = Instant.now();
+        List<Map<String, Object>> pings = new ArrayList<>(gb.getPings());
+
+        if ("decline".equalsIgnoreCase(action)) {
+            for (Map<String, Object> ping : pings) {
+                if (principal.uid().equals(ping.get("vendorId"))) {
+                    ping.put("status", "declined");
+                    ping.put("respondedAt", now.toString());
+                    if (declineReason != null) ping.put("declineReason", declineReason);
+                }
+            }
+            gb.setPings(pings);
+            GeoBroadcastEntity saved = broadcastRepo.save(gb);
+            sse.publish("geo", null);
+            return toDto(saved);
+        }
+
+        if (!"searching".equals(gb.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This broadcast has already been claimed or closed.");
+        }
+        gb.setStatus("accepted");
+        gb.setAcceptedByVendorId(principal.uid());
+        gb.setAcceptedByName(principal.displayName());
+        gb.setAcceptedRingIndex(gb.getCurrentRingIndex());
+        for (Map<String, Object> ping : pings) {
+            if (principal.uid().equals(ping.get("vendorId"))) {
+                ping.put("status", "accepted");
+                ping.put("respondedAt", now.toString());
+                if (ping.get("distanceKm") instanceof Number n) gb.setAcceptedDistanceKm(n.doubleValue());
+            } else if ("pending".equals(ping.get("status"))) {
+                ping.put("status", "expired");
+            }
+        }
+        gb.setPings(pings);
+        GeoBroadcastEntity saved = broadcastRepo.save(gb);
+        sse.publish("geo", null);
+        return toDto(saved);
+    }
+
+    public Map<String, Object> escalateNow(String broadcastId, boolean forceAppTeam) {
+        GeoBroadcastEntity gb = broadcastRepo.findById(broadcastId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Broadcast not found."));
+        escalateInternal(gb, forceAppTeam, Instant.now());
+        sse.publish("geo", null);
+        return toDto(gb);
+    }
+
+    public Map<String, Object> updateAppTeamStatus(AuthUserPrincipal principal, String broadcastId, String status, String note) {
+        GeoBroadcastEntity gb = broadcastRepo.findById(broadcastId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Broadcast not found."));
+        gb.setAppTeamStatus(status);
+        gb.setAppTeamAssigneeEmail(principal.email());
+        gb.setAppTeamAssigneeName(principal.displayName());
+        if (note != null) gb.setAppTeamNote(note);
+        GeoBroadcastEntity saved = broadcastRepo.save(gb);
+        sse.publish("geo", null);
+        return toDto(saved);
+    }
+
+    public Map<String, Object> cancelBroadcast(AuthUserPrincipal principal, String broadcastId) {
+        GeoBroadcastEntity gb = broadcastRepo.findById(broadcastId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Broadcast not found."));
+        if (!gb.getBuyerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the buyer can cancel this broadcast.");
+        }
+        gb.setStatus("cancelled");
+        GeoBroadcastEntity saved = broadcastRepo.save(gb);
+        sse.publish("geo", null);
+        return toDto(saved);
+    }
+
+    private void escalateInternal(GeoBroadcastEntity gb, boolean forceAppTeam, Instant now) {
+        List<Integer> rings = gb.getRingsKmRaw().stream().map(Integer::parseInt).toList();
+        int nextIdx = gb.getCurrentRingIndex() + 1;
+        if (forceAppTeam || nextIdx >= rings.size()) {
+            gb.setStatus("escalated_to_app_team");
+            gb.setEscalatedToAppTeamAt(now);
+            gb.setAppTeamStatus("queued");
+            gb.setNextEscalateAt(null);
+            broadcastRepo.save(gb);
+            return;
+        }
+        int nextRadius = rings.get(nextIdx);
+        gb.setCurrentRingIndex(nextIdx);
+        gb.setCurrentRadiusKm(nextRadius);
+        gb.setNextEscalateAt(now.plusSeconds(gb.getRingTimeoutSeconds()));
+        pingVendorsInRing(gb, nextIdx, nextRadius, now);
+        broadcastRepo.save(gb);
+    }
+
+    private void pingVendorsInRing(GeoBroadcastEntity gb, int ringIdx, int radiusKm, Instant now) {
+        String vendorType = "service".equals(gb.getBroadcastType()) ? "service_provider" : "seller";
+        List<VendorLocationEntity> candidates = locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
+        List<Map<String, Object>> pings = new ArrayList<>(gb.getPings());
+        Set<String> alreadyPinged = new HashSet<>();
+        for (Map<String, Object> p : pings) alreadyPinged.add(String.valueOf(p.get("vendorId")));
+
+        int newPings = 0;
+        for (VendorLocationEntity v : candidates) {
+            if (alreadyPinged.contains(v.getVendorId()) || v.getVendorId().equals(gb.getBuyerId())) continue;
+            double dist = ServiceMarketplaceService.haversineKm(gb.getBuyerLat(), gb.getBuyerLng(), v.getLat(), v.getLng());
+            if (dist <= radiusKm) {
+                Map<String, Object> ping = new LinkedHashMap<>();
+                ping.put("vendorId", v.getVendorId());
+                ping.put("vendorName", v.getBusinessName());
+                ping.put("vendorCity", v.getCity());
+                ping.put("vendorPostalCode", v.getPostalCode());
+                ping.put("distanceKm", dist);
+                ping.put("ringIndex", ringIdx);
+                ping.put("radiusKm", radiusKm);
+                ping.put("notifiedAt", now.toString());
+                ping.put("respondedAt", null);
+                ping.put("status", "pending");
+                pings.add(ping);
+                alreadyPinged.add(v.getVendorId());
+                newPings++;
+            }
+        }
+        gb.setPings(pings);
+
+        List<Map<String, Object>> logs = new ArrayList<>(gb.getEscalationLog());
+        logs.add(Map.of(
+                "ringIndex", ringIdx,
+                "radiusKm", radiusKm,
+                "radiusLabel", radiusKm >= 1000 ? "All India" : (radiusKm + " km"),
+                "notifiedCount", newPings,
+                "reason", ringIdx == 0 ? "Initial nearby radar broadcast" : "Expanded search ring",
+                "at", now.toString()
+        ));
+        gb.setEscalationLog(logs);
+    }
+
+    public Map<String, Object> toDto(GeoBroadcastEntity gb) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("broadcastId", gb.getBroadcastId());
+        dto.put("broadcastType", gb.getBroadcastType());
+        dto.put("referenceId", gb.getReferenceId());
+        dto.put("referenceNumber", gb.getReferenceNumber());
+        dto.put("category", gb.getCategory());
+        dto.put("title", gb.getTitle());
+        dto.put("itemSummary", gb.getItemSummary());
+        dto.put("amount", gb.getAmount());
+        dto.put("paymentMethod", gb.getPaymentMethod());
+        dto.put("preferredVendorId", gb.getPreferredVendorId());
+        dto.put("buyerId", gb.getBuyerId());
+        dto.put("buyerName", gb.getBuyerName());
+        dto.put("buyerPhone", gb.getBuyerPhone());
+        dto.put("buyerAddress", gb.getBuyerAddress());
+        dto.put("buyerCity", gb.getBuyerCity());
+        dto.put("buyerPostalCode", gb.getBuyerPostalCode());
+        dto.put("buyerLat", gb.getBuyerLat());
+        dto.put("buyerLng", gb.getBuyerLng());
+        dto.put("buyerHasGps", gb.isBuyerHasGps());
+        dto.put("ringsKm", gb.getRingsKmRaw().stream().map(Integer::parseInt).toList());
+        dto.put("ringTimeoutSeconds", gb.getRingTimeoutSeconds());
+        dto.put("currentRingIndex", gb.getCurrentRingIndex());
+        dto.put("currentRadiusKm", gb.getCurrentRadiusKm());
+        dto.put("nextEscalateAt", gb.getNextEscalateAt() != null ? gb.getNextEscalateAt().toString() : null);
+        dto.put("appTeamEscalateAt", gb.getAppTeamEscalateAt() != null ? gb.getAppTeamEscalateAt().toString() : null);
+        dto.put("escalatedToAppTeamAt", gb.getEscalatedToAppTeamAt() != null ? gb.getEscalatedToAppTeamAt().toString() : null);
+        dto.put("appTeamStatus", gb.getAppTeamStatus());
+        dto.put("appTeamAssigneeEmail", gb.getAppTeamAssigneeEmail());
+        dto.put("appTeamAssigneeName", gb.getAppTeamAssigneeName());
+        dto.put("appTeamNote", gb.getAppTeamNote());
+        dto.put("supportTicketId", gb.getSupportTicketId());
+        dto.put("supportTicketNumber", gb.getSupportTicketNumber());
+        dto.put("deliveryDispatchId", gb.getDeliveryDispatchId());
+        dto.put("status", gb.getStatus());
+        dto.put("acceptedByVendorId", gb.getAcceptedByVendorId());
+        dto.put("acceptedByName", gb.getAcceptedByName());
+        dto.put("acceptedDistanceKm", gb.getAcceptedDistanceKm());
+        dto.put("acceptedRingIndex", gb.getAcceptedRingIndex());
+        dto.put("pings", gb.getPings());
+        dto.put("escalationLog", gb.getEscalationLog());
+        dto.put("createdAt", gb.getCreatedAt().toString());
+        dto.put("updatedAt", gb.getUpdatedAt().toString());
+        return dto;
+    }
+
+    private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
+    private String strOr(Object o, String fb) { String s = str(o); return s.isEmpty() ? fb : s; }
+    private double num(Object o, double fb) {
+        if (o instanceof Number n) return n.doubleValue();
+        try { return o == null ? fb : Double.parseDouble(String.valueOf(o)); } catch (Exception e) { return fb; }
+    }
+    private int intVal(Object o, int fb) {
+        if (o instanceof Number n) return n.intValue();
+        try { return o == null ? fb : Integer.parseInt(String.valueOf(o)); } catch (Exception e) { return fb; }
+    }
+}

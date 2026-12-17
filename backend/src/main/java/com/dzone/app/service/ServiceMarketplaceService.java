@@ -1,0 +1,365 @@
+package com.dzone.app.service;
+
+import com.dzone.app.config.AppProperties;
+import com.dzone.app.model.ServiceAlertEntity;
+import com.dzone.app.model.ServiceBookingEntity;
+import com.dzone.app.model.ServiceOfferingEntity;
+import com.dzone.app.model.ServiceProviderEntity;
+import com.dzone.app.model.VendorLocationEntity;
+import com.dzone.app.repository.ServiceAlertRepository;
+import com.dzone.app.repository.ServiceBookingRepository;
+import com.dzone.app.repository.ServiceOfferingRepository;
+import com.dzone.app.repository.ServiceProviderRepository;
+import com.dzone.app.repository.VendorLocationRepository;
+import com.dzone.app.security.AuthUserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.*;
+
+@Service
+public class ServiceMarketplaceService {
+
+    private final ServiceProviderRepository providerRepo;
+    private final ServiceOfferingRepository offeringRepo;
+    private final ServiceBookingRepository bookingRepo;
+    private final ServiceAlertRepository alertRepo;
+    private final VendorLocationRepository vendorLocationRepo;
+    private final RealtimeEventService sse;
+    private final AppProperties properties;
+
+    public ServiceMarketplaceService(
+            ServiceProviderRepository providerRepo,
+            ServiceOfferingRepository offeringRepo,
+            ServiceBookingRepository bookingRepo,
+            ServiceAlertRepository alertRepo,
+            VendorLocationRepository vendorLocationRepo,
+            RealtimeEventService sse,
+            AppProperties properties
+    ) {
+        this.providerRepo = providerRepo;
+        this.offeringRepo = offeringRepo;
+        this.bookingRepo = bookingRepo;
+        this.alertRepo = alertRepo;
+        this.vendorLocationRepo = vendorLocationRepo;
+        this.sse = sse;
+        this.properties = properties;
+    }
+
+    public ServiceProviderEntity saveProviderProfile(AuthUserPrincipal principal, Map<String, Object> body) {
+        ServiceProviderEntity sp = providerRepo.findById(principal.uid()).orElseGet(() -> {
+            ServiceProviderEntity e = new ServiceProviderEntity();
+            e.setProviderId(principal.uid());
+            return e;
+        });
+        String city = strOr(body.get("city"), "Bengaluru");
+        String postalCode = strOr(body.get("postalCode"), "");
+        sp.setBusinessName(clamp(strOr(body.get("businessName"), "D-Zone Service Partner"), 80));
+        sp.setOwnerName(clamp(strOr(body.get("ownerName"), principal.displayName()), 80));
+        sp.setCity(clamp(city, 80));
+        sp.setCityKey(normalizeCityKey(city));
+        sp.setAreaName(clamp(strOr(body.get("areaName"), city), 80));
+        sp.setPostalCode(clamp(postalCode, 16));
+        sp.setPinPrefix(extractPinPrefix(postalCode));
+        sp.setLat(num(body.get("lat"), 0));
+        sp.setLng(num(body.get("lng"), 0));
+        sp.setHasCoords(Boolean.TRUE.equals(body.get("hasCoords")) || Math.abs(sp.getLat()) > 0.001);
+        sp.setRadiusKm(Math.max(5, Math.min(120, intVal(body.get("radiusKm"), 15))));
+        sp.setExperienceYears(Math.max(0, Math.min(60, intVal(body.get("experienceYears"), 1))));
+        if (body.containsKey("isOnline")) sp.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
+        if (body.get("categories") instanceof List<?> rawCats) {
+            sp.setCategories(new ArrayList<>(rawCats.stream().map(String::valueOf).toList()));
+        }
+        ServiceProviderEntity saved = providerRepo.save(sp);
+        syncVendorLocationFromProvider(saved);
+        sse.publish("services", null);
+        sse.publish("geo", null);
+        return saved;
+    }
+
+    public ServiceProviderEntity toggleOnline(AuthUserPrincipal principal, boolean isOnline) {
+        ServiceProviderEntity sp = providerRepo.findById(principal.uid())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Register your service provider profile first."));
+        sp.setIsOnline(isOnline);
+        ServiceProviderEntity saved = providerRepo.save(sp);
+        syncVendorLocationFromProvider(saved);
+        sse.publish("services", null);
+        sse.publish("geo", null);
+        return saved;
+    }
+
+    private void syncVendorLocationFromProvider(ServiceProviderEntity sp) {
+        String id = sp.getProviderId() + ":service_provider";
+        VendorLocationEntity loc = vendorLocationRepo.findById(id).orElseGet(() -> {
+            VendorLocationEntity e = new VendorLocationEntity();
+            e.setId(id);
+            e.setVendorId(sp.getProviderId());
+            e.setVendorType("service_provider");
+            return e;
+        });
+        loc.setBusinessName(sp.getBusinessName());
+        loc.setOwnerName(sp.getOwnerName());
+        loc.setCategories(new ArrayList<>(sp.getCategories()));
+        loc.setCity(sp.getCity());
+        loc.setAreaName(sp.getAreaName());
+        loc.setPostalCode(sp.getPostalCode());
+        loc.setLat(sp.getLat());
+        loc.setLng(sp.getLng());
+        loc.setHasCoords(sp.isHasCoords());
+        loc.setCoordsSource(sp.isHasCoords() ? "gps" : "city_lookup");
+        loc.setBaseRadiusKm(sp.getRadiusKm());
+        loc.setIsOnline(sp.getIsOnline());
+        vendorLocationRepo.save(loc);
+    }
+
+    public ServiceOfferingEntity createOrUpdateOffering(AuthUserPrincipal principal, String offeringIdOpt, Map<String, Object> body) {
+        ServiceProviderEntity sp = providerRepo.findById(principal.uid())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Register as a service supplier first."));
+        ServiceOfferingEntity off;
+        if (offeringIdOpt != null && !offeringIdOpt.isBlank()) {
+            off = offeringRepo.findById(offeringIdOpt)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service offering not found."));
+            if (!off.getProviderId().equals(principal.uid())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only edit your own service offerings.");
+            }
+        } else {
+            off = new ServiceOfferingEntity();
+            off.setOfferingId(strOr(body.get("offeringId"), genId("srv")));
+            off.setProviderId(principal.uid());
+            off.setBusinessName(sp.getBusinessName());
+            off.setCity(sp.getCity());
+        }
+        if (body.containsKey("category")) off.setCategory(clamp(str(body.get("category")), 80));
+        if (body.containsKey("title")) off.setTitle(clamp(str(body.get("title")), 120));
+        if (body.containsKey("description")) off.setDescription(clamp(str(body.get("description")), 500));
+        if (body.containsKey("durationMins")) off.setDurationMins(Math.max(15, intVal(body.get("durationMins"), 60)));
+        if (body.containsKey("price")) off.setPrice(Math.max(1, num(body.get("price"), 499)));
+        if (body.containsKey("mrp")) off.setMrp(Math.max(off.getPrice(), num(body.get("mrp"), off.getPrice())));
+        if (body.containsKey("warrantyDays")) off.setWarrantyDays(Math.max(0, intVal(body.get("warrantyDays"), 15)));
+        if (body.containsKey("stock")) off.setStock(Math.max(0, intVal(body.get("stock"), 10)));
+        if (body.containsKey("status")) off.setStatus("paused".equalsIgnoreCase(str(body.get("status"))) ? "paused" : "active");
+
+        ServiceOfferingEntity saved = offeringRepo.save(off);
+        sse.publish("services", null);
+        return saved;
+    }
+
+    @Transactional
+    public Map<String, Object> createBookingWithAlerts(AuthUserPrincipal principal, Map<String, Object> body) {
+        String category = clamp(strOr(body.get("category"), "AC & Appliance Repair"), 80);
+        String city = clamp(strOr(body.get("city"), "Bengaluru"), 80);
+        String postalCode = clamp(str(body.get("postalCode")), 16);
+        double lat = num(body.get("lat"), 0);
+        double lng = num(body.get("lng"), 0);
+        boolean hasCoords = Boolean.TRUE.equals(body.get("hasCoords")) || Math.abs(lat) > 0.001;
+        double price = Math.max(1, num(body.get("price"), 499));
+        double fee = Math.round(price * properties.getCommerce().getPlatformFeeRate() * 100.0) / 100.0;
+        double net = Math.round((price - fee) * 100.0) / 100.0;
+
+        String bookingId = genId("sbk");
+        String bookingNumber = "SRV-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+        String otp = String.valueOf(1000 + new Random().nextInt(9000));
+
+        ServiceBookingEntity booking = new ServiceBookingEntity();
+        booking.setBookingId(bookingId);
+        booking.setBookingNumber(bookingNumber);
+        booking.setBuyerId(principal.uid());
+        booking.setBuyerName(clamp(strOr(body.get("buyerName"), principal.displayName()), 80));
+        booking.setBuyerPhone(clamp(str(body.get("buyerPhone")), 24));
+        booking.setServiceAddress(clamp(str(body.get("serviceAddress")), 200));
+        booking.setCity(city);
+        booking.setCityKey(normalizeCityKey(city));
+        booking.setPostalCode(postalCode);
+        booking.setPinPrefix(extractPinPrefix(postalCode));
+        booking.setLat(lat);
+        booking.setLng(lng);
+        booking.setHasCoords(hasCoords);
+        booking.setCategory(category);
+        booking.setServiceTitle(clamp(strOr(body.get("serviceTitle"), category), 120));
+        booking.setPackageId(clamp(strOr(body.get("packageId"), "direct_request"), 128));
+        booking.setDurationMins(Math.max(15, intVal(body.get("durationMins"), 60)));
+        booking.setPrice(price);
+        booking.setPlatformFee(fee);
+        booking.setProviderNetAmount(net);
+        booking.setPaymentMethod(clamp(strOr(body.get("paymentMethod"), "UPI"), 16));
+        booking.setScheduledDate(clamp(strOr(body.get("scheduledDate"), "2026-12-17"), 20));
+        booking.setScheduledSlot(clamp(strOr(body.get("scheduledSlot"), "10:00 AM - 12:00 PM"), 40));
+        booking.setNotes(clamp(str(body.get("notes")), 240));
+        booking.setStatus("searching");
+        booking.setCompletionOtp(otp);
+
+        // Decrement offering stock if linked to a specific package
+        if (!"direct_request".equals(booking.getPackageId())) {
+            offeringRepo.findById(booking.getPackageId()).ifPresent(off -> {
+                if (off.getStock() > 0) {
+                    off.setStock(off.getStock() - 1);
+                    off.setLastBookingId(bookingId);
+                    offeringRepo.save(off);
+                }
+            });
+        }
+
+        // Match surrounding online providers
+        List<ServiceProviderEntity> online = providerRepo.findByIsOnlineTrue();
+        List<ServiceAlertEntity> createdAlerts = new ArrayList<>();
+        String targetPinPrefix = extractPinPrefix(postalCode);
+        String targetCityKey = normalizeCityKey(city);
+
+        for (ServiceProviderEntity sp : online) {
+            if (sp.getProviderId().equals(principal.uid())) continue;
+            if (!sp.getCategories().isEmpty() && !sp.getCategories().contains(category)) continue;
+
+            double dist = -1;
+            String reason = null;
+            if (hasCoords && sp.isHasCoords() && (Math.abs(sp.getLat()) > 0.001 || Math.abs(sp.getLng()) > 0.001)) {
+                dist = haversineKm(lat, lng, sp.getLat(), sp.getLng());
+                if (dist <= Math.max(5, Math.min(120, sp.getRadiusKm()))) {
+                    reason = "GPS Nearby";
+                }
+            }
+            if (reason == null && !targetPinPrefix.equals("000") && targetPinPrefix.equals(sp.getPinPrefix())) {
+                reason = "Same PIN Zone";
+            }
+            if (reason == null && !targetCityKey.isBlank() &&
+                    (sp.getCityKey().contains(targetCityKey) || targetCityKey.contains(sp.getCityKey()))) {
+                reason = "Same City";
+            }
+            if (reason == null) continue;
+
+            ServiceAlertEntity alert = new ServiceAlertEntity();
+            alert.setAlertId(genId("alt"));
+            alert.setBookingId(bookingId);
+            alert.setBookingNumber(bookingNumber);
+            alert.setProviderId(sp.getProviderId());
+            alert.setBuyerId(principal.uid());
+            alert.setCategory(category);
+            alert.setServiceTitle(booking.getServiceTitle());
+            alert.setAreaLabel(city + (postalCode.isBlank() ? "" : " · PIN " + postalCode));
+            alert.setDistanceKm(dist);
+            alert.setMatchReason(reason);
+            alert.setPrice(price);
+            alert.setProviderNetAmount(net);
+            alert.setScheduledDate(booking.getScheduledDate());
+            alert.setScheduledSlot(booking.getScheduledSlot());
+            alert.setStatus("new");
+            createdAlerts.add(alertRepo.save(alert));
+            if (createdAlerts.size() >= 30) break;
+        }
+
+        booking.setNotifiedCount(createdAlerts.size());
+        ServiceBookingEntity savedBooking = bookingRepo.save(booking);
+        sse.publish("services", null);
+        return Map.of("booking", savedBooking, "alertsSent", createdAlerts.size());
+    }
+
+    @Transactional
+    public ServiceBookingEntity acceptAlert(AuthUserPrincipal principal, String alertId) {
+        ServiceAlertEntity alert = alertRepo.findById(alertId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service alert not found."));
+        if (!alert.getProviderId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your alert.");
+        }
+        ServiceBookingEntity booking = bookingRepo.findById(alert.getBookingId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+        if (!"searching".equals(booking.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This job was already accepted or cancelled.");
+        }
+        ServiceProviderEntity sp = providerRepo.findById(principal.uid())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Provider profile not found."));
+
+        booking.setStatus("accepted");
+        booking.setAssignedProviderId(principal.uid());
+        booking.setAssignedBusinessName(sp.getBusinessName());
+        ServiceBookingEntity saved = bookingRepo.save(booking);
+
+        for (ServiceAlertEntity other : alertRepo.findByBookingId(booking.getBookingId())) {
+            if (other.getAlertId().equals(alertId)) {
+                other.setStatus("accepted");
+            } else if ("new".equals(other.getStatus()) || "seen".equals(other.getStatus())) {
+                other.setStatus("expired");
+            }
+            alertRepo.save(other);
+        }
+        sse.publish("services", null);
+        return saved;
+    }
+
+    public ServiceBookingEntity advanceBookingStatus(AuthUserPrincipal principal, String bookingId, String nextStatus, String otp) {
+        ServiceBookingEntity booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+        if (!booking.getAssignedProviderId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the assigned provider can update booking status.");
+        }
+        if ("completed".equals(nextStatus)) {
+            if (otp == null || !otp.trim().equals(booking.getCompletionOtp())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid 4-digit completion OTP from customer.");
+            }
+            providerRepo.findById(principal.uid()).ifPresent(sp -> {
+                sp.setCompletedJobs(sp.getCompletedJobs() + 1);
+                providerRepo.save(sp);
+            });
+        }
+        booking.setStatus(nextStatus);
+        ServiceBookingEntity saved = bookingRepo.save(booking);
+        sse.publish("services", null);
+        return saved;
+    }
+
+    public ServiceBookingEntity cancelBooking(AuthUserPrincipal principal, String bookingId) {
+        ServiceBookingEntity booking = bookingRepo.findById(bookingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found."));
+        if (!booking.getBuyerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the buyer can cancel this booking.");
+        }
+        if (!"searching".equals(booking.getStatus()) && !"accepted".equals(booking.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Booking cannot be cancelled in its current stage.");
+        }
+        booking.setStatus("cancelled");
+        ServiceBookingEntity saved = bookingRepo.save(booking);
+        for (ServiceAlertEntity a : alertRepo.findByBookingId(bookingId)) {
+            if ("new".equals(a.getStatus()) || "seen".equals(a.getStatus())) {
+                a.setStatus("expired");
+                alertRepo.save(a);
+            }
+        }
+        sse.publish("services", null);
+        return saved;
+    }
+
+    public static double haversineKm(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return Math.round(6371.0 * c * 10.0) / 10.0;
+    }
+
+    private String normalizeCityKey(String city) {
+        return city.trim().toLowerCase().replaceAll("[^a-z0-9\\s]", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private String extractPinPrefix(String postal) {
+        String digits = postal == null ? "" : postal.replaceAll("\\D", "");
+        return digits.length() >= 3 ? digits.substring(0, 3) : "000";
+    }
+
+    private String genId(String prefix) {
+        return prefix + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    }
+
+    private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
+    private String strOr(Object o, String fb) { String s = str(o); return s.isEmpty() ? fb : s; }
+    private String clamp(String s, int max) { return s.length() <= max ? s : s.substring(0, max); }
+    private double num(Object o, double fb) {
+        if (o instanceof Number n) return n.doubleValue();
+        try { return o == null ? fb : Double.parseDouble(String.valueOf(o)); } catch (Exception e) { return fb; }
+    }
+    private int intVal(Object o, int fb) {
+        if (o instanceof Number n) return n.intValue();
+        try { return o == null ? fb : Integer.parseInt(String.valueOf(o)); } catch (Exception e) { return fb; }
+    }
+}

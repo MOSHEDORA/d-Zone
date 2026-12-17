@@ -1,0 +1,1612 @@
+import { AnimatePresence, motion, useScroll, useTransform } from 'motion/react';
+import {
+  Armchair,
+  ArrowRight,
+  Baby,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Droplets,
+  Dumbbell,
+  Heart,
+  HeartPulse,
+  Home,
+  Laptop,
+  LayoutGrid,
+  Loader2,
+  MapPin,
+  Paperclip,
+  PhoneCall,
+  Search,
+  Shirt,
+  ShoppingBag,
+  ShoppingBasket,
+  Smartphone,
+  Tv,
+  User as UserIcon,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { fetchSellerScores } from '../lib/commerceOpsClient';
+import { formatINR, getDiscountPercent } from '../lib/format';
+import {
+  logUserTrainingSignal,
+  runPythonSmartSearch,
+  type PythonSmartSearchResponse,
+} from '../lib/pyModelClient';
+import {
+  CATEGORY_TILES,
+  getCategoryMeta,
+  getFirstInStockSize,
+  getProductImages,
+  getProductSizeStock,
+  isSingleVariantProduct,
+  normalizeCategory,
+  type CategoryTileMeta,
+  type GarmentSize,
+  type Product,
+  type ProductCategory,
+  type SellerScoreSummary,
+  type StorefrontSection,
+  type UserProfile,
+  type WishlistItem,
+} from '../types';
+import {
+  buildProductSuggestionPools,
+  MAJOR_INDIAN_CITIES,
+} from '../lib/suggestionCatalog';
+import { AutocompleteInput, type SuggestionOption } from './AutocompleteInput';
+import { AnimatedStatusBadge } from './DeliveryStatusMotion';
+import { GlossySurface } from './GlossySurface';
+import { SmartImage } from './SmartImage';
+
+interface BuyerStorefrontProps {
+  storefrontSection: StorefrontSection;
+  products: Product[];
+  loadingProducts: boolean;
+  activeCategory: 'All' | ProductCategory;
+  wishlist: WishlistItem[];
+  userProfile: UserProfile | null;
+  isSignedIn: boolean;
+  onSelectStorefrontSection: (section: StorefrontSection) => void;
+  onCategoryChange: (cat: 'All' | ProductCategory) => void;
+  onSelectProduct: (product: Product) => void;
+  onQuickAdd: (product: Product, size: GarmentSize) => Promise<void>;
+  onToggleWishlist: (product: Product) => Promise<void>;
+  onOpenWishlist: () => void;
+  onOpenAccount: () => void;
+  onOpenAttachmentOrder: (desk: 'medicines' | 'kirana') => void;
+}
+
+type SortKey = 'featured' | 'price-asc' | 'price-desc' | 'popular';
+
+const GROCERIES_CATEGORY: ProductCategory = 'Groceries & Essentials';
+const PHARMACY_CATEGORY: ProductCategory = 'Health & Wellness';
+
+const CATEGORY_ICONS: Record<ProductCategory, typeof Shirt> = {
+  'Groceries & Essentials': ShoppingBasket,
+  'Mobiles & Tablets': Smartphone,
+  'Apparel & Fashion': Shirt,
+  'Electronics & Audio': Laptop,
+  'TVs & Appliances': Tv,
+  'Home & Kitchen': Home,
+  'Beauty & Personal Care': Droplets,
+  'Furniture & Decor': Armchair,
+  'Sports & Mobility': Dumbbell,
+  'Toys & Baby Care': Baby,
+  'Health & Wellness': HeartPulse,
+  'Books, Stationery & Auto': BookOpen,
+};
+
+function matchesStorefrontSection(category: ProductCategory, section: StorefrontSection): boolean {
+  if (section === 'groceries') return category === GROCERIES_CATEGORY;
+  if (section === 'pharmacy') return category === PHARMACY_CATEGORY;
+  return category !== GROCERIES_CATEGORY && category !== PHARMACY_CATEGORY;
+}
+
+interface BubblyCategoryTileProps {
+  tile: CategoryTileMeta;
+  icon: typeof Shirt;
+  thumbnailUrl: string;
+  thumbnailFallbackUrl: string;
+  isSelected: boolean;
+  inStockCount: number;
+  index: number;
+  onSelect: () => void;
+}
+
+function BubblyCategoryTile({
+  tile,
+  icon: Icon,
+  thumbnailUrl,
+  thumbnailFallbackUrl,
+  isSelected,
+  inStockCount,
+  index,
+  onSelect,
+}: BubblyCategoryTileProps) {
+  const tileRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleMouseMove = (e: MouseEvent<HTMLButtonElement>) => {
+    const el = tileRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--gloss-x', `${e.clientX - rect.left}px`);
+    el.style.setProperty('--gloss-y', `${e.clientY - rect.top}px`);
+    el.style.setProperty('--gloss-opacity', '1');
+  };
+
+  const handleMouseLeave = () => {
+    const el = tileRef.current;
+    if (!el) return;
+    el.style.setProperty('--gloss-opacity', '0');
+  };
+
+  return (
+    <motion.button
+      ref={tileRef}
+      type="button"
+      onClick={onSelect}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      initial={{ opacity: 0, y: 16, scale: 0.94 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      whileHover={{
+        y: -5,
+        scale: 1.025,
+        transition: { type: 'spring', stiffness: 420, damping: 18 },
+      }}
+      whileTap={{
+        scale: 0.95,
+        y: -1,
+        transition: { type: 'spring', stiffness: 520, damping: 20 },
+      }}
+      transition={{
+        duration: 0.34,
+        delay: Math.min(index * 0.025, 0.25),
+        ease: [0.16, 1, 0.3, 1],
+      }}
+      className={`bubble-tile group w-full text-left p-2.5 sm:p-3 flex flex-col justify-between gap-2.5 border cursor-pointer overflow-hidden ${
+        isSelected
+          ? 'bubble-tile-dark bg-[#171514] border-[#171514] text-white ring-2 ring-[#9E1B32]/40 ring-offset-2 ring-offset-[#FAF9F7]'
+          : 'bg-white/95 border-[#E7E3DC] hover:border-[#CFC7BC] text-[#171514]'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className="bubble-orb-b absolute -bottom-7 -right-5 w-20 h-20 rounded-full pointer-events-none transition-transform duration-500 ease-out group-hover:scale-125"
+        style={{
+          background: isSelected
+            ? 'radial-gradient(circle at 40% 40%, rgba(232,213,176,0.22), transparent 72%)'
+            : `radial-gradient(circle at 40% 40%, ${tile.bubbleTint}, transparent 72%)`,
+        }}
+      />
+
+      <div
+        className={`relative z-10 w-full h-24 sm:h-28 rounded-xl overflow-hidden border flex items-center justify-center ${
+          isSelected
+            ? 'bg-white border-white/20 shadow-inner'
+            : 'bg-gradient-to-b from-white to-[#FAF8F5] border-[#EFEAE2]'
+        }`}
+      >
+        <SmartImage
+          src={thumbnailUrl}
+          fallbackSrc={thumbnailFallbackUrl}
+          alt={tile.shortTitle}
+          fallbackLabel={tile.shortTitle}
+          className="w-full h-full object-contain p-2 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+        />
+
+        <span
+          className={`absolute bottom-1.5 left-1.5 w-6 h-6 rounded-lg flex items-center justify-center bg-gradient-to-br ${tile.orbGradient} text-white shadow-sm`}
+        >
+          <Icon className="w-3.5 h-3.5 stroke-[2]" />
+        </span>
+
+        <span
+          className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums font-semibold backdrop-blur-sm border ${
+            inStockCount > 0
+              ? 'bg-emerald-50/95 text-emerald-700 border-emerald-200/80'
+              : 'bg-white/95 text-[#8A8178] border-[#E6DFD5]'
+          }`}
+        >
+          {inStockCount} in DB
+        </span>
+      </div>
+
+      <div className="relative z-10 px-0.5">
+        <p
+          className={`text-[13px] sm:text-sm font-semibold leading-snug line-clamp-1 ${
+            isSelected ? 'text-white' : 'text-[#171514]'
+          }`}
+        >
+          {tile.shortTitle}
+        </p>
+        <p
+          className={`text-[11px] leading-snug mt-0.5 line-clamp-1 ${
+            isSelected ? 'text-white/75' : 'text-[#6A625A]'
+          }`}
+        >
+          {tile.subtitle}
+        </p>
+        <p
+          className="text-[10px] font-semibold uppercase tracking-[0.07em] mt-1.5"
+          style={{ color: isSelected ? '#E8D5B0' : tile.accentHex }}
+        >
+          {tile.deliveryNote}
+        </p>
+      </div>
+    </motion.button>
+  );
+}
+
+export function BuyerStorefront({
+  storefrontSection,
+  products,
+  loadingProducts,
+  activeCategory,
+  wishlist,
+  userProfile,
+  isSignedIn,
+  onSelectStorefrontSection,
+  onCategoryChange,
+  onSelectProduct,
+  onQuickAdd,
+  onToggleWishlist,
+  onOpenWishlist,
+  onOpenAccount,
+  onOpenAttachmentOrder,
+}: BuyerStorefrontProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchLocation, setSearchLocation] = useState(
+    userProfile?.postalCode || userProfile?.city || ''
+  );
+  const [searchingPython, setSearchingPython] = useState(false);
+  const [pythonProductResult, setPythonProductResult] =
+    useState<PythonSmartSearchResponse | null>(null);
+  const [visibleCount, setVisibleCount] = useState(36);
+  const [sortBy, setSortBy] = useState<SortKey>('featured');
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const [cardImageIndex, setCardImageIndex] = useState<Record<string, number>>({});
+  const [feedbackKind, setFeedbackKind] = useState<'suggestion' | 'feedback'>('suggestion');
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackRating, setFeedbackRating] = useState<number>(5);
+  const [feedbackSent, setFeedbackSent] = useState(false);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const [sellerScores, setSellerScores] = useState<Record<string, SellerScoreSummary>>({});
+  const heroRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setSearchQuery('');
+    setPythonProductResult(null);
+    setVisibleCount(36);
+  }, [storefrontSection]);
+
+  useEffect(() => {
+    if (!searchLocation && (userProfile?.postalCode || userProfile?.city)) {
+      setSearchLocation(userProfile.postalCode || userProfile.city || '');
+    }
+  }, [userProfile?.postalCode, userProfile?.city, searchLocation]);
+
+  const scrollToCatalog = () => {
+    window.setTimeout(() => {
+      const el = document.getElementById('dzone-catalog');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
+  const handleSelectTile = (cat: 'All' | ProductCategory) => {
+    onCategoryChange(cat);
+    scrollToCatalog();
+  };
+
+  const handleRunPythonProductSearch = async (e?: FormEvent, scrollAfter = false) => {
+    if (e) e.preventDefault();
+    const q = searchQuery.trim();
+    const loc = searchLocation.trim();
+    if (!q && !loc) {
+      setPythonProductResult(null);
+      return;
+    }
+    if (scrollAfter) {
+      scrollToCatalog();
+    }
+    setSearchingPython(true);
+    try {
+      const isPin = /^\d{6}$/.test(loc);
+      const forcedCategory =
+        storefrontSection === 'groceries'
+          ? GROCERIES_CATEGORY
+          : storefrontSection === 'pharmacy'
+            ? PHARMACY_CATEGORY
+            : '';
+      const res = await runPythonSmartSearch({
+        query: q,
+        mode: 'product',
+        category: forcedCategory,
+        city: isPin ? '' : loc,
+        postalCode: isPin ? loc : '',
+      });
+      setPythonProductResult(res);
+    } catch {
+      // Non-blocking fallback
+    } finally {
+      setSearchingPython(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchSellerScores()
+      .then((scores) => setSellerScores(scores))
+      .catch(() => {});
+  }, []);
+
+  // Auto-train backend search keywords
+  useEffect(() => {
+    const clean = searchQuery.trim();
+    if (clean.length < 2) return;
+    const timer = window.setTimeout(() => {
+      void logUserTrainingSignal({
+        eventType: 'search',
+        text: clean,
+        category:
+          storefrontSection === 'groceries'
+            ? GROCERIES_CATEGORY
+            : storefrontSection === 'pharmacy'
+              ? PHARMACY_CATEGORY
+              : activeCategory !== 'All'
+                ? activeCategory
+                : undefined,
+        userLabel: userProfile?.email || 'shopper',
+      });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, activeCategory, storefrontSection, userProfile?.email]);
+
+  const handleSubmitCustomerSignal = async (e: FormEvent) => {
+    e.preventDefault();
+    const clean = feedbackText.trim();
+    if (clean.length < 3 || submittingFeedback) return;
+    setSubmittingFeedback(true);
+    try {
+      await logUserTrainingSignal({
+        eventType: feedbackKind,
+        text: clean,
+        category:
+          storefrontSection === 'groceries'
+            ? GROCERIES_CATEGORY
+            : storefrontSection === 'pharmacy'
+              ? PHARMACY_CATEGORY
+              : activeCategory !== 'All'
+                ? activeCategory
+                : undefined,
+        rating: feedbackKind === 'feedback' ? feedbackRating : undefined,
+        userLabel: userProfile?.displayName || userProfile?.email || 'shopper',
+      });
+      setFeedbackText('');
+      setFeedbackSent(true);
+      window.setTimeout(() => setFeedbackSent(false), 4000);
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const heroSheenX = useTransform(heroScroll, [0, 1], ['0%', '16%']);
+  const heroSheenY = useTransform(heroScroll, [0, 1], ['0%', '22%']);
+
+  const wishlistIds = useMemo(() => new Set(wishlist.map((w) => w.productId)), [wishlist]);
+
+  // ONLY available active products in SQL database (status === 'active' and stock > 0), zero dummy/simulated stock
+  const databaseAvailableProducts = useMemo(
+    () => products.filter((p) => p.status === 'active' && p.stock > 0),
+    [products]
+  );
+
+  // Scoped cleanly to the selected top-bar screen: Marketplace (All Others), Groceries & Kirana, or Health & Pharmacy
+  const sectionProducts = useMemo(
+    () =>
+      databaseAvailableProducts.filter((p) =>
+        matchesStorefrontSection(normalizeCategory(p.category), storefrontSection)
+      ),
+    [databaseAvailableProducts, storefrontSection]
+  );
+
+  // Separate category counts for the 10 Marketplace departments (excluding Groceries & Health)
+  const marketplaceTiles = useMemo(
+    () =>
+      CATEGORY_TILES.filter(
+        (tile) => tile.id !== GROCERIES_CATEGORY && tile.id !== PHARMACY_CATEGORY
+      ),
+    []
+  );
+
+  const productSuggestions = useMemo(
+    () => buildProductSuggestionPools(sectionProducts, [], activeCategory),
+    [sectionProducts, activeCategory]
+  );
+
+  const locationSuggestions = useMemo<SuggestionOption[]>(() => {
+    const items: SuggestionOption[] = [];
+    if (userProfile?.city) items.push({ value: userProfile.city, meta: 'Your City' });
+    if (userProfile?.postalCode) items.push({ value: userProfile.postalCode, meta: 'Your PIN' });
+    for (const c of MAJOR_INDIAN_CITIES) {
+      if (c.toLowerCase() !== (userProfile?.city || '').toLowerCase()) {
+        items.push({ value: c, group: 'City' });
+      }
+    }
+    return items;
+  }, [userProfile?.city, userProfile?.postalCode]);
+
+  const { categoryStats, categoryThumbnails } = useMemo(() => {
+    const stats: Partial<Record<ProductCategory, number>> = {};
+    const thumbs: Partial<Record<ProductCategory, { imageUrl: string; fallbackUrl: string }>> = {};
+    for (const tile of marketplaceTiles) {
+      stats[tile.id] = 0;
+      thumbs[tile.id] = {
+        imageUrl: tile.thumbnailUrl,
+        fallbackUrl: tile.thumbnailFallbackUrl,
+      };
+    }
+    for (const p of sectionProducts) {
+      const normalized = normalizeCategory(p.category);
+      const nextCount = (stats[normalized] || 0) + 1;
+      stats[normalized] = nextCount;
+      if (p.imageUrl && nextCount === 1) {
+        thumbs[normalized] = {
+          imageUrl: p.imageUrl,
+          fallbackUrl: thumbs[normalized]?.fallbackUrl || p.imageUrl,
+        };
+      }
+    }
+    return { categoryStats: stats, categoryThumbnails: thumbs };
+  }, [marketplaceTiles, sectionProducts]);
+
+  const nearbySellerDistanceMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (pythonProductResult?.nearbyVendorMatches) {
+      for (const m of pythonProductResult.nearbyVendorMatches) {
+        map[m.vendorId] = m.distanceKm;
+      }
+    }
+    return map;
+  }, [pythonProductResult]);
+
+  const isGlobalSearchActive = searchQuery.trim().length > 0;
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const qTokens = q.split(/\s+/).filter((t) => t.length >= 2);
+    const pyMatchedCats = (pythonProductResult?.matchedCategories || []).map((m) => m.category);
+    const pyKeywords = pythonProductResult?.extractedKeywords || [];
+    const pyMaxPrice = pythonProductResult?.detectedMaxPrice ?? null;
+
+    const list = sectionProducts.filter((p) => {
+      const normalized = normalizeCategory(p.category);
+      if (storefrontSection === 'marketplace' && !q && activeCategory !== 'All' && normalized !== activeCategory) {
+        return false;
+      }
+      if (pyMaxPrice !== null && p.price > pyMaxPrice) return false;
+      if (!q) return true;
+
+      const fullHaystack =
+        `${p.title} ${p.brand} ${p.category} ${normalized} ${p.subCategory} ${p.fabric} ${p.description} ${p.storeName}`.toLowerCase();
+      if (fullHaystack.includes(q)) return true;
+      if (qTokens.length > 1 && qTokens.every((tok) => fullHaystack.includes(tok))) return true;
+
+      if (pythonProductResult) {
+        const catHit = pyMatchedCats.includes(normalized);
+        const kwHit = pyKeywords.some((k) => fullHaystack.includes(k.toLowerCase()));
+        return catHit || kwHit;
+      }
+      return false;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'price-asc') return a.price - b.price;
+      if (sortBy === 'price-desc') return b.price - a.price;
+      if (sortBy === 'popular') return b.soldCount - a.soldCount;
+
+      if (Object.keys(nearbySellerDistanceMap).length > 0) {
+        const da = nearbySellerDistanceMap[a.sellerId] ?? Number.MAX_SAFE_INTEGER;
+        const db = nearbySellerDistanceMap[b.sellerId] ?? Number.MAX_SAFE_INTEGER;
+        if (da !== db) return da - db;
+      }
+      return 0;
+    });
+  }, [
+    sectionProducts,
+    storefrontSection,
+    activeCategory,
+    searchQuery,
+    sortBy,
+    pythonProductResult,
+    nearbySellerDistanceMap,
+  ]);
+
+  useEffect(() => {
+    setVisibleCount(36);
+  }, [storefrontSection, activeCategory, searchQuery, sortBy]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount]
+  );
+
+  const spotlightProduct = useMemo(() => {
+    if (storefrontSection === 'marketplace' && activeCategory !== 'All') {
+      return (
+        sectionProducts.find((p) => normalizeCategory(p.category) === activeCategory) || null
+      );
+    }
+    return sectionProducts[0] || null;
+  }, [sectionProducts, storefrontSection, activeCategory]);
+
+  const activeDepartmentMeta =
+    storefrontSection === 'groceries'
+      ? getCategoryMeta(GROCERIES_CATEGORY)
+      : storefrontSection === 'pharmacy'
+        ? getCategoryMeta(PHARMACY_CATEGORY)
+        : activeCategory === 'All'
+          ? null
+          : getCategoryMeta(activeCategory);
+
+  const ActiveDepartmentIcon = activeDepartmentMeta
+    ? CATEGORY_ICONS[activeDepartmentMeta.id]
+    : LayoutGrid;
+
+  const sectionCounts = useMemo(() => {
+    let marketplace = 0;
+    let groceries = 0;
+    let pharmacy = 0;
+    for (const p of databaseAvailableProducts) {
+      const cat = normalizeCategory(p.category);
+      if (cat === GROCERIES_CATEGORY) groceries += 1;
+      else if (cat === PHARMACY_CATEGORY) pharmacy += 1;
+      else marketplace += 1;
+    }
+    return { marketplace, groceries, pharmacy };
+  }, [databaseAvailableProducts]);
+
+  const heroTheme =
+    storefrontSection === 'groceries'
+      ? {
+          bgClass: 'bg-gradient-to-br from-[#062E22] via-[#064E3B] to-[#047857] border-[#065F46]',
+          glowStyle:
+            'radial-gradient(circle at 78% 22%, rgba(52, 211, 153, 0.28), transparent 52%), radial-gradient(circle at 14% 85%, rgba(254, 243, 199, 0.14), transparent 45%)',
+          kicker: 'D-Zone · Groceries & Kirana Mart',
+          heading: 'Fresh Groceries & Kirana Staples — Direct from Database Stock.',
+          subcopy:
+            'Dedicated daily groceries, organic staples, snacks & household kirana essentials stocked by local verified stores, plus instant Kirana list ordering.',
+          ctaLabel: 'Browse Groceries Stock',
+          ctaClass: 'bg-[#10B981] hover:bg-[#059669] text-[#052E22] font-semibold',
+        }
+      : storefrontSection === 'pharmacy'
+        ? {
+            bgClass: 'bg-gradient-to-br from-[#2B0A13] via-[#591122] to-[#881337] border-[#6F162B]',
+            glowStyle:
+              'radial-gradient(circle at 78% 22%, rgba(251, 113, 133, 0.30), transparent 52%), radial-gradient(circle at 14% 85%, rgba(232, 213, 176, 0.16), transparent 45%)',
+            kicker: 'D-Zone · Health & Pharmacy Care',
+            heading: 'Medicines, Supplements & Wellness — Verified Database Stock.',
+            subcopy:
+              'Dedicated pharmacy & healthcare screen showing real stocked items from database pharmacies, plus one-tap doctor prescription upload.',
+            ctaLabel: 'Browse Pharmacy Stock',
+            ctaClass: 'bg-white text-[#881337] hover:bg-[#FAF9F7] font-semibold',
+          }
+        : {
+            bgClass: 'bg-[#151211] border-[#2A2523]',
+            glowStyle:
+              'radial-gradient(circle at 78% 22%, rgba(158, 27, 50, 0.36), transparent 50%), radial-gradient(circle at 16% 85%, rgba(232, 213, 176, 0.16), transparent 44%)',
+            kicker: activeDepartmentMeta
+              ? `D-Zone Marketplace · ${activeDepartmentMeta.shortTitle}`
+              : 'D-Zone Marketplace · All Other Departments',
+            heading: activeDepartmentMeta
+              ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.subtitle}.`
+              : 'Mobiles, electronics, fashion & home — all stocked live in database.',
+            subcopy: activeDepartmentMeta
+              ? `Browsing live stocked ${activeDepartmentMeta.shortTitle} listings from database sellers with transparent stock counts and order tracking.`
+              : 'Browse 10 flagship departments (with dedicated separate screens in the top bar for Groceries & Kirana and Health & Pharmacy).',
+            ctaLabel: activeDepartmentMeta
+              ? `Explore ${activeDepartmentMeta.shortTitle}`
+              : 'Browse Stocked Inventory',
+            ctaClass: 'bg-[#9E1B32] hover:bg-[#B8203B] text-white',
+          };
+
+  const quickSearchSuggestions = useMemo(() => {
+    const terms = Array.from(
+      new Set(
+        sectionProducts
+          .flatMap((p) => [p.brand, p.subCategory])
+          .map((s) => (s || '').trim())
+          .filter((s) => s.length >= 2)
+      )
+    );
+    return terms.slice(0, 8);
+  }, [sectionProducts]);
+
+  return (
+    <main>
+      {/* Section 1: Distinct Screen Hero */}
+      <section
+        ref={heroRef}
+        className={`relative w-full text-white overflow-hidden border-b ${heroTheme.bgClass}`}
+      >
+        <motion.div
+          aria-hidden="true"
+          style={{ x: heroSheenX, y: heroSheenY }}
+          className="absolute -inset-12 opacity-65 pointer-events-none"
+        >
+          <div className="w-full h-full" style={{ background: heroTheme.glowStyle }} />
+        </motion.div>
+
+        <div className="relative z-10 max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-9 sm:py-12 lg:py-14">
+          <div
+            className={`grid grid-cols-1 gap-8 lg:gap-10 items-center ${
+              spotlightProduct ? 'lg:grid-cols-[1.2fr_0.8fr]' : 'max-w-3xl'
+            }`}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <p className="text-[11px] sm:text-xs font-medium tracking-[0.18em] uppercase text-[#E8D5B0]">
+                  {heroTheme.kicker}
+                </p>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/12 border border-white/20 text-[10px] font-mono tabular-nums text-white/90">
+                  <Database className="w-3 h-3" />
+                  <span>{sectionProducts.length} available in DB</span>
+                </span>
+              </div>
+
+              <h1 className="text-3xl sm:text-5xl lg:text-[50px] font-semibold text-white leading-[1.08] tracking-[-0.01em] [text-wrap:balance] mb-4">
+                {heroTheme.heading}
+              </h1>
+              <p className="text-sm sm:text-base text-white/85 leading-relaxed max-w-xl mb-6">
+                {heroTheme.subcopy}
+              </p>
+
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={scrollToCatalog}
+                  className={`gloss-btn inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 min-h-[46px] text-sm font-medium whitespace-nowrap cursor-pointer ${heroTheme.ctaClass}`}
+                >
+                  <span>{heroTheme.ctaLabel}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </motion.button>
+
+                {storefrontSection === 'groceries' && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => onOpenAttachmentOrder('kirana')}
+                    className="gloss-btn inline-flex items-center justify-center gap-2 px-5 min-h-[46px] bg-white text-[#064E3B] hover:bg-[#ECFDF5] text-sm font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    <ShoppingBasket className="w-4 h-4" />
+                    <span>Upload Kirana List</span>
+                  </motion.button>
+                )}
+
+                {storefrontSection === 'pharmacy' && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => onOpenAttachmentOrder('medicines')}
+                    className="gloss-btn inline-flex items-center justify-center gap-2 px-5 min-h-[46px] bg-white text-[#881337] hover:bg-[#FFF1F2] text-sm font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    <HeartPulse className="w-4 h-4" />
+                    <span>Upload Prescription</span>
+                  </motion.button>
+                )}
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={onOpenAccount}
+                  className="gloss-btn inline-flex items-center justify-center gap-2 px-5 min-h-[46px] border border-white/25 text-white hover:bg-white hover:text-[#171514] text-sm font-medium whitespace-nowrap cursor-pointer"
+                >
+                  <UserIcon className="w-4 h-4" />
+                  <span>{isSignedIn ? 'My Orders & Profile' : 'Sign In / Register'}</span>
+                </motion.button>
+              </div>
+            </motion.div>
+
+            {/* Live Database Spotlight */}
+            {spotlightProduct && (
+              <motion.div
+                key={`spotlight-${storefrontSection}-${spotlightProduct.productId}-${activeCategory}`}
+                initial={{ opacity: 0, y: 18, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.44, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <GlossySurface dark lift className="bg-black/35 border border-white/15 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct(spotlightProduct)}
+                    className="group w-full text-left p-3.5 sm:p-4 cursor-pointer"
+                  >
+                    <div className="aspect-[4/3] bg-black/25 rounded-xl overflow-hidden mb-3.5 sm:mb-4">
+                      <SmartImage
+                        src={spotlightProduct.imageUrl}
+                        alt={spotlightProduct.title}
+                        fallbackLabel={spotlightProduct.title}
+                        className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                      />
+                    </div>
+                    <div className="flex items-end justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-[11px] uppercase tracking-[0.12em] text-[#E8D5B0] mb-1 truncate">
+                          In DB ({spotlightProduct.stock} left) ·{' '}
+                          {normalizeCategory(spotlightProduct.category)} · {spotlightProduct.storeName}
+                        </p>
+                        <p className="font-editorial text-xl sm:text-2xl font-semibold text-white truncate">
+                          {spotlightProduct.title}
+                        </p>
+                      </div>
+                      <span className="font-mono text-sm sm:text-base font-semibold text-white tabular-nums shrink-0">
+                        {formatINR(spotlightProduct.price)}
+                      </span>
+                    </div>
+                  </button>
+                </GlossySurface>
+              </motion.div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Live Inventory Summary Bar Showing Separation Clearly */}
+      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {[
+            {
+              id: 'marketplace' as const,
+              title: 'Marketplace (All Others)',
+              subtitle: '10 Non-Kirana / Non-Pharmacy Depts',
+              count: sectionCounts.marketplace,
+              icon: LayoutGrid,
+              activeRing: 'border-[#171514] bg-[#171514] text-white',
+              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#171514] text-[#171514]',
+            },
+            {
+              id: 'groceries' as const,
+              title: 'Groceries & Kirana',
+              subtitle: 'Staples, Dairy & Kirana List Desk',
+              count: sectionCounts.groceries,
+              icon: ShoppingBasket,
+              activeRing: 'border-[#047857] bg-[#047857] text-white',
+              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#047857] text-[#171514]',
+            },
+            {
+              id: 'pharmacy' as const,
+              title: 'Health & Pharmacy',
+              subtitle: 'Medicines, Care & Rx Upload',
+              count: sectionCounts.pharmacy,
+              icon: HeartPulse,
+              activeRing: 'border-[#9E1B32] bg-[#9E1B32] text-white',
+              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#9E1B32] text-[#171514]',
+            },
+          ].map((card) => {
+            const Icon = card.icon;
+            const active = storefrontSection === card.id;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => onSelectStorefrontSection(card.id)}
+                className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                  active ? card.activeRing : card.inactiveBg
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      active ? 'bg-white/18 text-white' : 'bg-[#FAF9F7] text-[#171514]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs sm:text-sm font-semibold truncate">
+                      {card.title}
+                    </span>
+                    <span
+                      className={`block text-[11px] truncate ${
+                        active ? 'text-white/80' : 'text-[#6A625A]'
+                      }`}
+                    >
+                      {card.subtitle}
+                    </span>
+                  </span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums font-semibold shrink-0 ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : 'bg-[#FAF9F7] text-[#171514] border border-[#E7E3DC]'
+                  }`}
+                >
+                  {card.count} in DB
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Search Bar Scoped to Current Screen's Database Inventory */}
+      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6">
+        <div className="rounded-2xl bg-white border border-[#E3DCD0] shadow-xs p-4 sm:p-5">
+          <form
+            onSubmit={(e) => void handleRunPythonProductSearch(e, true)}
+            className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5"
+          >
+            <AutocompleteInput
+              wrapperClassName="flex-1"
+              value={searchQuery}
+              onChange={(val) => {
+                setSearchQuery(val);
+                if (!val.trim()) setPythonProductResult(null);
+              }}
+              onSelectOption={(opt) => {
+                if (opt.group === 'Category' && storefrontSection === 'marketplace') {
+                  setSearchQuery('');
+                  setPythonProductResult(null);
+                  onCategoryChange(opt.value as ProductCategory);
+                } else {
+                  setSearchQuery(opt.value);
+                }
+                scrollToCatalog();
+              }}
+              suggestions={productSuggestions.universalSearch}
+              maxVisible={12}
+              leftIcon={<Search className="w-5 h-5 text-[#9E1B32]" />}
+              rightSlot={
+                searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setPythonProductResult(null);
+                    }}
+                    aria-label="Clear search"
+                    className="text-[#8A8178] hover:text-[#171514] p-1 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                ) : undefined
+              }
+              placeholder={
+                storefrontSection === 'groceries'
+                  ? 'Search available Groceries & Kirana items in database...'
+                  : storefrontSection === 'pharmacy'
+                    ? 'Search available Health & Pharmacy items in database...'
+                    : 'Search available Marketplace products in database...'
+              }
+              ariaLabel="Search available database products"
+              className="w-full min-h-[48px] pl-12 pr-10 py-2.5 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#9E1B32] focus:ring-2 focus:ring-[#9E1B32]/15 focus:outline-none transition-all"
+            />
+
+            <AutocompleteInput
+              wrapperClassName="md:w-44"
+              value={searchLocation}
+              onChange={(val) => setSearchLocation(val)}
+              suggestions={locationSuggestions}
+              maxVisible={8}
+              leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
+              placeholder="City or PIN"
+              ariaLabel="City or PIN for nearby sellers"
+              className="w-full min-h-[48px] pl-10 pr-3 py-2.5 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#171514] focus:outline-none"
+            />
+
+            <button
+              type="submit"
+              disabled={searchingPython}
+              className="min-h-[48px] px-6 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 shrink-0 shadow-xs"
+            >
+              {searchingPython ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Search className="w-4 h-4" />
+              )}
+              <span>{searchingPython ? 'Searching...' : 'Search DB Stock'}</span>
+            </button>
+          </form>
+
+          {quickSearchSuggestions.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-[#6A625A] font-medium mr-1">Available Brands &amp; Types:</span>
+              {quickSearchSuggestions.map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery(term);
+                    scrollToCatalog();
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                    searchQuery.toLowerCase() === term.toLowerCase()
+                      ? 'bg-[#171514] border-[#171514] text-white'
+                      : 'bg-white border-[#E4DDD2] text-[#453F3A] hover:border-[#9E1B32] hover:text-[#9E1B32]'
+                  }`}
+                >
+                  {term}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Section 2 (Marketplace screen only): The 10 non-Grocery, non-Pharmacy Departments */}
+      {storefrontSection === 'marketplace' && (
+        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-7 sm:pt-9 pb-3">
+          <div className="flex flex-wrap items-end justify-between gap-3 mb-5 sm:mb-6">
+            <div>
+              <p className="text-xs font-semibold text-[#9E1B32] uppercase tracking-[0.12em] mb-1">
+                Marketplace Departments (All Others · 10 Categories)
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-semibold text-[#171514]">
+                Explore Marketplace Departments
+              </h2>
+            </div>
+
+            <motion.button
+              type="button"
+              whileHover={{ y: -2, scale: 1.03 }}
+              whileTap={{ scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+              onClick={() => handleSelectTile('All')}
+              className={`min-h-[42px] rounded-full inline-flex items-center gap-2 px-4 text-xs sm:text-sm font-medium border transition-colors cursor-pointer ${
+                activeCategory === 'All'
+                  ? 'bg-[#171514] border-[#171514] text-white shadow-sm'
+                  : 'bg-white border-[#DCD5CA] text-[#171514] hover:border-[#171514]'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span>All Marketplace ({sectionProducts.length} in DB)</span>
+            </motion.button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
+            {marketplaceTiles.map((tile, idx) => (
+              <BubblyCategoryTile
+                key={tile.id}
+                tile={tile}
+                icon={CATEGORY_ICONS[tile.id]}
+                thumbnailUrl={categoryThumbnails[tile.id]?.imageUrl || tile.thumbnailUrl}
+                thumbnailFallbackUrl={
+                  categoryThumbnails[tile.id]?.fallbackUrl || tile.thumbnailFallbackUrl
+                }
+                isSelected={activeCategory === tile.id}
+                inStockCount={categoryStats[tile.id] ?? 0}
+                index={idx}
+                onSelect={() => handleSelectTile(tile.id)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Section 3: Dedicated Assisted Upload Strip (ONLY on Groceries & Kirana OR Health & Pharmacy) */}
+      {(storefrontSection === 'groceries' || storefrontSection === 'pharmacy') && (
+        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8">
+          <div className="bg-white border border-[#E7E3DC] rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-[#FAF6F0] border border-[#E7E3DC] flex items-center justify-center text-[#9E1B32]">
+                <Paperclip className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9E1B32] flex items-center gap-1.5">
+                  <PhoneCall className="w-3 h-3 shrink-0" />
+                  <span>
+                    {storefrontSection === 'pharmacy'
+                      ? 'Health & Pharmacy Assisted Desk'
+                      : 'Groceries & Kirana Assisted Desk'}
+                  </span>
+                </p>
+                <h3 className="font-editorial text-lg sm:text-xl font-semibold text-[#171514] mt-0.5">
+                  {storefrontSection === 'pharmacy'
+                    ? 'Have a doctor prescription or medicine list?'
+                    : 'Have a handwritten or PDF kirana grocery list?'}
+                </h3>
+                <p className="text-xs text-[#6A625A] mt-0.5 leading-relaxed">
+                  Attach a photo, PDF, or item list. Our specialist desk confirms live store pricing
+                  by phone and dispatches your order directly from SQL-backed inventory.
+                </p>
+              </div>
+            </div>
+
+            {storefrontSection === 'pharmacy' ? (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => onOpenAttachmentOrder('medicines')}
+                className="gloss-btn min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
+              >
+                <HeartPulse className="w-4 h-4 shrink-0" />
+                <span>Upload Medicine Prescription</span>
+              </motion.button>
+            ) : (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => onOpenAttachmentOrder('kirana')}
+                className="gloss-btn min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 bg-[#047857] hover:bg-[#065F46] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
+              >
+                <ShoppingBasket className="w-4 h-4 shrink-0" />
+                <span>Upload Kirana Item List</span>
+              </motion.button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Section 4: Live Database Inventory Grid */}
+      <section
+        id="dzone-catalog"
+        className="scroll-mt-20 max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-12"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-6 sm:mb-8 pb-5 border-b border-[#E7E3DC]">
+          <div className="flex items-start gap-3.5">
+            {activeDepartmentMeta && (
+              <div className="relative w-12 h-12 shrink-0 rounded-xl bg-white border border-[#E7E3DC] p-1.5 shadow-xs overflow-hidden flex items-center justify-center">
+                <span
+                  className={`w-full h-full rounded-lg flex items-center justify-center bg-gradient-to-br ${activeDepartmentMeta.orbGradient} text-white`}
+                >
+                  <ActiveDepartmentIcon className="w-5 h-5 stroke-[2]" />
+                </span>
+              </div>
+            )}
+            <div>
+              <p className="text-xs font-medium text-[#6A625A] mb-1">
+                {isGlobalSearchActive
+                  ? `Database Search · ${filteredProducts.length} matching in-stock items`
+                  : `${filteredProducts.length} live stocked item${filteredProducts.length === 1 ? '' : 's'} in database`}
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-semibold text-[#171514]">
+                {isGlobalSearchActive
+                  ? `Results for "${searchQuery.trim()}"`
+                  : storefrontSection === 'groceries'
+                    ? 'Groceries & Kirana — Available Stock'
+                    : storefrontSection === 'pharmacy'
+                      ? 'Health & Pharmacy — Available Stock'
+                      : activeDepartmentMeta
+                        ? `${activeDepartmentMeta.shortTitle} — Available Stock`
+                        : 'Marketplace — Available Stock'}
+              </h2>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              aria-label="Sort products"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortKey)}
+              className="min-h-[44px] px-3 py-2 text-xs sm:text-sm bg-white border border-[#DCD5CA] text-[#171514] focus:border-[#171514] focus:outline-none cursor-pointer"
+            >
+              <option value="featured">Sort: Nearest / Latest</option>
+              <option value="popular">Sort: Best Sellers</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+            </select>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              onClick={onOpenWishlist}
+              className="gloss-btn min-h-[44px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm bg-white border border-[#DCD5CA] text-[#171514] hover:border-[#171514] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Heart className="w-4 h-4 text-[#9E1B32] shrink-0" />
+              <span className="tabular-nums">Wishlist ({wishlist.length})</span>
+            </motion.button>
+          </div>
+        </div>
+
+        {pythonProductResult && (
+          <div className="mb-6 p-3.5 bg-white border border-[#E7E3DC] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="text-[#171514]">
+              <span className="font-semibold text-[#9E1B32]">Smart Match:</span>{' '}
+              {pythonProductResult.summary}
+              {pythonProductResult.nearbyVendorMatches.length > 0 && (
+                <span className="text-[#5C564E]">
+                  {' '}
+                  · {pythonProductResult.nearbyVendorMatches.length} nearby online{' '}
+                  {pythonProductResult.nearbyVendorMatches.length === 1 ? 'store' : 'stores'}{' '}
+                  prioritized
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPythonProductResult(null);
+                setSearchQuery('');
+              }}
+              className="inline-flex items-center gap-1 text-[#6E675F] hover:text-[#171514] font-medium cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              Clear
+            </button>
+          </div>
+        )}
+
+        {/* Database Product Grid or Empty DB State */}
+        {loadingProducts ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-7">
+            {[1, 2, 3].map((idx) => (
+              <div key={idx} className="bg-white border border-[#EAE5DD] animate-pulse">
+                <div className="aspect-[3/4] bg-[#EFECE6]" />
+                <div className="p-5 space-y-2.5">
+                  <div className="h-3 w-28 bg-[#EFECE6]" />
+                  <div className="h-5 w-3/4 bg-[#EFECE6]" />
+                  <div className="h-4 w-24 bg-[#EFECE6]" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <motion.div
+            key={`empty-${storefrontSection}-${activeCategory}-${searchQuery}`}
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            className="py-14 sm:py-16 text-center bg-white border border-[#E7E3DC] rounded-2xl px-6"
+          >
+            <div className="flex justify-center mb-4">
+              <span
+                className={`bubble-icon-orb w-14 h-14 flex items-center justify-center bg-gradient-to-br ${
+                  activeDepartmentMeta?.orbGradient || 'from-[#171514] to-[#4A453F]'
+                } text-white`}
+              >
+                <ActiveDepartmentIcon className="w-6 h-6 stroke-[1.85] relative z-10" />
+              </span>
+            </div>
+            <h3 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#171514] mb-2">
+              No stock available in database
+            </h3>
+            <p className="text-sm text-[#6A625A] max-w-md mx-auto mb-6 leading-relaxed">
+              {searchQuery.trim()
+                ? `No stocked items in the database match "${searchQuery.trim()}".`
+                : storefrontSection === 'groceries'
+                  ? 'No Groceries & Kirana items are currently stocked in the database. Verified sellers can add stock under Sale Products, or you can upload a Kirana item list above.'
+                  : storefrontSection === 'pharmacy'
+                    ? 'No Health & Pharmacy items are currently stocked in the database. Verified pharmacies can add stock under Sale Products, or you can upload your prescription above.'
+                    : activeCategory !== 'All'
+                      ? `No stocked items in ${activeCategory} are currently stored in the database.`
+                      : 'No stocked products are currently stored in the database.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {(searchQuery.trim() || (storefrontSection === 'marketplace' && activeCategory !== 'All')) && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setPythonProductResult(null);
+                    onCategoryChange('All');
+                  }}
+                  className="gloss-btn px-6 min-h-[44px] rounded-full text-sm font-medium bg-[#171514] text-white hover:bg-[#9E1B32] cursor-pointer"
+                >
+                  Clear Filters ({sectionProducts.length} in DB)
+                </motion.button>
+              )}
+              {storefrontSection === 'groceries' && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => onOpenAttachmentOrder('kirana')}
+                  className="gloss-btn px-6 min-h-[44px] rounded-full text-sm font-semibold bg-[#047857] text-white hover:bg-[#065F46] cursor-pointer"
+                >
+                  Upload Kirana Item List
+                </motion.button>
+              )}
+              {storefrontSection === 'pharmacy' && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => onOpenAttachmentOrder('medicines')}
+                  className="gloss-btn px-6 min-h-[44px] rounded-full text-sm font-semibold bg-[#9E1B32] text-white hover:bg-[#7D1427] cursor-pointer"
+                >
+                  Upload Medicine Prescription
+                </motion.button>
+              )}
+            </div>
+          </motion.div>
+        ) : (
+          <>
+            <motion.div
+              layout
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-7"
+            >
+              <AnimatePresence mode="popLayout">
+                {visibleProducts.map((product, index) => {
+                  const normalizedCat = normalizeCategory(product.category);
+                  const discount = getDiscountPercent(product.price, product.mrp);
+                  const wishlisted = wishlistIds.has(product.productId);
+                  const images = getProductImages(product);
+                  const activeIdx =
+                    images.length > 0 ? (cardImageIndex[product.productId] ?? 0) % images.length : 0;
+                  const activeSrc = images[activeIdx] || product.imageUrl;
+                  const sizeStock = getProductSizeStock(product);
+                  const defaultSize = getFirstInStockSize(product);
+                  const defaultSizeQty = sizeStock[defaultSize] ?? 0;
+                  const singleVariant = isSingleVariantProduct(product);
+
+                  const stepCardImage = (delta: number) => {
+                    if (images.length <= 1) return;
+                    setCardImageIndex((prev) => ({
+                      ...prev,
+                      [product.productId]:
+                        ((prev[product.productId] ?? 0) + delta + images.length) % images.length,
+                    }));
+                  };
+
+                  return (
+                    <motion.div
+                      key={product.productId}
+                      layout="position"
+                      initial={{ opacity: 0, y: 16 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.97 }}
+                      viewport={{ once: true, margin: '-30px' }}
+                      transition={{
+                        duration: 0.34,
+                        delay: Math.min(index * 0.03, 0.18),
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                    >
+                      <GlossySurface
+                        lift
+                        className="group bg-white border border-[#E7E3DC] hover:border-[#D5CEC3] flex flex-col h-full rounded-2xl"
+                      >
+                        <div className="relative aspect-[4/3] sm:aspect-[3/4] bg-white overflow-hidden border-b border-[#F2EFE9]">
+                          <button
+                            type="button"
+                            onClick={() => onSelectProduct(product)}
+                            className="block w-full h-full text-left cursor-pointer bg-[#F4F0EA]"
+                          >
+                            <SmartImage
+                              src={activeSrc}
+                              alt={product.title}
+                              fallbackLabel={product.title}
+                              className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                            />
+                          </button>
+
+                          {images.length > 1 && (
+                            <>
+                              <span className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full bg-[#171514]/78 backdrop-blur-md text-white text-[11px] font-mono tabular-nums pointer-events-none">
+                                {activeIdx + 1} / {images.length}
+                              </span>
+
+                              <button
+                                type="button"
+                                aria-label="Previous product photo"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  stepCardImage(-1);
+                                }}
+                                className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center bg-white/88 hover:bg-[#171514] text-[#171514] hover:text-white backdrop-blur-md transition-all opacity-90 md:opacity-0 md:group-hover:opacity-100 cursor-pointer"
+                              >
+                                <ChevronLeft className="w-4 h-4" />
+                              </button>
+
+                              <button
+                                type="button"
+                                aria-label="Next product photo"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  stepCardImage(1);
+                                }}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center bg-white/88 hover:bg-[#171514] text-[#171514] hover:text-white backdrop-blur-md transition-all opacity-90 md:opacity-0 md:group-hover:opacity-100 cursor-pointer"
+                              >
+                                <ChevronRight className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.88 }}
+                            aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
+                            onClick={() => void onToggleWishlist(product)}
+                            className={`absolute top-3 right-3 z-10 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer ${
+                              wishlisted
+                                ? 'bg-[#9E1B32] text-white'
+                                : 'bg-white/88 text-[#171514] hover:bg-[#171514] hover:text-white'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 ${wishlisted ? 'fill-current' : ''}`} />
+                          </motion.button>
+
+                          <div className="absolute inset-x-3 bottom-3 z-10 transition-all duration-200 opacity-100 md:opacity-0 md:translate-y-1.5 md:group-hover:opacity-100 md:group-hover:translate-y-0">
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.97 }}
+                              disabled={defaultSizeQty <= 0 || addingId === product.productId}
+                              onClick={async () => {
+                                setAddingId(product.productId);
+                                try {
+                                  await onQuickAdd(product, defaultSize);
+                                } finally {
+                                  setAddingId(null);
+                                }
+                              }}
+                              className="gloss-btn w-full min-h-[42px] rounded-xl py-2.5 px-4 text-xs font-medium inline-flex items-center justify-center gap-2 backdrop-blur-md bg-[#171514]/92 hover:bg-[#9E1B32] text-white cursor-pointer disabled:opacity-60"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {addingId === product.productId
+                                  ? 'Adding...'
+                                  : singleVariant && defaultSize === 'Standard'
+                                    ? `Quick Add (${defaultSizeQty} left)`
+                                    : `Quick Add · ${defaultSize} (${defaultSizeQty} left)`}
+                              </span>
+                            </motion.button>
+                          </div>
+                        </div>
+
+                        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                          <div>
+                            <div className="flex items-center justify-between gap-2 text-xs text-[#6A625A] mb-1.5">
+                              <span className="uppercase tracking-[0.06em] font-medium truncate">
+                                {product.brand} · {product.subCategory}
+                              </span>
+                              <AnimatedStatusBadge
+                                status="verified"
+                                label={`${product.stock} in stock`}
+                                iconMode="package"
+                                className="text-[11px] font-mono tabular-nums shrink-0"
+                              />
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => onSelectProduct(product)}
+                              className="text-left text-base font-semibold text-[#171514] hover:text-[#9E1B32] transition-colors line-clamp-1 cursor-pointer"
+                            >
+                              {product.title}
+                            </button>
+
+                            <p className="text-xs text-[#6A625A] mt-1.5 leading-relaxed line-clamp-3">
+                              {normalizedCat} · {product.fabric} · By {product.storeName}
+                              {sellerScores[product.sellerId] &&
+                                sellerScores[product.sellerId].totalReviews > 0 && (
+                                  <span className="text-[#171514] font-mono tabular-nums">
+                                    {' '}
+                                    · ★ {sellerScores[product.sellerId].averageRating} (Score{' '}
+                                    {sellerScores[product.sellerId].sellerScore}/100)
+                                  </span>
+                                )}
+                            </p>
+
+                            <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-[#57524C]">
+                              {singleVariant ? (
+                                <span>
+                                  {defaultSize === 'Free Size'
+                                    ? `Free Size · ${defaultSizeQty} available`
+                                    : `In Stock · ${defaultSizeQty} available`}
+                                </span>
+                              ) : (
+                                product.sizes.map((sz, szIdx) => {
+                                  const qty = sizeStock[sz] ?? 0;
+                                  return (
+                                    <span
+                                      key={`${product.productId}-${sz}`}
+                                      className={qty <= 0 ? 'text-[#A39A8E] line-through' : ''}
+                                    >
+                                      {sz} ({qty})
+                                      {szIdx < product.sizes.length - 1 ? (
+                                        <span className="ml-2 text-[#D5CEC3] no-underline">·</span>
+                                      ) : null}
+                                    </span>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-3.5 mt-3.5 border-t border-[#F2EFE9]">
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-[15px] font-semibold text-[#171514] font-mono tabular-nums">
+                                {formatINR(product.price)}
+                              </span>
+                              {product.mrp > product.price && (
+                                <span className="text-xs text-[#8A8178] line-through font-mono tabular-nums">
+                                  {formatINR(product.mrp)}
+                                </span>
+                              )}
+                            </div>
+                            {discount > 0 && (
+                              <span className="text-xs font-semibold text-[#9E1B32] tabular-nums">
+                                {discount}% off
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </GlossySurface>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </motion.div>
+
+            <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-white border border-[#E7E3DC] rounded-2xl px-5 py-4">
+              <p className="text-xs text-[#57524C] font-mono tabular-nums">
+                Showing <strong className="text-[#171514]">{visibleProducts.length}</strong> of{' '}
+                <strong className="text-[#171514]">{filteredProducts.length}</strong> database
+                in-stock items
+              </p>
+              {filteredProducts.length > visibleCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + 36)}
+                  className="min-h-[42px] px-5 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Load More ({filteredProducts.length - visibleCount} remaining)
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Section 5: D-Zone Promise */}
+      <section className="border-t border-[#E7E3DC] bg-white">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14 grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-10">
+          {[
+            {
+              num: '01. Dedicated Storefronts',
+              title: 'Separated Marketplace, Kirana & Pharmacy',
+              copy: 'Browse Marketplace departments, Groceries & Kirana, and Health & Pharmacy as dedicated screens right from the top bar.',
+            },
+            {
+              num: '02. Live SQL Inventory',
+              title: '100% database-verified stock only',
+              copy: 'Every item shown is stocked live in the SQL database by verified sellers — zero dummy listings or simulated placeholders.',
+            },
+            {
+              num: '03. Instant & Express Delivery',
+              title: 'Animated live tracking & OTP dispatch',
+              copy: 'Follow every order from seller packing and rider pickup to doorstep delivery across web and mobile.',
+            },
+          ].map((block, idx) => (
+            <motion.div
+              key={block.num}
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-40px' }}
+              transition={{ duration: 0.34, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <p className="text-xs font-medium text-[#9E1B32] mb-2">{block.num}</p>
+              <h3 className="font-editorial text-2xl font-semibold text-[#171514] mb-2">
+                {block.title}
+              </h3>
+              <p className="text-sm text-[#57524C] leading-relaxed">{block.copy}</p>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 6: Customer Feedback */}
+      <section className="border-t border-[#E7E3DC] bg-[#FAF9F7]">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+          <div className="bg-white border border-[#E7E3DC] p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-5">
+              <p className="text-xs font-medium text-[#9E1B32]">Improve D-Zone</p>
+              <h3 className="font-editorial text-2xl font-semibold text-[#171514] mt-1">
+                Share a Product Request or Feedback
+              </h3>
+              <p className="text-xs sm:text-sm text-[#57524C] mt-1.5 leading-relaxed">
+                Looking for an item to be stocked in Groceries, Pharmacy, or Marketplace? Let our
+                sellers know directly.
+              </p>
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSubmitCustomerSignal(e)}
+              className="lg:col-span-7 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex border border-[#DCD5CA] bg-[#FAF9F7] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setFeedbackKind('suggestion')}
+                    className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                      feedbackKind === 'suggestion'
+                        ? 'bg-[#171514] text-white'
+                        : 'text-[#4A453F] hover:text-[#171514]'
+                    }`}
+                  >
+                    Request Item
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFeedbackKind('feedback')}
+                    className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                      feedbackKind === 'feedback'
+                        ? 'bg-[#171514] text-white'
+                        : 'text-[#4A453F] hover:text-[#171514]'
+                    }`}
+                  >
+                    Experience Feedback
+                  </button>
+                </div>
+
+                {feedbackKind === 'feedback' && (
+                  <div className="flex items-center gap-1 text-xs text-[#4A453F]">
+                    <span>Rating:</span>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setFeedbackRating(n)}
+                        className={`w-7 h-7 border text-xs font-mono tabular-nums cursor-pointer ${
+                          feedbackRating === n
+                            ? 'bg-[#9E1B32] text-white border-[#9E1B32]'
+                            : 'bg-white text-[#4A453F] border-[#DCD5CA]'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={400}
+                  value={feedbackText}
+                  onChange={(e) => setFeedbackText(e.target.value)}
+                  placeholder="Request a product or share feedback..."
+                  className="flex-1 min-h-[42px] px-3.5 border border-[#DCD5CA] text-sm text-[#171514] focus:outline-none focus:border-[#171514]"
+                />
+                <button
+                  type="submit"
+                  disabled={submittingFeedback || feedbackText.trim().length < 3}
+                  className="gloss-btn min-h-[42px] px-5 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+                >
+                  {submittingFeedback ? 'Sending...' : 'Submit'}
+                </button>
+              </div>
+
+              {feedbackSent && (
+                <p className="text-xs text-emerald-700 font-medium">
+                  Thank you! Your input has been saved to the database.
+                </p>
+              )}
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <footer className="border-t border-[#E7E3DC] bg-[#FAF9F7]">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6A625A]">
+          <span className="font-editorial text-lg font-semibold tracking-[0.1em] text-[#171514]">
+            D-ZONE
+          </span>
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+            <span>Marketplace</span>
+            <span>Groceries &amp; Kirana</span>
+            <span>Health &amp; Pharmacy</span>
+            <span>UPI &amp; Cash on Delivery</span>
+            <span>© {new Date().getFullYear()} D-Zone</span>
+          </div>
+        </div>
+      </footer>
+    </main>
+  );
+}

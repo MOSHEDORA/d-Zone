@@ -1,0 +1,124 @@
+package com.dzone.app.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.util.Arrays;
+import java.util.List;
+
+@ConfigurationProperties(prefix = "dzone")
+public class AppProperties {
+
+    private Jwt jwt = new Jwt();
+    private Access access = new Access();
+    private Commerce commerce = new Commerce();
+    private Geo geo = new Geo();
+    private Payments payments = new Payments();
+    private Catalog catalog = new Catalog();
+    private Cors cors = new Cors();
+    private Google google = new Google();
+
+    public Jwt getJwt() { return jwt; }
+    public void setJwt(Jwt jwt) { this.jwt = jwt; }
+    public Access getAccess() { return access; }
+    public void setAccess(Access access) { this.access = access; }
+    public Commerce getCommerce() { return commerce; }
+    public void setCommerce(Commerce commerce) { this.commerce = commerce; }
+    public Geo getGeo() { return geo; }
+    public void setGeo(Geo geo) { this.geo = geo; }
+    public Payments getPayments() { return payments; }
+    public void setPayments(Payments payments) { this.payments = payments; }
+    public Catalog getCatalog() { return catalog; }
+    public void setCatalog(Catalog catalog) { this.catalog = catalog; }
+    public Cors getCors() { return cors; }
+    public void setCors(Cors cors) { this.cors = cors; }
+    public Google getGoogle() { return google; }
+    public void setGoogle(Google google) { this.google = google; }
+
+    public static class Google {
+        private String clientId = "";
+
+        public String getClientId() { return clientId; }
+        public void setClientId(String clientId) { this.clientId = clientId; }
+    }
+
+    public static class Jwt {
+        private String secret;
+        private long expirationMs = 604800000L;
+
+        public String getSecret() { return secret; }
+        public void setSecret(String secret) { this.secret = secret; }
+        public long getExpirationMs() { return expirationMs; }
+        public void setExpirationMs(long expirationMs) { this.expirationMs = expirationMs; }
+    }
+
+    public static class Access {
+        private String primaryAdminEmail = "jpavisualsmedia@gmail.com";
+        private String additionalAdminEmails = "";
+
+        public String getPrimaryAdminEmail() { return primaryAdminEmail; }
+        public void setPrimaryAdminEmail(String primaryAdminEmail) { this.primaryAdminEmail = primaryAdminEmail; }
+        public String getAdditionalAdminEmails() { return additionalAdminEmails; }
+        public void setAdditionalAdminEmails(String additionalAdminEmails) { this.additionalAdminEmails = additionalAdminEmails; }
+    }
+
+    public static class Commerce {
+        private double platformFeeRate = 0.08;
+
+        public double getPlatformFeeRate() { return platformFeeRate; }
+        public void setPlatformFeeRate(double platformFeeRate) { this.platformFeeRate = platformFeeRate; }
+    }
+
+    public static class Geo {
+        private String ringsKm = "5,15,40,100,5000";
+        private int ringTimeoutSeconds = 45;
+        private int appTeamTimeoutSeconds = 120;
+        private String googleMapsApiKey = "";
+
+        public String getRingsKm() { return ringsKm; }
+        public void setRingsKm(String ringsKm) { this.ringsKm = ringsKm; }
+        public int getRingTimeoutSeconds() { return ringTimeoutSeconds; }
+        public void setRingTimeoutSeconds(int ringTimeoutSeconds) { this.ringTimeoutSeconds = ringTimeoutSeconds; }
+        public int getAppTeamTimeoutSeconds() { return appTeamTimeoutSeconds; }
+        public void setAppTeamTimeoutSeconds(int appTeamTimeoutSeconds) { this.appTeamTimeoutSeconds = appTeamTimeoutSeconds; }
+        public String getGoogleMapsApiKey() { return googleMapsApiKey; }
+        public void setGoogleMapsApiKey(String googleMapsApiKey) { this.googleMapsApiKey = googleMapsApiKey; }
+
+        public List<Integer> getRingsList() {
+            return Arrays.stream(ringsKm.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .map(s -> {
+                        try { return Integer.parseInt(s); } catch (NumberFormatException e) { return -1; }
+                    })
+                    .filter(n -> n > 0)
+                    .toList();
+        }
+    }
+
+    public static class Payments {
+        private String razorpayKeyId = "";
+        private String razorpayKeySecret = "";
+        private String razorpayWebhookSecret = "";
+
+        public String getRazorpayKeyId() { return razorpayKeyId; }
+        public void setRazorpayKeyId(String razorpayKeyId) { this.razorpayKeyId = razorpayKeyId; }
+        public String getRazorpayKeySecret() { return razorpayKeySecret; }
+        public void setRazorpayKeySecret(String razorpayKeySecret) { this.razorpayKeySecret = razorpayKeySecret; }
+        public String getRazorpayWebhookSecret() { return razorpayWebhookSecret; }
+        public void setRazorpayWebhookSecret(String razorpayWebhookSecret) { this.razorpayWebhookSecret = razorpayWebhookSecret; }
+    }
+
+    public static class Catalog {
+        private String datasetsDir = "../data/github_datasets_cache";
+
+        public String getDatasetsDir() { return datasetsDir; }
+        public void setDatasetsDir(String datasetsDir) { this.datasetsDir = datasetsDir; }
+    }
+
+    public static class Cors {
+        private String allowedOrigins = "http://localhost:5173";
+
+        public String getAllowedOrigins() { return allowedOrigins; }
+        public void setAllowedOrigins(String allowedOrigins) { this.allowedOrigins = allowedOrigins; }
+    }
+}
