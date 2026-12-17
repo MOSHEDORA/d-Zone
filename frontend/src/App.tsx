@@ -59,7 +59,6 @@ import {
   auth,
   formatAuthError,
   onAuthStateChanged,
-  signInWithGoogle,
   signOutAccount,
   subscribeRealtimeTopic,
   type User,
@@ -1107,11 +1106,12 @@ function DivineFashionsApp() {
 
   const handleGlobalSwitchAccount = async () => {
     try {
-      const cred = await signInWithGoogle();
-      handleAfterGoogleSignIn(cred.user);
-      showToast(
-        `Signed in as ${cred.user.email || cred.user.displayName || 'account'}. Choose your workspace.`
-      );
+      if (firebaseUser?.uid) writeSessionRole(firebaseUser.uid, null);
+      setSessionRole('buyer');
+      setRolePickerOpen(false);
+      await signOutAccount();
+      openAuthForMode('buyer');
+      showToast('Signed out. Sign in with another Gmail or password account.');
     } catch (err) {
       showToast(formatAuthError(err));
     }

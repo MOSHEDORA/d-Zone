@@ -101,49 +101,51 @@ public class AuthService {
 
     @SuppressWarnings("unchecked")
     public Map<String, Object> gmailSignIn(String idToken, String emailRaw, String displayNameRaw) {
-        if (idToken != null && !idToken.isBlank()) {
-            try {
-                String encoded = URLEncoder.encode(idToken.trim(), StandardCharsets.UTF_8);
-                HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create("https://oauth2.googleapis.com/tokeninfo?id_token=" + encoded))
-                        .GET()
-                        .build();
-                HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-                if (resp.statusCode() != 200) {
-                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Google ID token.");
-                }
-                Map<String, Object> claims = mapper.readValue(resp.body(), Map.class);
-                String configuredClientId = properties.getGoogle().getClientId();
-                if (configuredClientId != null && !configuredClientId.isBlank()) {
-                    String aud = String.valueOf(claims.getOrDefault("aud", ""));
-                    if (!configuredClientId.equals(aud)) {
-                        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google token audience mismatch.");
-                    }
-                }
-                String verified = String.valueOf(claims.getOrDefault("email_verified", "false"));
-                if (!"true".equalsIgnoreCase(verified)) {
-                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Gmail address is not verified by Google.");
-                }
-                String tokenEmail = String.valueOf(claims.getOrDefault("email", "")).trim().toLowerCase();
-                String tokenName = String.valueOf(claims.getOrDefault("name", "")).trim();
-                if (!tokenEmail.contains("@")) {
-                    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google account email missing.");
-                }
-                AppUserEntity user = upsertUserByEmail(tokenEmail, tokenName.isBlank() ? displayNameRaw : tokenName);
-                return buildAuthResponse(user);
-            } catch (ResponseStatusException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unable to verify Google Sign-In token.");
-            }
+        String configuredClientId = properties.getGoogle().getClientId();
+        if (configuredClientId == null || configuredClientId.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Google OAuth (GOOGLE_CLIENT_ID) is not configured. Please sign in with email and password."
+            );
+        }
+        if (idToken == null || idToken.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Verified Google ID token is required for Gmail sign-in. Please sign in with email and password."
+            );
         }
 
-        String email = emailRaw == null ? "" : emailRaw.trim().toLowerCase();
-        if (!email.matches("^[^\\s@]+@(gmail\\.com|googlemail\\.com|[^\\s@]+\\.[^\\s@]+)$") || email.length() > 160) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please enter a valid Gmail address (e.g. name@gmail.com).");
+        try {
+            String encoded = URLEncoder.encode(idToken.trim(), StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create("https://oauth2.googleapis.com/tokeninfo?id_token=" + encoded))
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Google ID token.");
+            }
+            Map<String, Object> claims = mapper.readValue(resp.body(), Map.class);
+            String aud = String.valueOf(claims.getOrDefault("aud", ""));
+            if (!configuredClientId.trim().equals(aud)) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google token audience mismatch.");
+            }
+            String verified = String.valueOf(claims.getOrDefault("email_verified", "false"));
+            if (!"true".equalsIgnoreCase(verified)) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Gmail address is not verified by Google.");
+            }
+            String tokenEmail = String.valueOf(claims.getOrDefault("email", "")).trim().toLowerCase();
+            String tokenName = String.valueOf(claims.getOrDefault("name", "")).trim();
+            if (!tokenEmail.contains("@")) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google account email missing.");
+            }
+            AppUserEntity user = upsertUserByEmail(tokenEmail, tokenName.isBlank() ? displayNameRaw : tokenName);
+            return buildAuthResponse(user);
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Unable to verify Google Sign-In token.");
         }
-        AppUserEntity user = upsertUserByEmail(email, displayNameRaw);
-        return buildAuthResponse(user);
     }
 
     private AppUserEntity upsertUserByEmail(String email, String displayNameRaw) {

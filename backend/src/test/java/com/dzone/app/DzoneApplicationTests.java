@@ -125,9 +125,7 @@ class DzoneApplicationTests {
                                 "email", "gmailtester@gmail.com",
                                 "displayName", "Gmail Tester"
                         ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token").isNotEmpty())
-                .andExpect(jsonPath("$.user.email").value("gmailtester@gmail.com"));
+                .andExpect(status().isBadRequest());
 
         MvcResult loginRes = mockMvc.perform(post("/api/auth/quick-signin")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -187,9 +187,7 @@ export async function fetchGoogleSignInConfig(): Promise<{
 }
 
 export async function signInWithGmail(input: {
-  idToken?: string;
-  email?: string;
-  displayName?: string;
+  idToken: string;
 }): Promise<{ user: User }> {
   const res = await fetch('/api/auth/gmail', {
     method: 'POST',
@@ -211,10 +209,6 @@ export async function signInWithGmail(input: {
     emailVerified: data.user.emailVerified ?? true,
   });
   return { user: auth.currentUser! };
-}
-
-export async function signInWithGoogle(): Promise<{ user: User }> {
-  return signInWithGmail({ email: 'buyer@gmail.com', displayName: 'D-Zone Gmail User' });
 }
 
 export async function signOutAccount(): Promise<void> {

@@ -9,7 +9,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   fetchGoogleSignInConfig,
   formatAuthError,
@@ -72,10 +72,10 @@ export function AuthModal({
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [signupName, setSignupName] = useState('');
-  const [gmailPromptOpen, setGmailPromptOpen] = useState(false);
-  const [gmailAddress, setGmailAddress] = useState('');
-  const [gmailName, setGmailName] = useState('');
+  const [gmailNotice, setGmailNotice] = useState('');
   const [googleClientId, setGoogleClientId] = useState('');
+  const googleButtonRef = useRef<HTMLDivElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -117,6 +117,7 @@ export function AuthModal({
   useEffect(() => {
     setAccountMode(defaultMode);
     if (isOpen && !firebaseUser) {
+      setGmailNotice('');
       void fetchGoogleSignInConfig()
         .then((cfg) => {
           if (cfg.configured && cfg.clientId) setGoogleClientId(cfg.clientId);
@@ -124,6 +125,74 @@ export function AuthModal({
         .catch(() => {});
     }
   }, [defaultMode, isOpen, firebaseUser]);
+
+  // Render real Google Identity Services button automatically when GOOGLE_CLIENT_ID is configured
+  useEffect(() => {
+    if (!isOpen || firebaseUser || !googleClientId || !googleButtonRef.current) return;
+    let active = true;
+    const gsiWin = window as unknown as {
+      google?: {
+        accounts?: {
+          id?: {
+            initialize: (opts: {
+              client_id: string;
+              callback: (resp: { credential?: string }) => void;
+            }) => void;
+            renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+          };
+        };
+      };
+    };
+
+    const mountButton = () => {
+      if (!active || !googleButtonRef.current || !gsiWin.google?.accounts?.id) return;
+      gsiWin.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (resp) => {
+          if (!resp.credential) {
+            setErrorMsg('Google did not return a verified token. Please sign in with your Gmail address and password below.');
+            return;
+          }
+          setBusy(true);
+          setErrorMsg('');
+          void signInWithGmail({ idToken: resp.credential })
+            .then((cred) => {
+              void ensureUserProfileExists(cred.user, accountMode).catch(() => {});
+              onSignedIn(cred.user);
+              onClose();
+            })
+            .catch((err) => setErrorMsg(formatAuthError(err)))
+            .finally(() => setBusy(false));
+        },
+      });
+      googleButtonRef.current.innerHTML = '';
+      gsiWin.google.accounts.id.renderButton(googleButtonRef.current, {
+        theme: 'outline',
+        size: 'large',
+        text: 'signin_with',
+        width: 360,
+      });
+    };
+
+    if (gsiWin.google?.accounts?.id) {
+      mountButton();
+    } else {
+      const existing = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+      if (existing) {
+        existing.addEventListener('load', mountButton);
+      } else {
+        const script = document.createElement('script');
+        script.src = 'https://accounts.google.com/gsi/client';
+        script.async = true;
+        script.onload = mountButton;
+        document.head.appendChild(script);
+      }
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, firebaseUser, googleClientId, accountMode, onSignedIn, onClose]);
 
   useEffect(() => {
     if (firebaseUser && isOpen) {
@@ -199,35 +268,14 @@ export function AuthModal({
     }
   };
 
-  const handleGmailFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-    const cleanEmail = gmailAddress.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setErrorMsg('Please enter your Gmail address (e.g. yourname@gmail.com).');
-      return;
-    }
-    setBusy(true);
-    try {
-      const credential = await signInWithGmail({
-        email: cleanEmail,
-        displayName: gmailName.trim() || undefined,
-      });
-      void ensureUserProfileExists(credential.user, accountMode).catch(() => {});
-      setGmailPromptOpen(false);
-      onSignedIn(credential.user);
-      onClose();
-    } catch (err) {
-      setErrorMsg(formatAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleGoogleSignIn = async () => {
     setErrorMsg('');
     if (!googleClientId) {
-      setGmailPromptOpen((prev) => !prev);
+      setAuthTab('signin');
+      setGmailNotice(
+        'Google OAuth is not configured on this server yet. Please enter your Gmail address and password below to sign in (or click Create Account if new).'
+      );
+      window.setTimeout(() => emailInputRef.current?.focus(), 60);
       return;
     }
     setBusy(true);
@@ -261,7 +309,7 @@ export function AuthModal({
           callback: (resp) => {
             if (!resp.credential) {
               setBusy(false);
-              setGmailPromptOpen(true);
+              setGmailNotice('Please choose your Google account or sign in with your Gmail address and password below.');
               return;
             }
             void signInWithGmail({ idToken: resp.credential })
@@ -275,14 +323,18 @@ export function AuthModal({
           },
         });
         gsiWin.google.accounts.id.prompt();
+        setBusy(false);
       } else {
         setBusy(false);
-        setGmailPromptOpen(true);
+        setGmailNotice(
+          'Google OAuth prompt unavailable in this browser. Please enter your Gmail address and password below.'
+        );
+        window.setTimeout(() => emailInputRef.current?.focus(), 60);
       }
     } catch (err) {
       setErrorMsg(formatAuthError(err));
       setBusy(false);
-      setGmailPromptOpen(true);
+      window.setTimeout(() => emailInputRef.current?.focus(), 60);
     }
   };
 
@@ -510,82 +562,51 @@ export function AuthModal({
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className="space-y-4 sm:space-y-5"
                 >
-                  {/* Sign in with Gmail */}
+                  {/* Sign in with Gmail (Real Google OAuth when GOOGLE_CLIENT_ID is set, otherwise Password Login) */}
                   <div className="space-y-2.5">
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.98 }}
-                      disabled={busy}
-                      onClick={() => void handleGoogleSignIn()}
-                      className="w-full min-h-[46px] px-5 bg-white hover:bg-[#FAF9F7] border border-[#DCD4C8] hover:border-[#171514] text-[#171514] text-sm font-medium flex items-center justify-center gap-3 disabled:opacity-60 cursor-pointer transition-colors"
-                    >
-                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path
-                          fill="#4285F4"
-                          d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                        />
-                        <path
-                          fill="#EA4335"
-                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                        />
-                      </svg>
-                      <span>{busy ? 'Connecting Gmail...' : 'Sign in with Gmail'}</span>
-                    </motion.button>
-
-                    {gmailPromptOpen && (
-                      <form
-                        onSubmit={handleGmailFormSubmit}
-                        className="p-3.5 bg-[#FAF9F7] border border-[#DCD4C8] space-y-2.5"
+                    {googleClientId ? (
+                      <div className="flex flex-col items-center gap-2">
+                        <div ref={googleButtonRef} className="min-h-[44px] flex justify-center w-full" />
+                      </div>
+                    ) : (
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.98 }}
+                        disabled={busy}
+                        onClick={() => void handleGoogleSignIn()}
+                        className="w-full min-h-[46px] px-5 bg-white hover:bg-[#FAF9F7] border border-[#DCD4C8] hover:border-[#171514] text-[#171514] text-sm font-medium flex items-center justify-center gap-3 disabled:opacity-60 cursor-pointer transition-colors"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-[#171514]">
-                            Continue with your Gmail account
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setGmailPromptOpen(false)}
-                            className="text-[11px] text-[#6A625A] hover:text-[#171514] cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                        <input
-                          type="email"
-                          required
-                          value={gmailAddress}
-                          onChange={(e) => setGmailAddress(e.target.value)}
-                          placeholder="yourname@gmail.com"
-                          className="w-full px-3 py-2 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
-                        />
-                        <input
-                          type="text"
-                          value={gmailName}
-                          onChange={(e) => setGmailName(e.target.value)}
-                          placeholder="Full name (optional)"
-                          className="w-full px-3 py-2 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
-                        />
-                        <button
-                          type="submit"
-                          disabled={busy}
-                          className="w-full py-2.5 px-4 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                        >
-                          <span>Continue with Gmail</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </form>
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                          />
+                        </svg>
+                        <span>Sign in with Gmail</span>
+                      </motion.button>
+                    )}
+
+                    {gmailNotice && (
+                      <div className="p-3 bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                        {gmailNotice}
+                      </div>
                     )}
 
                     <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.08em] text-[#8B8278]">
                       <div className="flex-1 h-px bg-[#E7E3DC]" />
-                      <span>or use email &amp; password</span>
+                      <span>use Gmail / email &amp; password</span>
                       <div className="flex-1 h-px bg-[#E7E3DC]" />
                     </div>
                   </div>
@@ -642,11 +663,12 @@ export function AuthModal({
                         Email Address
                       </label>
                       <input
+                        ref={emailInputRef}
                         type="email"
                         required
                         value={loginEmail}
                         onChange={(e) => setLoginEmail(e.target.value)}
-                        placeholder="you@example.com"
+                        placeholder="yourname@gmail.com"
                         className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
                       />
                     </div>
