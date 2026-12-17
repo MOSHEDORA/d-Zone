@@ -957,7 +957,7 @@ function DivineFashionsApp() {
     setAttachmentModalOpen(true);
   };
 
-  const handleAfterGoogleSignIn = (user: User) => {
+  const handleAfterGoogleSignIn = (user: User, preferredMode?: AccountMode) => {
     let shouldResumeAttachment =
       pendingResumeAttachmentModalRef.current ||
       Date.now() - resumedAttachmentAtRef.current < 5000;
@@ -970,7 +970,16 @@ function DivineFashionsApp() {
       }
     }
     const pendingRole = pendingRoleAfterAuthRef.current;
-    pendingRoleAfterAuthRef.current = null;
+    if (preferredMode !== 'seller') {
+      pendingRoleAfterAuthRef.current = null;
+    }
+
+    const effectiveRole: UserRole | null =
+      preferredMode === 'seller'
+        ? 'seller'
+        : pendingRole && pendingRole !== 'admin' && pendingRole !== 'employee'
+          ? pendingRole
+          : null;
 
     if (shouldResumeAttachment) {
       pendingResumeAttachmentModalRef.current = false;
@@ -986,13 +995,13 @@ function DivineFashionsApp() {
       setActiveView('shop');
       setAttachmentModalOpen(true);
       showToast('Signed in! Your shopping list upload is restored and ready to submit.');
-    } else if (pendingRole && pendingRole !== 'admin' && pendingRole !== 'employee') {
-      writeSessionRole(user.uid, pendingRole);
-      setSessionRole(pendingRole);
+    } else if (effectiveRole) {
+      writeSessionRole(user.uid, effectiveRole);
+      setSessionRole(effectiveRole);
       setRolePickerOpen(false);
-      if (pendingRole === 'seller') setActiveView('seller');
-      else if (pendingRole === 'service_buyer') setActiveView('services');
-      else if (pendingRole === 'service_supplier') setActiveView('service_supplier');
+      if (effectiveRole === 'seller') setActiveView('seller');
+      else if (effectiveRole === 'service_buyer') setActiveView('services');
+      else if (effectiveRole === 'service_supplier') setActiveView('service_supplier');
       else setActiveView('shop');
     } else if (attachmentModalOpen) {
       writeSessionRole(user.uid, 'buyer');
@@ -1008,7 +1017,7 @@ function DivineFashionsApp() {
     setCartOpen(false);
     setWishlistOpen(false);
     setSelectedProduct(null);
-    void ensureUserProfileExists(user, 'buyer').catch(() => {});
+    void ensureUserProfileExists(user, effectiveRole === 'seller' ? 'seller' : 'buyer').catch(() => {});
   };
 
   const handleSelectRole = (role: UserRole) => {
@@ -2065,9 +2074,27 @@ function DivineFashionsApp() {
         }}
         onSignedIn={handleAfterGoogleSignIn}
         onSuccess={(role) => {
+          if (uid) {
+            void apiFetch<UserProfile>('/api/store/profile', { method: 'GET' })
+              .then((p) => {
+                setUserProfile(normalizeTimestamps(p));
+                setProfileLoaded(true);
+              })
+              .catch(() => {});
+            void apiFetch<SellerStore | null>(
+              `/api/store/sellers/${encodeURIComponent(uid)}`,
+              { method: 'GET' },
+              false
+            )
+              .then((s) => {
+                setSellerStore(s && s.sellerId ? normalizeTimestamps(s) : null);
+              })
+              .catch(() => {});
+          }
           const pending = pendingRoleAfterAuthRef.current;
           pendingRoleAfterAuthRef.current = null;
-          handleSelectRole(pending || role);
+          const nextRole = role === 'seller' ? 'seller' : pending || role;
+          handleSelectRole(nextRole);
         }}
       />
 

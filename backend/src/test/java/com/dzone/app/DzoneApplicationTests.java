@@ -10,6 +10,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -22,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:dzone_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
 class DzoneApplicationTests {
 
     @Autowired
@@ -234,5 +236,165 @@ class DzoneApplicationTests {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    void endToEndSellerCreationApprovalAndProductListingWorks() throws Exception {
+        String sellerEmail = "seller_" + System.currentTimeMillis() + "@gmail.com";
+
+        MvcResult regRes = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", sellerEmail,
+                                "password", "SellerPass@123",
+                                "displayName", "Riya Patel",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.user.uid").isNotEmpty())
+                .andReturn();
+
+        JsonNode regJson = mapper.readTree(regRes.getResponse().getContentAsString());
+        String sellerToken = regJson.get("token").asText();
+        String sellerUid = regJson.get("user").get("uid").asText();
+
+        mockMvc.perform(put("/api/store/profile")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "displayName", "Riya Patel",
+                                "email", sellerEmail,
+                                "phone", "9876543210",
+                                "addressLine", "14 MG Road",
+                                "city", "Bengaluru",
+                                "postalCode", "560001",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountMode").value("seller"));
+
+        mockMvc.perform(put("/api/store/seller/store")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "storeName", "Patel Heritage Crafts",
+                                "tagline", "Authentic artisan fashion & decor",
+                                "categoryFocus", "Apparel & Fashion",
+                                "registeredCategories", java.util.List.of("Apparel & Fashion", "Home & Kitchen"),
+                                "city", "Bengaluru",
+                                "gstVerified", false
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sellerId").value(sellerUid))
+                .andExpect(jsonPath("$.storeName").value("Patel Heritage Crafts"));
+
+        mockMvc.perform(put("/api/store/seller/payout-profile")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "beneficiaryName", "Riya Patel",
+                                "bankName", "HDFC Bank",
+                                "accountLast4", "4321",
+                                "ifscCode", "HDFC0001234",
+                                "upiId", "riya@okhdfc",
+                                "gstNumber", "",
+                                "settlementCycle", "T+2 Days"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountLast4").value("4321"));
+
+        MvcResult kycSubmitRes = mockMvc.perform(post("/api/kyc/submit")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "vendorRole", "seller",
+                                "businessName", "Patel Heritage Crafts",
+                                "legalName", "Riya Patel",
+                                "proofType", "PAN Card",
+                                "proofNumber", "ABCDE1234F",
+                                "documentFileName", "pan-card-proof.png",
+                                "documentMimeType", "image/png",
+                                "documentDataUrl", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.record.status").value("pending_review"))
+                .andReturn();
+
+        String kycId = mapper.readTree(kycSubmitRes.getResponse().getContentAsString())
+                .get("record").get("kycId").asText();
+
+        mockMvc.perform(post("/api/geo-dispatch/vendor-location")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "vendorType", "seller",
+                                "businessName", "Patel Heritage Crafts",
+                                "ownerName", "Riya Patel",
+                                "categories", java.util.List.of("Apparel & Fashion"),
+                                "city", "Bengaluru",
+                                "areaName", "MG Road",
+                                "postalCode", "560001",
+                                "hasCoords", false,
+                                "isOnline", false
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.location.city").value("Bengaluru"));
+
+        MvcResult adminLoginRes = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String adminToken = mapper.readTree(adminLoginRes.getResponse().getContentAsString())
+                .get("token").asText();
+
+        mockMvc.perform(patch("/api/kyc/" + kycId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "decision", "verified",
+                                "reviewNote", "Verified Seller KYC"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.record.status").value("verified"));
+
+        mockMvc.perform(get("/api/kyc/me")
+                        .header("Authorization", "Bearer " + sellerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.seller.status").value("verified"));
+
+        MvcResult prodRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Handloom Cotton Kurta",
+                                "brand", "Patel Crafts",
+                                "category", "Apparel & Fashion",
+                                "subCategory", "Kurtas",
+                                "description", "Breathable handloom kurta for everyday wear",
+                                "price", 1299,
+                                "mrp", 1799,
+                                "sizeStock", Map.of("M", 5, "L", 8),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Handloom Cotton Kurta"))
+                .andExpect(jsonPath("$.stock").value(13))
+                .andReturn();
+
+        String createdProdId = mapper.readTree(prodRes.getResponse().getContentAsString())
+                .get("productId").asText();
+
+        MvcResult listRes = mockMvc.perform(get("/api/store/products"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String listBody = listRes.getResponse().getContentAsString();
+        assertEquals(true, listBody.contains(createdProdId));
     }
 }

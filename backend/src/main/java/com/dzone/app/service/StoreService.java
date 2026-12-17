@@ -196,6 +196,17 @@ public class StoreService {
             p.setStatus("paused".equalsIgnoreCase(st) ? "paused" : "active");
         }
 
+        if (p.getTitle() == null || p.getTitle().isBlank()) p.setTitle("Seller Product");
+        if (p.getBrand() == null || p.getBrand().isBlank()) p.setBrand(clamp(store.getStoreName(), 60));
+        if (p.getCategory() == null || p.getCategory().isBlank()) p.setCategory("Apparel & Fashion");
+        if (p.getSubCategory() == null || p.getSubCategory().isBlank()) p.setSubCategory("General");
+        if (p.getDescription() == null) p.setDescription("");
+        if (p.getColor() == null || p.getColor().isBlank()) p.setColor("Standard");
+        if (p.getFabric() == null || p.getFabric().isBlank()) p.setFabric("Standard");
+        if (p.getStatus() == null || p.getStatus().isBlank()) p.setStatus("active");
+        if (p.getPrice() <= 0) p.setPrice(Math.max(1, num(body.get("price"), 1)));
+        if (p.getMrp() < p.getPrice()) p.setMrp(p.getPrice());
+
         if (body.get("sizeStock") instanceof Map<?, ?> rawMap) {
             Map<String, Integer> sizeStock = new LinkedHashMap<>();
             List<String> sizes = new ArrayList<>();

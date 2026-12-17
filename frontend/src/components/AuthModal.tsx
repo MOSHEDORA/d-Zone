@@ -25,6 +25,7 @@ import {
 import { upsertVendorLocation } from '../lib/geoDispatchClient';
 import { fetchMyVendorKyc, readFileAsBase64, submitVendorKyc } from '../lib/kycClient';
 import {
+  checkSellerStoreExists,
   ensureUserProfileExists,
   saveSellerPayoutAccount,
   saveSellerStore,
@@ -55,7 +56,7 @@ interface AuthModalProps {
   sellerStore: SellerStore | null;
   defaultMode?: AccountMode;
   onClose: () => void;
-  onSignedIn: (user: User) => void;
+  onSignedIn: (user: User, preferredMode?: AccountMode) => void;
   onSuccess: (role: UserRole) => void;
 }
 
@@ -85,6 +86,11 @@ export function AuthModal({
   const [googleClientId, setGoogleClientId] = useState('');
   const googleButtonRef = useRef<HTMLDivElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const modalPanelRef = useRef<HTMLDivElement | null>(null);
+  const prevIsOpenRef = useRef(false);
+  const loadedUidRef = useRef<string | null>(null);
+  const appliedProfileUidRef = useRef<string>('');
+  const appliedStoreIdRef = useRef<string>('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -124,9 +130,18 @@ export function AuthModal({
   const [kycFile, setKycFile] = useState<File | null>(null);
 
   useEffect(() => {
-    setAccountMode(defaultMode);
-    if (isOpen && !firebaseUser) {
+    const justOpened = isOpen && !prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+    if (justOpened) {
+      setAccountMode(defaultMode);
+      setErrorMsg('');
+      setAuthSuccessMsg('');
       setGmailNotice('');
+      if (defaultMode === 'seller' && !firebaseUser) {
+        setAuthTab('signup');
+      }
+    }
+    if (isOpen && !firebaseUser) {
       void fetchGoogleSignInConfig()
         .then((cfg) => {
           if (cfg.configured && cfg.clientId) setGoogleClientId(cfg.clientId);
@@ -165,11 +180,7 @@ export function AuthModal({
           setBusy(true);
           setErrorMsg('');
           void signInWithGmail({ idToken: resp.credential })
-            .then((cred) => {
-              void ensureUserProfileExists(cred.user, accountMode).catch(() => {});
-              onSignedIn(cred.user);
-              onClose();
-            })
+            .then((cred) => completeStep1Auth(cred.user, accountMode, false))
             .catch((err) => setErrorMsg(formatAuthError(err)))
             .finally(() => setBusy(false));
         },
@@ -201,42 +212,92 @@ export function AuthModal({
     return () => {
       active = false;
     };
-  }, [isOpen, firebaseUser, googleClientId, accountMode, onSignedIn, onClose]);
+  }, [isOpen, firebaseUser, googleClientId, accountMode]);
 
   useEffect(() => {
-    if (firebaseUser && isOpen) {
+    if (!firebaseUser) {
+      loadedUidRef.current = null;
+      appliedProfileUidRef.current = '';
+      appliedStoreIdRef.current = '';
+      setExistingSellerKyc(null);
+      return;
+    }
+
+    const uidChanged = loadedUidRef.current !== firebaseUser.uid;
+    if (uidChanged) {
+      loadedUidRef.current = firebaseUser.uid;
+      appliedProfileUidRef.current = '';
+      appliedStoreIdRef.current = '';
+      setExistingSellerKyc(null);
+      setDisplayName((prev) => prev || firebaseUser.displayName || signupName.trim() || '');
+      setPhone('');
+      setAddressLine('');
+      setCity('');
+      setPostalCode('');
+      setStoreName('');
+      setStoreCity('');
+      setStoreArea('');
+      setStorePostalCode('');
+      setTagline('');
+      setCategoryFocus('Multi-Category Superstore');
+      setCategoryFocusInput('Multi-Category Superstore');
+      setSelectedCategories(['Apparel & Fashion']);
+      setKycProofNumber('');
+      setKycFile(null);
+    }
+
+    if (isOpen) {
       void fetchMyVendorKyc()
         .then((res) => setExistingSellerKyc(res.seller))
         .catch(() => {});
     }
-    if (firebaseUser) {
-      setDisplayName(userProfile?.displayName || firebaseUser.displayName || '');
-      setPhone(userProfile?.phone || '');
-      setAddressLine(userProfile?.addressLine || '');
-      setCity(userProfile?.city || '');
-      setPostalCode(userProfile?.postalCode || '');
+
+    if (userProfile && appliedProfileUidRef.current !== userProfile.uid) {
+      appliedProfileUidRef.current = userProfile.uid;
+      setDisplayName((prev) => prev || userProfile.displayName || firebaseUser.displayName || '');
+      setPhone((prev) => prev || userProfile.phone || '');
+      setAddressLine((prev) => prev || userProfile.addressLine || '');
+      setCity((prev) => prev || userProfile.city || '');
+      setPostalCode((prev) => prev || userProfile.postalCode || '');
+      setStoreCity((prev) => prev || userProfile.city || '');
+      setStorePostalCode((prev) => prev || userProfile.postalCode || '');
     }
-    if (sellerStore) {
+
+    if (sellerStore && appliedStoreIdRef.current !== sellerStore.sellerId) {
+      appliedStoreIdRef.current = sellerStore.sellerId;
       setStoreName(sellerStore.storeName);
       setStoreCity(sellerStore.city || userProfile?.city || '');
-      setStoreArea('');
-      setStorePostalCode(userProfile?.postalCode || '');
       setTagline(sellerStore.tagline);
       setCategoryFocus(sellerStore.categoryFocus);
       setCategoryFocusInput(sellerStore.categoryFocus);
       const existingCats = getSellerRegisteredCategories(sellerStore);
       setSelectedCategories(existingCats.length > 0 ? existingCats : ['Apparel & Fashion']);
-    } else {
-      setStoreName('');
-      setStoreCity(userProfile?.city || '');
-      setStoreArea('');
-      setStorePostalCode(userProfile?.postalCode || '');
-      setTagline('');
-      setCategoryFocus('Multi-Category Superstore');
-      setCategoryFocusInput('Multi-Category Superstore');
-      setSelectedCategories(['Apparel & Fashion']);
     }
-  }, [firebaseUser, userProfile, sellerStore, isOpen]);
+  }, [firebaseUser, userProfile, sellerStore, isOpen, signupName]);
+
+  useEffect(() => {
+    if (errorMsg && modalPanelRef.current) {
+      modalPanelRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [errorMsg]);
+
+  const completeStep1Auth = async (user: User, mode: AccountMode, isNewSignup: boolean) => {
+    void ensureUserProfileExists(user, mode).catch(() => {});
+    onSignedIn(user, mode);
+    if (mode === 'seller') {
+      const hasStore = await checkSellerStoreExists(user.uid).catch(() => false);
+      if (!hasStore) {
+        setDisplayName((prev) => prev || user.displayName || signupName.trim() || '');
+        setAuthSuccessMsg(
+          isNewSignup
+            ? 'Step 1 complete! Now fill your Seller Store details & upload Government Proof below to submit for Admin approval.'
+            : 'Signed in! Complete Step 2 below to register your Seller Store & upload Government Proof.'
+        );
+        return;
+      }
+    }
+    onClose();
+  };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,6 +305,7 @@ export function AuthModal({
     setAuthSuccessMsg('');
     setBusy(true);
     try {
+      const isNewSignup = authTab === 'signup';
       const credential =
         authTab === 'signin'
           ? await signInWithEmailPassword(loginEmail.trim(), loginPassword)
@@ -253,9 +315,7 @@ export function AuthModal({
               displayName: signupName.trim() || loginEmail.split('@')[0] || 'D-Zone Member',
               accountMode,
             });
-      void ensureUserProfileExists(credential.user, accountMode).catch(() => {});
-      onSignedIn(credential.user);
-      onClose();
+      await completeStep1Auth(credential.user, accountMode, isNewSignup);
     } catch (err) {
       setErrorMsg(formatAuthError(err));
     } finally {
@@ -344,9 +404,7 @@ export function AuthModal({
     setBusy(true);
     try {
       const credential = await quickSignInWithEmail(email, name);
-      void ensureUserProfileExists(credential.user, 'buyer').catch(() => {});
-      onSignedIn(credential.user);
-      onClose();
+      await completeStep1Auth(credential.user, accountMode, false);
     } catch (err) {
       setErrorMsg(formatAuthError(err));
     } finally {
@@ -399,11 +457,7 @@ export function AuthModal({
               return;
             }
             void signInWithGmail({ idToken: resp.credential })
-              .then((cred) => {
-                void ensureUserProfileExists(cred.user, accountMode).catch(() => {});
-                onSignedIn(cred.user);
-                onClose();
-              })
+              .then((cred) => completeStep1Auth(cred.user, accountMode, false))
               .catch((err) => setErrorMsg(formatAuthError(err)))
               .finally(() => setBusy(false));
           },
@@ -593,6 +647,7 @@ export function AuthModal({
           />
 
           <motion.div
+            ref={modalPanelRef}
             initial={{ opacity: 0, y: 34, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 24, scale: 0.98 }}
@@ -882,19 +937,47 @@ export function AuthModal({
                   ) : (
                     <form onSubmit={handleEmailAuth} className="space-y-3.5">
                       {authTab === 'signup' && (
-                        <div>
-                          <label className="block text-xs font-medium text-[#171514] mb-1">
-                            Full Name
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={signupName}
-                            onChange={(e) => setSignupName(e.target.value)}
-                            placeholder="e.g. Aarav Sharma"
-                            className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
-                          />
-                        </div>
+                        <>
+                          <div>
+                            <label className="block text-xs font-medium text-[#171514] mb-1.5">
+                              Account Type
+                            </label>
+                            <div className="grid grid-cols-2 p-1 bg-[#EFECE6] gap-1">
+                              {(['buyer', 'seller'] as const).map((mode) => (
+                                <button
+                                  key={mode}
+                                  type="button"
+                                  onClick={() => setAccountMode(mode)}
+                                  className={`min-h-[38px] text-xs font-medium transition-colors cursor-pointer ${
+                                    accountMode === mode
+                                      ? 'bg-white text-[#171514] shadow-sm font-semibold'
+                                      : 'text-[#6A625A] hover:text-[#171514]'
+                                  }`}
+                                >
+                                  {mode === 'buyer' ? 'Buyer Account' : 'Seller Store Account'}
+                                </button>
+                              ))}
+                            </div>
+                            {accountMode === 'seller' && (
+                              <p className="mt-1.5 text-[11px] text-[#9E1B32] font-medium">
+                                Step 1 of 2: Create your SQL login, then enter Storefront &amp; KYC Proof next.
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-[#171514] mb-1">
+                              Full Name
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={signupName}
+                              onChange={(e) => setSignupName(e.target.value)}
+                              placeholder="e.g. Aarav Sharma"
+                              className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                            />
+                          </div>
+                        </>
                       )}
                       <div>
                         <label className="block text-xs font-medium text-[#171514] mb-1">
@@ -947,7 +1030,9 @@ export function AuthModal({
                             ? 'Authenticating...'
                             : authTab === 'signin'
                               ? 'Sign In with Email'
-                              : 'Create SQL Account'}
+                              : accountMode === 'seller'
+                                ? 'Create Account & Continue to Seller Setup'
+                                : 'Create SQL Account'}
                         </span>
                         <ArrowRight className="w-4 h-4" />
                       </motion.button>
@@ -996,11 +1081,17 @@ export function AuthModal({
                   onSubmit={handleCompleteRegistration}
                   className="space-y-5"
                 >
+                  {authSuccessMsg && (
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 leading-relaxed">
+                      {authSuccessMsg}
+                    </div>
+                  )}
+
                   {/* Current Signed-In Account Bar with Switch Account & Sign Out */}
                   <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="min-w-0">
                       <p className="text-[11px] uppercase tracking-[0.08em] text-[#6A625A]">
-                        Signed In Google Account
+                        Signed In Account
                       </p>
                       <p className="text-xs font-medium text-[#171514] truncate">
                         {firebaseUser.email || firebaseUser.displayName || 'Authenticated Account'}
@@ -1258,8 +1349,8 @@ export function AuthModal({
                                 Shop City *
                               </label>
                               <AutocompleteInput
-                                required={accountMode === 'seller'}
-                                minLength={2}
+                                required={false}
+                                minLength={undefined}
                                 maxLength={80}
                                 value={storeCity}
                                 onChange={setStoreCity}
@@ -1452,7 +1543,10 @@ export function AuthModal({
                                   </label>
                                   <input
                                     type="text"
-                                    required={accountMode === 'seller'}
+                                    required={
+                                      accountMode === 'seller' &&
+                                      (!existingSellerKyc || existingSellerKyc.status === 'rejected')
+                                    }
                                     minLength={6}
                                     maxLength={40}
                                     value={kycProofNumber}
@@ -1468,7 +1562,10 @@ export function AuthModal({
                                 </label>
                                 <input
                                   type="file"
-                                  required={accountMode === 'seller'}
+                                  required={
+                                    accountMode === 'seller' &&
+                                    (!existingSellerKyc || existingSellerKyc.status === 'rejected')
+                                  }
                                   accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
                                   onChange={(e) => setKycFile(e.target.files?.[0] || null)}
                                   className="w-full text-xs text-[#4A453F] file:mr-3 file:py-2 file:px-3 file:border file:border-[#171514] file:bg-white file:text-xs file:font-medium file:text-[#171514] hover:file:bg-[#171514] hover:file:text-white cursor-pointer"

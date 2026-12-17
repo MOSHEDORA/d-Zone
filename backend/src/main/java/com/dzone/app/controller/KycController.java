@@ -56,8 +56,8 @@ public class KycController {
         String docId = "doc_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
 
         String dataUrl = str(body.get("documentDataUrl"));
-        String mimeType = strOr(body.get("documentMimeType"), "image/jpeg");
-        String fileName = strOr(body.get("documentFileName"), "government-proof");
+        String mimeType = clamp(strOr(body.get("documentMimeType"), "image/jpeg"), 80);
+        String fileName = clamp(strOr(body.get("documentFileName"), "government-proof"), 180);
         if (dataUrl.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Government proof document is required.");
         }
@@ -72,22 +72,22 @@ public class KycController {
         doc.setSizeBytes(dataUrl.length());
         docRepo.save(doc);
 
-        String proofNum = str(body.get("proofNumber")).toUpperCase();
-        String secProofNum = str(body.get("secondaryProofNumber")).toUpperCase();
+        String proofNum = clamp(str(body.get("proofNumber")).toUpperCase(), 40);
+        String secProofNum = clamp(str(body.get("secondaryProofNumber")).toUpperCase(), 40);
 
         VendorKycEntity rec = kycRepo.findById(kycId).orElseGet(VendorKycEntity::new);
         rec.setKycId(kycId);
         rec.setUserId(p.uid());
-        rec.setUserEmail(p.email());
+        rec.setUserEmail(clamp(p.email(), 160));
         rec.setVendorRole(vendorRole);
-        rec.setBusinessName(strOr(body.get("businessName"), "Business"));
-        rec.setLegalName(strOr(body.get("legalName"), p.displayName()));
-        rec.setProofType(strOr(body.get("proofType"), "Aadhaar Card"));
+        rec.setBusinessName(clamp(strOr(body.get("businessName"), "Business"), 120));
+        rec.setLegalName(clamp(strOr(body.get("legalName"), p.displayName()), 100));
+        rec.setProofType(clamp(strOr(body.get("proofType"), "Aadhaar Card"), 40));
         rec.setProofNumber(proofNum);
-        rec.setProofNumberMasked(mask(proofNum));
-        rec.setSecondaryProofType(str(body.get("secondaryProofType")));
+        rec.setProofNumberMasked(clamp(mask(proofNum), 40));
+        rec.setSecondaryProofType(clamp(str(body.get("secondaryProofType")), 40));
         rec.setSecondaryProofNumber(secProofNum);
-        rec.setSecondaryProofNumberMasked(mask(secProofNum));
+        rec.setSecondaryProofNumberMasked(clamp(mask(secProofNum), 40));
         rec.setDocumentId(docId);
         rec.setDocumentFileName(fileName);
         rec.setDocumentMimeType(mimeType);
@@ -182,4 +182,8 @@ public class KycController {
 
     private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
     private String strOr(Object o, String fb) { String s = str(o); return s.isEmpty() ? fb : s; }
+    private String clamp(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max);
+    }
 }
