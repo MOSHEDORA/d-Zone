@@ -18,6 +18,10 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { formatAuthError } from '../lib/firebase';
 import { formatINR } from '../lib/format';
+import {
+  fetchDeliveryPricingQuote,
+  type DeliveryPricingQuote,
+} from '../lib/deliveryPricingClient';
 import { createGeoBroadcast, detectBrowserGps } from '../lib/geoDispatchClient';
 import {
   attachOrdersToPayment,
@@ -171,6 +175,7 @@ export function CartDrawer({
     hasGps: false,
   });
   const [locatingGps, setLocatingGps] = useState(false);
+  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryPricingQuote | null>(null);
 
   const groupedCart = useMemo(() => {
     const groups: Record<Exclude<CartVertical, 'services'>, CartItem[]> = {
@@ -225,16 +230,51 @@ export function CartDrawer({
   const subtotal = activeBagItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const mrpTotal = activeBagItems.reduce((sum, item) => sum + item.mrp * item.quantity, 0);
   const totalSavings = Math.max(0, mrpTotal - subtotal);
+
+  useEffect(() => {
+    if (!isOpen || selectedVertical === 'services' || activeBagItems.length === 0) return;
+    let active = true;
+    const targetCity = shippingCity.trim() || userProfile?.city || 'Bengaluru';
+    const targetPin = shippingPostalCode.trim() || userProfile?.postalCode || '';
+    void fetchDeliveryPricingQuote({
+      city: targetCity,
+      postalCode: targetPin,
+      vertical: selectedVertical,
+      subtotal,
+    })
+      .then((q) => {
+        if (active) setDeliveryQuote(q);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [
+    isOpen,
+    selectedVertical,
+    activeBagItems.length,
+    shippingCity,
+    shippingPostalCode,
+    userProfile?.city,
+    userProfile?.postalCode,
+    subtotal,
+  ]);
+
   const freeShippingThreshold =
-    selectedVertical === 'kirana' || selectedVertical === 'food' || selectedVertical === 'medicines'
+    deliveryQuote?.freeDeliveryThreshold ??
+    (selectedVertical === 'kirana' || selectedVertical === 'food' || selectedVertical === 'medicines'
       ? 299
-      : 1999;
+      : 1999);
   const deliveryFee =
-    activeBagItems.length === 0 || subtotal >= freeShippingThreshold
+    activeBagItems.length === 0
       ? 0
-      : selectedVertical === 'others'
-        ? 149
-        : 29;
+      : deliveryQuote
+        ? deliveryQuote.finalDeliveryFee
+        : subtotal >= freeShippingThreshold
+          ? 0
+          : selectedVertical === 'others'
+            ? 149
+            : 29;
   const totalPayable = subtotal + deliveryFee;
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
@@ -934,13 +974,41 @@ export function CartDrawer({
                     </div>
                   )}
                   <div className="flex justify-between text-xs text-[#57524C]">
-                    <span>Delivery</span>
+                    <span>
+                      Delivery ({deliveryQuote?.areaLabel || shippingCity || 'Local Area'})
+                    </span>
                     <span>
                       {deliveryFee === 0
                         ? `Complimentary (₹${freeShippingThreshold}+)`
                         : formatINR(deliveryFee)}
                     </span>
                   </div>
+                  {deliveryQuote && (
+                    <div className="p-2 rounded-lg bg-white border border-[#EFECE6] text-[11px] text-[#57524C] space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[#171514]">
+                          ⛽ Petrol in {deliveryQuote.city}: {formatINR(deliveryQuote.petrolPricePerLitre)}/L
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-semibold border ${
+                            deliveryQuote.configuredByAdmin
+                              ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                              : 'bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]'
+                          }`}
+                        >
+                          {deliveryQuote.configuredByAdmin
+                            ? 'Admin Rate'
+                            : 'Suggested Until Admin Sets'}
+                        </span>
+                      </div>
+                      <p className="text-[10px] font-mono text-[#6A625A]">
+                        Fuel ({deliveryQuote.effectiveDistanceKm} km × {formatINR(deliveryQuote.fuelCostPerKm)}/km):{' '}
+                        {formatINR(deliveryQuote.fuelCost)} + Rider Effort: {formatINR(deliveryQuote.riderHandlingCost)}
+                        {deliveryQuote.surgeFee > 0 ? ` + Surge: ${formatINR(deliveryQuote.surgeFee)}` : ''} ={' '}
+                        {formatINR(deliveryQuote.rawDeliveryFee)}
+                      </p>
+                    </div>
+                  )}
                   <div className="flex justify-between text-base font-semibold text-[#171514] pt-2 border-t border-[#E7E3DC]">
                     <span>Total Payable</span>
                     <span className="font-mono tabular-nums">{formatINR(totalPayable)}</span>

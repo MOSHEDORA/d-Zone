@@ -59,6 +59,7 @@ public class SecurityConfig {
                                 "/api/marketplace/health", "/api/marketplace/products", "/api/marketplace/sellers"
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/geo-dispatch/config", "/api/geo-dispatch/reverse-geocode", "/api/geo-dispatch/locate", "/api/geo-dispatch/online-vendors", "/api/geo-dispatch/nearby-preview").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/delivery-pricing/quote", "/api/delivery-pricing/areas").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/payments/config", "/api/events/stream").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                         .requestMatchers("/api/**").authenticated()

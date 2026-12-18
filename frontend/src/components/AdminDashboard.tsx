@@ -9,6 +9,7 @@ import {
   Cpu,
   Download,
   Edit3,
+  Fuel,
   Landmark,
   Layers,
   LogOut,
@@ -86,6 +87,7 @@ import {
 } from '../lib/pyModelClient';
 import { AddWithAgentModal } from './AddWithAgentModal';
 import { AdminKycReviewPanel } from './AdminKycReviewPanel';
+import { AdminDeliveryPricingPanel } from './AdminDeliveryPricingPanel';
 import { GlossySurface, GlossyViewTransition } from './GlossySurface';
 import { InternalPythonModelPanel } from './InternalPythonModelPanel';
 import {
@@ -93,7 +95,7 @@ import {
   writePersistedWorkspaceTab,
 } from '../lib/sessionState';
 
-type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'verticals' | 'pymodel';
+type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'delivery_pricing' | 'verticals' | 'pymodel';
 
 const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'overview',
@@ -103,6 +105,7 @@ const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'inventory',
   'kyc',
   'employees',
+  'delivery_pricing',
   'verticals',
   'pymodel',
 ];
@@ -364,6 +367,15 @@ export function AdminDashboard({
       cancelledValue: number;
       lostCommission: number;
       ledgerLossesLinked: number;
+      itemsBought: Array<{
+        orderNumber: string;
+        title: string;
+        qty: number;
+        size: string;
+        amount: number;
+        storeName: string;
+        status: string;
+      }>;
     }
     const buyerMap = new Map<string, BuyerSummary>();
     for (const o of allOrders) {
@@ -380,7 +392,17 @@ export function AdminDashboard({
         cancelledValue: 0,
         lostCommission: 0,
         ledgerLossesLinked: 0,
+        itemsBought: [],
       };
+      curr.itemsBought.push({
+        orderNumber: o.orderNumber,
+        title: o.productTitle,
+        qty: o.quantity,
+        size: o.size,
+        amount: o.totalAmount,
+        storeName: o.storeName,
+        status: o.status,
+      });
       if (o.status === 'cancelled') {
         curr.cancelledOrders += 1;
         curr.cancelledValue += o.totalAmount;
@@ -423,6 +445,9 @@ export function AdminDashboard({
       settledPayouts: number;
       pendingPayouts: number;
       liveProducts: number;
+      stockUnitsLeft: number;
+      oosProducts: number;
+      soldByProduct: Record<string, { title: string; qty: number; sales: number }>;
     }
     const sellerMap = new Map<string, SellerSummary>();
     for (const s of allSellers) {
@@ -443,11 +468,37 @@ export function AdminDashboard({
         settledPayouts: 0,
         pendingPayouts: 0,
         liveProducts: 0,
+        stockUnitsLeft: 0,
+        oosProducts: 0,
+        soldByProduct: {},
       });
     }
     for (const p of allProducts) {
-      const curr = sellerMap.get(p.sellerId);
-      if (curr && p.status === 'active') curr.liveProducts += 1;
+      const owner = usersById[p.sellerId];
+      const curr = sellerMap.get(p.sellerId) || {
+        sellerId: p.sellerId,
+        storeName: p.storeName || owner?.displayName || 'Registered Seller',
+        ownerName: owner?.displayName || 'Registered Seller',
+        ownerEmail: owner?.email || '—',
+        city: owner?.city || '—',
+        activeOrders: 0,
+        cancelledOrders: 0,
+        unitsSold: 0,
+        grossSales: 0,
+        platformEarned: 0,
+        sellerNet: 0,
+        cancelledValue: 0,
+        settledPayouts: 0,
+        pendingPayouts: 0,
+        liveProducts: 0,
+        stockUnitsLeft: 0,
+        oosProducts: 0,
+        soldByProduct: {},
+      };
+      if (p.status === 'active') curr.liveProducts += 1;
+      curr.stockUnitsLeft += Math.max(0, p.stock || 0);
+      if ((p.stock || 0) <= 0) curr.oosProducts += 1;
+      sellerMap.set(p.sellerId, curr);
     }
     for (const o of allOrders) {
       const store = sellersById[o.sellerId];
@@ -468,6 +519,9 @@ export function AdminDashboard({
         settledPayouts: 0,
         pendingPayouts: 0,
         liveProducts: 0,
+        stockUnitsLeft: 0,
+        oosProducts: 0,
+        soldByProduct: {},
       };
       if (o.status === 'cancelled') {
         curr.cancelledOrders += 1;
@@ -478,6 +532,15 @@ export function AdminDashboard({
         curr.grossSales += o.totalAmount;
         curr.platformEarned += o.platformFee;
         curr.sellerNet += o.sellerNetAmount;
+        const pidKey = o.productId || o.productTitle;
+        const prevItem = curr.soldByProduct[pidKey] || {
+          title: o.productTitle,
+          qty: 0,
+          sales: 0,
+        };
+        prevItem.qty += o.quantity;
+        prevItem.sales += o.totalAmount;
+        curr.soldByProduct[pidKey] = prevItem;
       }
       sellerMap.set(o.sellerId, curr);
     }
@@ -554,6 +617,12 @@ export function AdminDashboard({
     };
   }, [allOrders, allPayouts, allProducts, allSellers, employees, financeLedger, sellersById, usersById]);
 
+  const productsById = useMemo(() => {
+    const map: Record<string, Product> = {};
+    for (const p of allProducts) map[p.productId] = p;
+    return map;
+  }, [allProducts]);
+
   const filteredBuyers = useMemo(() => {
     const q = earningsSearch.trim().toLowerCase();
     if (!q) return analytics.buyerBreakdown;
@@ -561,7 +630,13 @@ export function AdminDashboard({
       (b) =>
         b.name.toLowerCase().includes(q) ||
         b.email.toLowerCase().includes(q) ||
-        b.city.toLowerCase().includes(q)
+        b.city.toLowerCase().includes(q) ||
+        b.itemsBought.some(
+          (i) =>
+            i.title.toLowerCase().includes(q) ||
+            i.storeName.toLowerCase().includes(q) ||
+            i.orderNumber.toLowerCase().includes(q)
+        )
     );
   }, [analytics.buyerBreakdown, earningsSearch]);
 
@@ -573,9 +648,20 @@ export function AdminDashboard({
         s.storeName.toLowerCase().includes(q) ||
         s.ownerName.toLowerCase().includes(q) ||
         s.ownerEmail.toLowerCase().includes(q) ||
-        s.city.toLowerCase().includes(q)
+        s.city.toLowerCase().includes(q) ||
+        Object.values(s.soldByProduct).some((it) => it.title.toLowerCase().includes(q))
     );
   }, [analytics.sellerBreakdown, earningsSearch]);
+
+  const filteredItemizedOrders = useMemo(() => {
+    const q = earningsSearch.trim().toLowerCase();
+    if (!q) return allOrders;
+    return allOrders.filter((o) => {
+      const buyer = usersById[o.buyerId];
+      const hay = `${o.orderNumber} ${o.buyerName} ${buyer?.email || ''} ${o.productTitle} ${o.storeName} ${o.status}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [allOrders, earningsSearch, usersById]);
 
   const filteredLedger = useMemo(() => {
     return financeLedger.filter((entry) => {
@@ -973,6 +1059,11 @@ export function AdminDashboard({
       label: 'Employees & Payroll',
       icon: Briefcase,
       count: analytics.activeEmployeesCount,
+    },
+    {
+      id: 'delivery_pricing',
+      label: 'Petrol & Delivery Rates',
+      icon: Fuel,
     },
     {
       id: 'verticals',
@@ -1484,6 +1575,23 @@ export function AdminDashboard({
                                 <td className="py-3.5 px-4">
                                   <p className="font-medium text-[#171514]">{b.name}</p>
                                   <p className="text-xs text-[#6A625A]">{b.email}</p>
+                                  {b.itemsBought.length > 0 && (
+                                    <div className="mt-1.5 flex flex-wrap gap-1">
+                                      {b.itemsBought.slice(0, 3).map((it, idx) => (
+                                        <span
+                                          key={`${b.buyerId}-${it.orderNumber}-${idx}`}
+                                          className="px-1.5 py-0.5 text-[10px] bg-[#FAF9F7] border border-[#E7E3DC] text-[#4A453F]"
+                                        >
+                                          {it.title} ×{it.qty} ({it.storeName})
+                                        </span>
+                                      ))}
+                                      {b.itemsBought.length > 3 && (
+                                        <span className="text-[10px] text-[#6A625A]">
+                                          +{b.itemsBought.length - 3} more
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-3.5 px-4 text-xs text-[#57524C]">{b.city}</td>
                                 <td className="py-3.5 px-4 text-right font-mono tabular-nums text-xs">
@@ -1596,6 +1704,30 @@ export function AdminDashboard({
                                   <p className="text-xs text-[#6A625A]">
                                     {s.ownerName} · {s.ownerEmail} · {s.city}
                                   </p>
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                                    <span className="px-1.5 py-0.5 bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] font-semibold">
+                                      Stock left: {s.stockUnitsLeft} units ({s.liveProducts} live)
+                                    </span>
+                                    {s.oosProducts > 0 && (
+                                      <span className="px-1.5 py-0.5 bg-[#FEE2E2] border border-[#FECACA] text-[#991B1B] font-semibold">
+                                        {s.oosProducts} OOS
+                                      </span>
+                                    )}
+                                  </div>
+                                  {Object.values(s.soldByProduct).length > 0 && (
+                                    <div className="mt-1 flex flex-wrap gap-1">
+                                      {Object.values(s.soldByProduct)
+                                        .slice(0, 3)
+                                        .map((it) => (
+                                          <span
+                                            key={`${s.sellerId}-${it.title}`}
+                                            className="px-1.5 py-0.5 text-[10px] bg-[#FAF9F7] border border-[#E7E3DC] text-[#4A453F]"
+                                          >
+                                            Sold: {it.title} ×{it.qty}
+                                          </span>
+                                        ))}
+                                    </div>
+                                  )}
                                 </td>
                                 <td className="py-3.5 px-4 text-right font-mono tabular-nums text-xs">
                                   {s.activeOrders} ord · {s.unitsSold} units
@@ -1649,12 +1781,106 @@ export function AdminDashboard({
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#57524C] font-mono tabular-nums">
                               <span>GMV {formatINR(s.grossSales)}</span>
                               <span>Net {formatINR(s.sellerNet)}</span>
-                              <span>Settled {formatINR(s.settledPayouts)}</span>
+                              <span>Stock {s.stockUnitsLeft} left</span>
                             </div>
                           </div>
                         ))}
                       </div>
                     </>
+                  )}
+                </div>
+
+                {/* Customer Purchases <-> Seller Sold <-> Stock Left Complete Ledger */}
+                <div className="bg-white border border-[#E7E3DC]">
+                  <div className="px-5 py-4 border-b border-[#EFECE6] flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-lg font-semibold text-[#171514]">
+                        Which Customer Bought What · Seller Sold &amp; Live Stock
+                      </h3>
+                      <p className="text-xs text-[#6A625A]">
+                        Complete itemized ledger showing customer name, product purchased, seller store, and current units left in stock
+                      </p>
+                    </div>
+                    <span className="text-xs font-mono tabular-nums text-[#57524C]">
+                      {filteredItemizedOrders.length} Order{filteredItemizedOrders.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  {filteredItemizedOrders.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-[#6A625A]">
+                      No orders match your search yet.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#FAF9F7] border-b border-[#EFECE6] text-[#6A625A]">
+                          <tr>
+                            <th className="py-2.5 px-4 font-medium">Order #</th>
+                            <th className="py-2.5 px-4 font-medium">Customer Bought</th>
+                            <th className="py-2.5 px-4 font-medium">Product &amp; Qty</th>
+                            <th className="py-2.5 px-4 font-medium">Seller Sold</th>
+                            <th className="py-2.5 px-4 font-medium text-right">Live Stock Left</th>
+                            <th className="py-2.5 px-4 font-medium text-right">Amount / Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F2EFE9]">
+                          {filteredItemizedOrders.slice(0, 60).map((ord) => {
+                            const buyerUser = usersById[ord.buyerId];
+                            const prod = productsById[ord.productId];
+                            const stockLeft = prod ? prod.stock : null;
+                            return (
+                              <tr key={ord.orderId} className="hover:bg-[#FAF9F7]/70">
+                                <td className="py-3 px-4 font-mono whitespace-nowrap">
+                                  <p className="font-semibold text-[#171514]">{ord.orderNumber}</p>
+                                  <p className="text-[10px] text-[#6A625A]">{formatShortDate(ord.createdAt)}</p>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <p className="font-medium text-[#171514]">
+                                    {ord.buyerName || buyerUser?.displayName || 'Customer'}
+                                  </p>
+                                  <p className="text-[11px] text-[#6A625A]">{buyerUser?.email || ord.shippingCity}</p>
+                                </td>
+                                <td className="py-3 px-4">
+                                  <p className="font-medium text-[#171514]">{ord.productTitle}</p>
+                                  <p className="text-[11px] font-mono text-[#6A625A]">
+                                    Qty: {ord.quantity} · {ord.size}
+                                  </p>
+                                </td>
+                                <td className="py-3 px-4 text-[#4A453F]">
+                                  {ord.storeName}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono whitespace-nowrap">
+                                  {stockLeft === null ? (
+                                    <span className="text-[#8A8178]">—</span>
+                                  ) : stockLeft <= 0 ? (
+                                    <span className="px-1.5 py-0.5 bg-[#FEE2E2] text-[#991B1B] font-semibold">
+                                      0 left (OOS)
+                                    </span>
+                                  ) : (
+                                    <span className="text-[#047857] font-semibold">
+                                      {stockLeft} units
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 text-right font-mono whitespace-nowrap">
+                                  <p className="font-semibold text-[#171514]">{formatINR(ord.totalAmount)}</p>
+                                  <span
+                                    className={`inline-block mt-0.5 px-1.5 py-0.5 text-[10px] uppercase border ${
+                                      ord.status === 'cancelled'
+                                        ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
+                                        : ord.status === 'delivered'
+                                          ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                          : 'bg-[#FAF9F7] text-[#4A453F] border-[#E7E3DC]'
+                                    }`}
+                                  >
+                                    {ord.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               </GlossyViewTransition>
@@ -2775,8 +3001,16 @@ export function AdminDashboard({
                 <AdminSellerInventoryPanel
                   sellers={allSellers}
                   products={allProducts}
+                  orders={allOrders}
                   usersById={usersById}
                 />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== TAB 5B: AREA PETROL & DELIVERY PRICING ==================== */}
+            {activeTab === 'delivery_pricing' && (
+              <GlossyViewTransition key="admin-delivery-pricing" sweep={false}>
+                <AdminDeliveryPricingPanel onNotify={onNotify} />
               </GlossyViewTransition>
             )}
 

@@ -1624,4 +1624,71 @@ class DzoneApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ok").value(true));
     }
+
+    @Test
+    void areaPetrolAndDeliveryPricingSuggestsUntilAdminOverrides() throws Exception {
+        // 1. Default suggested petrol & delivery fee before Admin sets overrides (Kakinada vs Delhi)
+        mockMvc.perform(get("/api/delivery-pricing/quote?city=Kakinada&vertical=kirana&distanceKm=4.5&subtotal=150"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pricingSource").value("suggested"))
+                .andExpect(jsonPath("$.configuredByAdmin").value(false))
+                .andExpect(jsonPath("$.petrolPricePerLitre").value(109.6))
+                .andExpect(jsonPath("$.complimentary").value(false))
+                .andExpect(jsonPath("$.finalDeliveryFee").value(34.0));
+
+        mockMvc.perform(get("/api/delivery-pricing/quote?city=Delhi&vertical=food&distanceKm=4.5&subtotal=150"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pricingSource").value("suggested"))
+                .andExpect(jsonPath("$.petrolPricePerLitre").value(94.77));
+
+        // 2. Free delivery unlocked above threshold
+        mockMvc.perform(get("/api/delivery-pricing/quote?city=Kakinada&vertical=kirana&distanceKm=4.5&subtotal=350"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.complimentary").value(true))
+                .andExpect(jsonPath("$.finalDeliveryFee").value(0.0));
+
+        // 3. Admin saves override for Kakinada -> pricingSource becomes "admin"
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/delivery-pricing/admin/save")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "city", "Kakinada",
+                                "petrolPricePerLitre", 112.50,
+                                "bikeMileageKmPerLitre", 45.0,
+                                "baseFee", 20.0,
+                                "perKmMarginFee", 3.0,
+                                "surgeFee", 5.0,
+                                "hyperlocalFreeThreshold", 399.0,
+                                "marketplaceFreeThreshold", 1999.0
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.configuredByAdmin").value(true));
+
+        mockMvc.perform(get("/api/delivery-pricing/quote?city=Kakinada&vertical=kirana&distanceKm=4.5&subtotal=350"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pricingSource").value("admin"))
+                .andExpect(jsonPath("$.petrolPricePerLitre").value(112.5))
+                .andExpect(jsonPath("$.complimentary").value(false))
+                .andExpect(jsonPath("$.finalDeliveryFee").value(50.0));
+
+        // 4. Reset Admin override -> cleanly reverts back to "suggested"
+        mockMvc.perform(delete("/api/delivery-pricing/admin/city:kakinada")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/delivery-pricing/quote?city=Kakinada&vertical=kirana&distanceKm=4.5&subtotal=350"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pricingSource").value("suggested"))
+                .andExpect(jsonPath("$.finalDeliveryFee").value(0.0));
+    }
 }

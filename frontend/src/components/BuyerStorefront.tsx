@@ -49,6 +49,10 @@ import {
   getLocationPermissionState,
   type LocationPermissionState,
 } from '../lib/geoDispatchClient';
+import {
+  fetchDeliveryPricingQuote,
+  type DeliveryPricingQuote,
+} from '../lib/deliveryPricingClient';
 import { haversineKm } from '../lib/serviceEngine';
 import {
   CATEGORY_TILES,
@@ -328,6 +332,7 @@ export function BuyerStorefront({
   }>({ lat: 12.9716, lng: 77.5946, label: userProfile?.city || 'Bengaluru', hasCoords: false, fromGps: false });
   const [gpsPermission, setGpsPermission] = useState<LocationPermissionState>('prompt');
   const [gpsErrorMsg, setGpsErrorMsg] = useState('');
+  const [areaFuelQuote, setAreaFuelQuote] = useState<DeliveryPricingQuote | null>(null);
   const [showVerticalGeoMap, setShowVerticalGeoMap] = useState(true);
   const [selectedMapSellerId, setSelectedMapSellerId] = useState<string | null>(null);
   const [pinningGeo, setPinningGeo] = useState(false);
@@ -342,6 +347,34 @@ export function BuyerStorefront({
       .catch(() => {});
     void getLocationPermissionState().then(setGpsPermission);
   }, [storefrontSection]);
+
+  useEffect(() => {
+    let active = true;
+    const targetCity = buyerGeo.label && buyerGeo.label !== 'Pinned' && buyerGeo.label !== 'My GPS'
+      ? buyerGeo.label
+      : searchLocation.trim() || userProfile?.city || 'Bengaluru';
+    const vert =
+      storefrontSection === 'groceries'
+        ? 'kirana'
+        : storefrontSection === 'food'
+          ? 'food'
+          : storefrontSection === 'pharmacy'
+            ? 'medicines'
+            : 'marketplace';
+    void fetchDeliveryPricingQuote({
+      city: /^\d{6}$/.test(targetCity) ? '' : targetCity,
+      postalCode: /^\d{6}$/.test(targetCity) ? targetCity : userProfile?.postalCode || '',
+      vertical: vert,
+      subtotal: 0,
+    })
+      .then((q) => {
+        if (active) setAreaFuelQuote(q);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [buyerGeo.label, searchLocation, storefrontSection, userProfile?.city, userProfile?.postalCode]);
 
   const handleUseBrowserGps = async () => {
     setPinningGeo(true);
@@ -1315,6 +1348,12 @@ export function BuyerStorefront({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {areaFuelQuote && (
+                  <span className="px-2.5 py-1 bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412] text-[11px] font-mono">
+                    ⛽ {areaFuelQuote.city} Petrol {formatINR(areaFuelQuote.petrolPricePerLitre)}/L · Delivery{' '}
+                    {formatINR(areaFuelQuote.rawDeliveryFee)} ({areaFuelQuote.configuredByAdmin ? 'Admin' : 'Suggested'})
+                  </span>
+                )}
                 {buyerGeo.hasCoords && (
                   <span className="px-2.5 py-1 bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[11px] font-mono">
                     {buyerGeo.fromGps ? 'GPS' : 'Pinned'}: {buyerGeo.label} ({buyerGeo.lat.toFixed(2)}, {buyerGeo.lng.toFixed(2)})

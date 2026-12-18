@@ -8,12 +8,13 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatINR } from '../lib/format';
-import type { Product, SellerStore, UserProfile } from '../types';
+import type { Order, Product, SellerStore, UserProfile } from '../types';
 import { SmartImage } from './SmartImage';
 
 interface AdminSellerInventoryPanelProps {
   sellers: SellerStore[];
   products: Product[];
+  orders?: Order[];
   usersById: Record<string, UserProfile>;
 }
 
@@ -44,11 +45,27 @@ type StockFilter = 'all' | 'in_stock' | 'out_of_stock' | 'alert_30d';
 export function AdminSellerInventoryPanel({
   sellers,
   products,
+  orders = [],
   usersById,
 }: AdminSellerInventoryPanelProps) {
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [selectedSellerId, setSelectedSellerId] = useState<string>('all');
+
+  const buyersByProductId = useMemo(() => {
+    const map: Record<string, Array<{ buyerName: string; qty: number; orderNumber: string; status: string }>> = {};
+    for (const o of orders) {
+      if (!o.productId) continue;
+      if (!map[o.productId]) map[o.productId] = [];
+      map[o.productId].push({
+        buyerName: o.buyerName || usersById[o.buyerId]?.displayName || 'Buyer',
+        qty: o.quantity,
+        orderNumber: o.orderNumber,
+        status: o.status,
+      });
+    }
+    return map;
+  }, [orders, usersById]);
 
   const stats = useMemo(() => {
     let oosCount = 0;
@@ -387,6 +404,18 @@ export function AdminSellerInventoryPanel({
                               <p className="text-[11px] text-[#6A625A]">
                                 {product.soldCount} sold
                               </p>
+                              {(buyersByProductId[product.productId]?.length ?? 0) > 0 && (
+                                <p className="text-[10px] font-sans text-[#4A453F] mt-0.5 max-w-[180px] truncate">
+                                  Bought by:{' '}
+                                  {buyersByProductId[product.productId]
+                                    .slice(0, 2)
+                                    .map((b) => `${b.buyerName} (×${b.qty})`)
+                                    .join(', ')}
+                                  {buyersByProductId[product.productId].length > 2
+                                    ? ` +${buyersByProductId[product.productId].length - 2}`
+                                    : ''}
+                                </p>
+                              )}
                             </td>
                             <td className="py-2.5 px-4 font-mono whitespace-nowrap">
                               {isOos ? (

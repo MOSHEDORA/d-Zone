@@ -639,28 +639,58 @@ export function AdminKycReviewPanel({
                     onChange={(e) =>
                       setNoteDrafts((prev) => ({ ...prev, [item.kycId]: e.target.value }))
                     }
-                    placeholder="Verification note (required when rejecting)"
+                    placeholder={
+                      item.status === 'verified'
+                        ? 'Optional note (required if revoking access)'
+                        : 'Verification note (required when rejecting)'
+                    }
                     className="flex-1 min-h-[38px] px-3 py-1.5 text-xs bg-white border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                   />
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={busyId === item.kycId}
-                      onClick={() => void handleDecision(item, 'verified')}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Approve &amp; Grant Access</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === item.kycId}
-                      onClick={() => void handleDecision(item, 'rejected')}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-4 bg-white border border-[#9E1B32] text-[#9E1B32] hover:bg-[#9E1B32] hover:text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Reject</span>
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {item.status === 'verified' ? (
+                      <>
+                        <span className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Verified &amp; Access Granted</span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyId === item.kycId}
+                          onClick={() => void handleDecision(item, 'rejected')}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 bg-white border border-[#DCD5CA] text-[#6A625A] hover:border-[#9E1B32] hover:text-[#9E1B32] text-xs font-medium disabled:opacity-50 cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Revoke Access</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyId === item.kycId}
+                          onClick={() => void handleDecision(item, 'verified')}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            {item.status === 'rejected'
+                              ? 'Re-Approve & Grant Access'
+                              : 'Approve & Grant Access'}
+                          </span>
+                        </button>
+                        {item.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            disabled={busyId === item.kycId}
+                            onClick={() => void handleDecision(item, 'rejected')}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-4 bg-white border border-[#9E1B32] text-[#9E1B32] hover:bg-[#9E1B32] hover:text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Reject</span>
+                          </button>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
