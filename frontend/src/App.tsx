@@ -74,7 +74,9 @@ import {
   addOrIncrementCartItem,
   ensureUserProfileExists,
   toggleWishlistProduct,
+  updateCartItemQuantity,
 } from './lib/storeService';
+import { formatINR } from './lib/format';
 import {
   foodAppApi,
   getVerticalAppForSection,
@@ -1036,6 +1038,31 @@ function DivineFashionsApp() {
     [activeCartItems]
   );
 
+  const activeBagSubtotal = useMemo(
+    () => activeCartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [activeCartItems]
+  );
+
+  const handleInlineUpdateCartQty = async (
+    cartItemId: string,
+    quantity: number,
+    verticalKey?: string
+  ) => {
+    if (!firebaseUser) return;
+    try {
+      await updateCartItemQuantity(firebaseUser.uid, cartItemId, quantity, verticalKey);
+      setCartItems((prev) =>
+        quantity <= 0
+          ? prev.filter((c) => c.cartItemId !== cartItemId)
+          : prev.map((c) =>
+              c.cartItemId === cartItemId ? { ...c, quantity: Math.min(20, quantity) } : c
+            )
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update bag quantity.');
+    }
+  };
+
   const sectionOrdersCount = useMemo(() => {
     return buyerOrders.filter((o) => {
       const num = (o.orderNumber || '').toUpperCase();
@@ -1956,6 +1983,7 @@ function DivineFashionsApp() {
                       loadingProducts={loadingProducts}
                       activeCategory={activeCategory}
                       wishlist={wishlistItems}
+                      cartItems={activeCartItems}
                       userProfile={userProfile}
                       isSignedIn={Boolean(firebaseUser)}
                       onSelectStorefrontSection={handleSelectStorefrontSection}
@@ -1982,6 +2010,8 @@ function DivineFashionsApp() {
                         });
                       }}
                       onQuickAdd={handleAddToBag}
+                      onBuyNow={handleBuyNow}
+                      onUpdateCartQuantity={handleInlineUpdateCartQty}
                       onToggleWishlist={handleToggleWishlist}
                       onOpenWishlist={() => {
                         if (!firebaseUser) {
@@ -2059,6 +2089,24 @@ function DivineFashionsApp() {
                       onSwitchAccount={handleGlobalSwitchAccount}
                       onSignOut={handleGlobalSignOut}
                       onNotify={showToast}
+                      onReorderOrder={async (order) => {
+                        const prod = productsById[order.productId];
+                        if (!prod || prod.stock <= 0) {
+                          showToast(`"${order.productTitle}" is currently out of stock.`);
+                          return;
+                        }
+                        const num = (order.orderNumber || '').toUpperCase();
+                        const targetSec: StorefrontSection = num.startsWith('KRN-')
+                          ? 'groceries'
+                          : num.startsWith('FOD-')
+                            ? 'food'
+                            : num.startsWith('MED-')
+                              ? 'pharmacy'
+                              : 'marketplace';
+                        setStorefrontSection(targetSec);
+                        await handleAddToBag(prod, order.size || getFirstInStockSize(prod));
+                        setCartOpen(true);
+                      }}
                     />
                   </GlossyViewTransition>
                 )}
@@ -2178,6 +2226,63 @@ function DivineFashionsApp() {
             }}
             onRemove={handleToggleWishlist}
           />
+
+          {/* Swiggy / Blinkit Floating Sticky Bag Bar */}
+          <AnimatePresence>
+            {activeView === 'shop' && bagCount > 0 && !cartOpen && !selectedProduct && (
+              <motion.div
+                key={`floating-bag-${storefrontSection}`}
+                initial={{ opacity: 0, y: 24, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 24, scale: 0.96 }}
+                transition={{ duration: 0.22 }}
+                className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-md pointer-events-auto"
+              >
+                <button
+                  type="button"
+                  onClick={() => setCartOpen(true)}
+                  className={`w-full px-4 py-3 rounded-2xl text-white shadow-xl border border-white/15 flex items-center justify-between gap-3 cursor-pointer transition-transform active:scale-[0.98] ${
+                    storefrontSection === 'groceries'
+                      ? 'bg-[#047857]'
+                      : storefrontSection === 'food'
+                        ? 'bg-[#EA580C]'
+                        : storefrontSection === 'pharmacy'
+                          ? 'bg-[#9E1B32]'
+                          : 'bg-[#171514]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                      <ShoppingBag className="w-4 h-4" />
+                    </span>
+                    <div className="text-left min-w-0">
+                      <p className="text-xs font-semibold truncate">
+                        {bagCount} {bagCount === 1 ? 'item' : 'items'} in{' '}
+                        {storefrontSection === 'groceries'
+                          ? 'Kirana'
+                          : storefrontSection === 'food'
+                            ? 'Food'
+                            : storefrontSection === 'pharmacy'
+                              ? 'Pharmacy'
+                              : 'Marketplace'}{' '}
+                        Bag · {formatINR(activeBagSubtotal)}
+                      </p>
+                      <p className="text-[11px] text-white/80 truncate">
+                        {activeBagSubtotal >= (storefrontSection === 'marketplace' ? 1999 : 299)
+                          ? 'Complimentary delivery unlocked'
+                          : `Add ${formatINR(
+                              (storefrontSection === 'marketplace' ? 1999 : 299) - activeBagSubtotal
+                            )} more for FREE delivery`}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-xl bg-white text-[#171514] text-xs font-semibold shrink-0">
+                    View Bag →
+                  </span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       )}
 

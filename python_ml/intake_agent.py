@@ -11,8 +11,10 @@ from nb_classifier import (
     PRODUCT_CATEGORIES,
     SERVICE_CATEGORIES,
     SERVICE_KEYWORDS,
+    build_smart_bundle,
     build_status_summary,
     classify_text,
+    rank_products_bm25,
     record_signal,
 )
 from url_extractor import _parse_rich_caption, extract_price_from_text, extract_url_with_images
@@ -230,8 +232,17 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
     return res
 
 
-def ask_python_assistant(state: Dict[str, Any], prompt: str) -> Dict[str, Any]:
+def ask_python_assistant(
+    state: Dict[str, Any],
+    prompt: str,
+    context: Optional[Dict[str, Any]] = None,
+    products: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     q = (prompt or "").strip()
+    lower = q.lower()
+    ctx = context if isinstance(context, dict) else {}
+    live_products = products if isinstance(products, list) else []
+
     url_match = re.search(r"(https?://[^\s]+)", q)
     if url_match:
         try:
@@ -254,14 +265,104 @@ def ask_python_assistant(state: Dict[str, Any], prompt: str) -> Dict[str, Any]:
                 "metrics": build_status_summary(state),
             }
 
+    budget_match = re.search(
+        r"(?:under|below|within|max|upto|up\s*to|less\s*than|budget)\s*(?:₹|rs\.?|inr)?\s*(\d{2,6})",
+        lower,
+    )
+    max_price = float(budget_match.group(1)) if budget_match else None
+    veg_only = ("veg" in lower and "non" not in lower and "non-veg" not in lower)
+
+    is_bundle_intent = any(w in lower for w in ("plan ", "combo", "basket", "kit", "build ", "bundle", "suggest a meal", "weekly "))
+    if is_bundle_intent and live_products:
+        bundle = build_smart_bundle(state, q, live_products, max_budget=max_price, veg_only=veg_only)
+        items = bundle["items"]
+        if items:
+            predicted_cat, conf, _ = classify_text(state, q, PRODUCT_CATEGORIES)
+            record_signal(state, "search", q, predicted_cat, None, str(ctx.get("userEmail") or ""))
+            names = ", ".join(str(it.get("title") or "") for it in items[:3])
+            return {
+                "reply": (
+                    f"I built a {len(items)}-item smart basket ({names}) totaling Rs.{int(bundle['bundleTotal'])} "
+                    f"(saving Rs.{int(bundle['bundleSavings'])}) using live database stock."
+                ),
+                "intent": "smart_bundle",
+                "classification": {"category": predicted_cat, "confidence": conf},
+                "recommendedProductIds": [str(it.get("productId") or "") for it in items],
+                "bundleTotal": bundle["bundleTotal"],
+                "bundleSavings": bundle["bundleSavings"],
+                "metrics": build_status_summary(state),
+            }
+
+    # Check whether query strongly points to a home service first
+    svc_scores = _score_service_categories(" " + lower + " ")
+    if svc_scores and svc_scores[0]["confidence"] >= 0.72 and any(
+        w in lower for w in ("repair", "fix", "service", "plumber", "electrician", "mechanic", "cleaning", "technician", "kooli", "salon", "pain", "leak", "puncture", "bijli", "nal")
+    ):
+        top_svc = svc_scores[0]["category"]
+        record_signal(state, "search", q, top_svc, None, str(ctx.get("userEmail") or ""))
+        return {
+            "reply": (
+                f"Matched local home service: {top_svc} ({int(svc_scores[0]['confidence'] * 100)}% match). "
+                "Tap Find Services below to ping verified specialists near you within minutes."
+            ),
+            "intent": "open_service",
+            "targetRole": "service_buyer",
+            "serviceCategory": top_svc,
+            "classification": svc_scores[0],
+            "metrics": build_status_summary(state),
+        }
+
     predicted_cat, conf, _ = classify_text(state, q, PRODUCT_CATEGORIES + SERVICE_CATEGORIES)
-    record_signal(state, "activity", q, predicted_cat, None, "")
+    preferred_vert = ""
+    target_section = ""
+    if predicted_cat == "Groceries & Essentials":
+        preferred_vert, target_section = "kirana", "groceries"
+    elif predicted_cat == "Food & Restaurants":
+        preferred_vert, target_section = "food", "food"
+    elif predicted_cat == "Health & Wellness":
+        preferred_vert, target_section = "medicines", "pharmacy"
+    elif predicted_cat in PRODUCT_CATEGORIES:
+        target_section = "marketplace"
+
+    ranked = rank_products_bm25(
+        state,
+        q,
+        live_products,
+        preferred_vertical=preferred_vert,
+        max_price=max_price,
+        veg_only=veg_only,
+        limit=4,
+    )
+    if not ranked and preferred_vert:
+        ranked = rank_products_bm25(
+            state,
+            q,
+            live_products,
+            preferred_vertical="",
+            max_price=max_price,
+            veg_only=veg_only,
+            limit=4,
+        )
+
+    record_signal(state, "search", q, predicted_cat, None, str(ctx.get("userEmail") or ""))
+
+    if ranked:
+        best_names = ", ".join(str(r.get("title") or "") for r in ranked[:2])
+        reply_text = (
+            f"Found {len(ranked)} top live stock match(es) in {predicted_cat} "
+            f"({int(conf * 100)}% confidence), led by {best_names}."
+        )
+    else:
+        reply_text = (
+            f"DORA Python ML classified \"{q}\" as {predicted_cat} ({int(conf * 100)}% confidence). "
+            "Open the matching store screen or upload a prescription/list below."
+        )
+
     return {
-        "reply": (
-            f"DORA Python ML Engine processed \"{q}\". Predicted domain: {predicted_cat} "
-            f"({int(conf * 100)}% confidence)."
-        ),
-        "intent": "assistant",
+        "reply": reply_text,
+        "intent": "product_recommendation" if ranked else "assistant",
+        "targetSection": target_section,
         "classification": {"category": predicted_cat, "confidence": conf},
+        "recommendedProductIds": [str(r.get("productId") or "") for r in ranked],
         "metrics": build_status_summary(state),
     }

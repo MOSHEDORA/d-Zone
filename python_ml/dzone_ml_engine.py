@@ -9,7 +9,14 @@ import sys
 from typing import Any, Dict
 
 from intake_agent import ask_python_assistant, run_intake_agent
-from nb_classifier import build_status_summary, load_state, record_signal, teach_rule
+from nb_classifier import (
+    build_status_summary,
+    load_state,
+    rank_products_bm25,
+    record_signal,
+    teach_rule,
+    train_catalog_batch,
+)
 from url_extractor import extract_url_with_images
 
 
@@ -55,7 +62,30 @@ def dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": True, "status": updated, "metrics": updated}
 
     if action == "ask":
-        return ask_python_assistant(state, str(req.get("prompt") or ""))
+        return ask_python_assistant(
+            state,
+            str(req.get("prompt") or ""),
+            context=req.get("context") if isinstance(req.get("context"), dict) else None,
+            products=req.get("products") if isinstance(req.get("products"), list) else None,
+        )
+
+    if action == "train_catalog":
+        products = req.get("products") if isinstance(req.get("products"), list) else []
+        services = req.get("services") if isinstance(req.get("services"), list) else []
+        metrics = train_catalog_batch(state, products, services)
+        return {"ok": True, "metrics": metrics}
+
+    if action == "rank_products":
+        ranked = rank_products_bm25(
+            state,
+            str(req.get("query") or ""),
+            req.get("products") if isinstance(req.get("products"), list) else [],
+            preferred_vertical=str(req.get("vertical") or ""),
+            max_price=float(req["maxPrice"]) if isinstance(req.get("maxPrice"), (int, float)) else None,
+            veg_only=bool(req.get("vegOnly")),
+            limit=int(req.get("limit") or 6),
+        )
+        return {"ok": True, "rankedProductIds": [str(r.get("productId") or "") for r in ranked]}
 
     return {"error": f"Unknown action: {action}"}
 

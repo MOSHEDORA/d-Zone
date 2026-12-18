@@ -896,6 +896,32 @@ export function CartDrawer({
             {/* Footer Totals & CTA */}
             {step !== 'confirmed' && selectedVertical !== 'services' && activeBagItems.length > 0 && (
               <div className="px-5 sm:px-6 py-4 sm:py-5 border-t border-[#E7E3DC] bg-[#FAF9F7] safe-bottom space-y-3">
+                {/* Amazon / Swiggy Free-Delivery Progress Bar */}
+                <div className="p-2.5 rounded-lg bg-white border border-[#E7E3DC]">
+                  <div className="flex items-center justify-between text-[11px] font-medium mb-1.5">
+                    <span className={deliveryFee === 0 ? 'text-[#047857]' : 'text-[#4A453F]'}>
+                      {deliveryFee === 0
+                        ? 'Complimentary instant delivery unlocked'
+                        : `Add ${formatINR(freeShippingThreshold - subtotal)} more for FREE delivery`}
+                    </span>
+                    <span className="font-mono text-[#6A625A]">
+                      {Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100))}%
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[#EFECE6] overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{
+                        width: `${Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100))}%`,
+                      }}
+                      transition={{ duration: 0.35 }}
+                      className={`h-full rounded-full ${
+                        deliveryFee === 0 ? 'bg-[#047857]' : 'bg-[#9E1B32]'
+                      }`}
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-1.5 text-sm">
                   <div className="flex justify-between text-[#57524C]">
                     <span>{activeVerticalMeta.label} Bag Subtotal</span>

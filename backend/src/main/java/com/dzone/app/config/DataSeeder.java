@@ -2,6 +2,7 @@ package com.dzone.app.config;
 
 import com.dzone.app.model.*;
 import com.dzone.app.repository.*;
+import com.dzone.app.service.CatalogMlService;
 import com.dzone.app.service.VerticalRegistryService;
 import com.dzone.app.verticals.shared.VerticalAppSupportService;
 import org.springframework.boot.CommandLineRunner;
@@ -27,6 +28,7 @@ public class DataSeeder implements CommandLineRunner {
     private final PasswordEncoder passwordEncoder;
     private final VerticalRegistryService verticalRegistryService;
     private final VerticalAppSupportService verticalAppSupportService;
+    private final CatalogMlService catalogMlService;
 
     public DataSeeder(
             AppProperties properties,
@@ -41,7 +43,8 @@ public class DataSeeder implements CommandLineRunner {
             VendorLocationRepository vendorLocationRepo,
             PasswordEncoder passwordEncoder,
             VerticalRegistryService verticalRegistryService,
-            VerticalAppSupportService verticalAppSupportService
+            VerticalAppSupportService verticalAppSupportService,
+            CatalogMlService catalogMlService
     ) {
         this.properties = properties;
         this.userRepo = userRepo;
@@ -56,6 +59,7 @@ public class DataSeeder implements CommandLineRunner {
         this.passwordEncoder = passwordEncoder;
         this.verticalRegistryService = verticalRegistryService;
         this.verticalAppSupportService = verticalAppSupportService;
+        this.catalogMlService = catalogMlService;
     }
 
     @Override
@@ -364,6 +368,7 @@ public class DataSeeder implements CommandLineRunner {
 
         verticalRegistryService.syncAllCatalogToVerticalTables();
         verticalAppSupportService.syncAllOrdersAndCarts();
+        catalogMlService.trainFromDatabaseCatalog();
     }
 
     private void seedUserIfAbsent(String uid, String email, String name, String mode, String rawPass) {

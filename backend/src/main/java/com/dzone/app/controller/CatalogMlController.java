@@ -85,6 +85,18 @@ public class CatalogMlController {
         return catalogMlService.ask(q);
     }
 
+    @PostMapping("/pymodel/assistant")
+    public Map<String, Object> assistant(@RequestBody Map<String, Object> body) {
+        String email = authHelper.optionalPrincipal().map(AuthUserPrincipal::email).orElse("");
+        return catalogMlService.runUniversalAssistant(body, email);
+    }
+
+    @PostMapping("/pymodel/train-catalog")
+    public Map<String, Object> trainCatalog() {
+        authHelper.requireStaff();
+        return catalogMlService.trainFromDatabaseCatalog();
+    }
+
     @PostMapping("/pymodel/teach")
     public Map<String, Object> teach(@RequestBody Map<String, String> body) {
         authHelper.requireStaff();

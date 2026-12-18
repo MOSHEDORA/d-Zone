@@ -16,8 +16,10 @@ import {
   LayoutGrid,
   Loader2,
   MapPin,
+  Minus,
   Paperclip,
   PhoneCall,
+  Plus,
   Search,
   Shirt,
   ShoppingBag,
@@ -53,6 +55,7 @@ import {
   getProductSizeStock,
   isSingleVariantProduct,
   normalizeCategory,
+  type CartItem,
   type CategoryTileMeta,
   type GarmentSize,
   type Product,
@@ -79,12 +82,15 @@ interface BuyerStorefrontProps {
   loadingProducts: boolean;
   activeCategory: 'All' | ProductCategory;
   wishlist: WishlistItem[];
+  cartItems?: CartItem[];
   userProfile: UserProfile | null;
   isSignedIn: boolean;
   onSelectStorefrontSection: (section: StorefrontSection) => void;
   onCategoryChange: (cat: 'All' | ProductCategory) => void;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product, size: GarmentSize) => Promise<void>;
+  onBuyNow?: (product: Product, size: GarmentSize) => Promise<void>;
+  onUpdateCartQuantity?: (cartItemId: string, quantity: number, verticalKey?: string) => Promise<void>;
   onToggleWishlist: (product: Product) => Promise<void>;
   onOpenWishlist: () => void;
   onOpenAccount: () => void;
@@ -92,6 +98,17 @@ interface BuyerStorefrontProps {
 }
 
 type SortKey = 'featured' | 'discount-desc' | 'fastest' | 'price-asc' | 'price-desc' | 'popular';
+type DealFilterKey =
+  | 'all'
+  | 'sameday'
+  | 'under199'
+  | 'under499'
+  | 'range500_1999'
+  | 'deals20'
+  | 'veg'
+  | 'fast30'
+  | 'otc'
+  | 'rx';
 
 const GROCERIES_CATEGORY: ProductCategory = 'Groceries & Essentials';
 const PHARMACY_CATEGORY: ProductCategory = 'Health & Wellness';
@@ -262,12 +279,15 @@ export function BuyerStorefront({
   loadingProducts,
   activeCategory,
   wishlist,
+  cartItems = [],
   userProfile,
   isSignedIn,
   onSelectStorefrontSection,
   onCategoryChange,
   onSelectProduct,
   onQuickAdd,
+  onBuyNow,
+  onUpdateCartQuantity,
   onToggleWishlist,
   onOpenWishlist,
   onOpenAccount,
@@ -282,9 +302,11 @@ export function BuyerStorefront({
     useState<PythonSmartSearchResponse | null>(null);
   const [visibleCount, setVisibleCount] = useState(36);
   const [sortBy, setSortBy] = useState<SortKey>('featured');
-  const [dealFilter, setDealFilter] = useState<'all' | 'sameday' | 'under499' | 'deals20' | 'veg'>('all');
+  const [dealFilter, setDealFilter] = useState<DealFilterKey>('all');
   const [foodCuisineFilter, setFoodCuisineFilter] = useState<string>('All');
   const [addingId, setAddingId] = useState<string | null>(null);
+  const [updatingCartId, setUpdatingCartId] = useState<string | null>(null);
+  const [cardSelectedSize, setCardSelectedSize] = useState<Record<string, GarmentSize>>({});
   const [cardImageIndex, setCardImageIndex] = useState<Record<string, number>>({});
   const [feedbackKind, setFeedbackKind] = useState<'suggestion' | 'feedback'>('suggestion');
   const [feedbackText, setFeedbackText] = useState('');
@@ -673,8 +695,21 @@ export function BuyerStorefront({
       if (dealFilter === 'sameday') {
         if (!getDeliveryPromise(normalized, p.attributes?.prepTimeMins).isSameDay) return false;
       }
+      if (dealFilter === 'under199' && p.price > 199) return false;
       if (dealFilter === 'under499' && p.price > 499) return false;
+      if (dealFilter === 'range500_1999' && (p.price < 500 || p.price > 1999)) return false;
       if (dealFilter === 'deals20' && getDiscountPercent(p.price, p.mrp) < 20) return false;
+      if (dealFilter === 'fast30') {
+        if (getDeliveryPromise(normalized, p.attributes?.prepTimeMins).sortMinutes > 35) return false;
+      }
+      if (dealFilter === 'otc') {
+        const rx = String(p.attributes?.prescriptionType || 'OTC').toLowerCase();
+        if (rx.includes('rx') || rx.includes('prescription required')) return false;
+      }
+      if (dealFilter === 'rx') {
+        const rx = String(p.attributes?.prescriptionType || '').toLowerCase();
+        if (!rx.includes('rx') && !rx.includes('prescription')) return false;
+      }
       if (dealFilter === 'veg') {
         const dt = String(p.attributes?.dietaryType || p.color || '').toLowerCase();
         if (dt !== 'veg' && !dt.includes('pure veg') && dt !== 'vegan' && !dt.includes('vegetarian')) {
@@ -1479,17 +1514,32 @@ export function BuyerStorefront({
           </div>
         </div>
 
-        {/* Super-App Quick Filters Strip (Meesho Budget / Flipkart Deals / Swiggy Pure Veg & Cuisines) */}
+        {/* Super-App Quick Filters Strip (Amazon / Flipkart / Meesho / Swiggy / Tata 1mg) */}
         <div className="mb-6 flex flex-wrap items-center gap-2 text-xs">
-          {[
-            { id: 'all' as const, label: 'All Stock', icon: Sparkles },
-            { id: 'sameday' as const, label: 'Same-Day (Mins / Hrs)', icon: Zap },
-            { id: 'under499' as const, label: 'Under ₹499 · Value Picks', icon: Tag },
-            { id: 'deals20' as const, label: '20%+ Off · Super Deals', icon: Zap },
-            ...(storefrontSection === 'food'
-              ? [{ id: 'veg' as const, label: 'Pure Veg Only', icon: UtensilsCrossed }]
-              : []),
-          ].map((pill) => {
+          {(
+            [
+              { id: 'all' as const, label: 'All Stock', icon: Sparkles },
+              ...(storefrontSection === 'groceries'
+                ? [{ id: 'under199' as const, label: 'Under ₹199 · Daily Basics', icon: Tag }]
+                : []),
+              { id: 'under499' as const, label: 'Under ₹499 · Value Picks', icon: Tag },
+              ...(storefrontSection === 'marketplace'
+                ? [{ id: 'range500_1999' as const, label: '₹500 – ₹1,999', icon: Tag }]
+                : []),
+              { id: 'deals20' as const, label: '20%+ Off · Super Deals', icon: Zap },
+              ...(storefrontSection === 'food'
+                ? [
+                    { id: 'veg' as const, label: 'Pure Veg Only', icon: UtensilsCrossed },
+                    { id: 'fast30' as const, label: 'Under 35 Mins Hot', icon: Zap },
+                  ]
+                : storefrontSection === 'pharmacy'
+                  ? [
+                      { id: 'otc' as const, label: 'OTC · No Rx Needed', icon: HeartPulse },
+                      { id: 'rx' as const, label: 'Rx Medicines', icon: HeartPulse },
+                    ]
+                  : [{ id: 'sameday' as const, label: 'Same-Day Express', icon: Zap }]),
+            ] satisfies Array<{ id: DealFilterKey; label: string; icon: typeof Sparkles }>
+          ).map((pill) => {
             const PIcon = pill.icon;
             const active = dealFilter === pill.id;
             return (
@@ -1660,9 +1710,22 @@ export function BuyerStorefront({
                     images.length > 0 ? (cardImageIndex[product.productId] ?? 0) % images.length : 0;
                   const activeSrc = images[activeIdx] || product.imageUrl;
                   const sizeStock = getProductSizeStock(product);
-                  const defaultSize = getFirstInStockSize(product);
+                  const fallbackSize = getFirstInStockSize(product);
+                  const chosenSize = cardSelectedSize[product.productId] || fallbackSize;
+                  const defaultSize = (sizeStock[chosenSize] ?? 0) > 0 ? chosenSize : fallbackSize;
                   const defaultSizeQty = sizeStock[defaultSize] ?? 0;
                   const singleVariant = isSingleVariantProduct(product);
+                  const cartMatch = cartItems.find(
+                    (c) => c.productId === product.productId && c.size === defaultSize
+                  );
+                  const cardVerticalKey =
+                    storefrontSection === 'groceries'
+                      ? 'kirana'
+                      : storefrontSection === 'pharmacy'
+                        ? 'medicines'
+                        : storefrontSection === 'food'
+                          ? 'food'
+                          : 'marketplace';
 
                   const stepCardImage = (delta: number) => {
                     if (images.length <= 1) return;
@@ -1751,31 +1814,11 @@ export function BuyerStorefront({
                             <Heart className={`w-4 h-4 ${wishlisted ? 'fill-current' : ''}`} />
                           </motion.button>
 
-                          <div className="absolute inset-x-3 bottom-3 z-10 transition-all duration-200 opacity-100 md:opacity-0 md:translate-y-1.5 md:group-hover:opacity-100 md:group-hover:translate-y-0">
-                            <motion.button
-                              type="button"
-                              whileTap={{ scale: 0.97 }}
-                              disabled={defaultSizeQty <= 0 || addingId === product.productId}
-                              onClick={async () => {
-                                setAddingId(product.productId);
-                                try {
-                                  await onQuickAdd(product, defaultSize);
-                                } finally {
-                                  setAddingId(null);
-                                }
-                              }}
-                              className="gloss-btn w-full min-h-[42px] rounded-xl py-2.5 px-4 text-xs font-medium inline-flex items-center justify-center gap-2 backdrop-blur-md bg-[#171514]/92 hover:bg-[#9E1B32] text-white cursor-pointer disabled:opacity-60"
-                            >
-                              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                              <span>
-                                {addingId === product.productId
-                                  ? 'Adding...'
-                                  : singleVariant && defaultSize === 'Standard'
-                                    ? `Quick Add (${defaultSizeQty} left)`
-                                    : `Quick Add · ${defaultSize} (${defaultSizeQty} left)`}
-                              </span>
-                            </motion.button>
-                          </div>
+                          {discount > 0 && (
+                            <span className="absolute bottom-3 left-3 z-10 px-2 py-0.5 rounded-md bg-[#171514]/82 backdrop-blur-sm text-white text-[11px] font-semibold">
+                              {discount}% OFF
+                            </span>
+                          )}
                         </div>
 
                         <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
@@ -1874,7 +1917,7 @@ export function BuyerStorefront({
                                 )}
                             </p>
 
-                            <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono tabular-nums text-[#57524C]">
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums text-[#57524C]">
                               {singleVariant ? (
                                 <span>
                                   {defaultSize === 'Free Size'
@@ -1882,40 +1925,144 @@ export function BuyerStorefront({
                                     : `In Stock · ${defaultSizeQty} available`}
                                 </span>
                               ) : (
-                                product.sizes.map((sz, szIdx) => {
+                                product.sizes.slice(0, 5).map((sz) => {
                                   const qty = sizeStock[sz] ?? 0;
+                                  const isPicked = sz === defaultSize;
                                   return (
-                                    <span
+                                    <button
                                       key={`${product.productId}-${sz}`}
-                                      className={qty <= 0 ? 'text-[#A39A8E] line-through' : ''}
+                                      type="button"
+                                      disabled={qty <= 0}
+                                      onClick={() =>
+                                        setCardSelectedSize((prev) => ({
+                                          ...prev,
+                                          [product.productId]: sz,
+                                        }))
+                                      }
+                                      className={`px-2 py-0.5 rounded-md border text-[11px] transition-colors cursor-pointer disabled:opacity-45 disabled:line-through disabled:cursor-not-allowed ${
+                                        isPicked
+                                          ? 'bg-[#171514] border-[#171514] text-white font-semibold'
+                                          : 'bg-[#FAF9F7] border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
+                                      }`}
                                     >
                                       {sz} ({qty})
-                                      {szIdx < product.sizes.length - 1 ? (
-                                        <span className="ml-2 text-[#D5CEC3] no-underline">·</span>
-                                      ) : null}
-                                    </span>
+                                    </button>
                                   );
                                 })
                               )}
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between gap-2 pt-3.5 mt-3.5 border-t border-[#F2EFE9]">
-                            <div className="flex items-baseline gap-2">
-                              <span className="text-[15px] font-semibold text-[#171514] font-mono tabular-nums">
-                                {formatINR(product.price)}
-                              </span>
-                              {product.mrp > product.price && (
-                                <span className="text-xs text-[#8A8178] line-through font-mono tabular-nums">
-                                  {formatINR(product.mrp)}
+                          <div className="pt-3.5 mt-3.5 border-t border-[#F2EFE9] space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-[16px] font-semibold text-[#171514] font-mono tabular-nums">
+                                  {formatINR(product.price)}
+                                </span>
+                                {product.mrp > product.price && (
+                                  <span className="text-xs text-[#8A8178] line-through font-mono tabular-nums">
+                                    {formatINR(product.mrp)}
+                                  </span>
+                                )}
+                              </div>
+                              {discount > 0 && (
+                                <span className="text-xs font-semibold text-[#047857] tabular-nums">
+                                  Save {formatINR(product.mrp - product.price)}
                                 </span>
                               )}
                             </div>
-                            {discount > 0 && (
-                              <span className="text-xs font-semibold text-[#9E1B32] tabular-nums">
-                                {discount}% off
-                              </span>
-                            )}
+
+                            {/* Interactive Action Row: Swiggy/Blinkit Live -/+ Stepper OR Add + 1-Tap Buy Now */}
+                            <div className="flex items-center gap-2">
+                              {cartMatch && onUpdateCartQuantity ? (
+                                <div className="flex-1 min-h-[40px] rounded-xl bg-[#171514] text-white flex items-center justify-between px-1.5">
+                                  <button
+                                    type="button"
+                                    aria-label="Decrease quantity in bag"
+                                    disabled={updatingCartId === cartMatch.cartItemId}
+                                    onClick={async () => {
+                                      setUpdatingCartId(cartMatch.cartItemId);
+                                      try {
+                                        await onUpdateCartQuantity(
+                                          cartMatch.cartItemId,
+                                          cartMatch.quantity - 1,
+                                          cardVerticalKey
+                                        );
+                                      } finally {
+                                        setUpdatingCartId(null);
+                                      }
+                                    }}
+                                    className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <span className="text-xs font-mono font-semibold tabular-nums">
+                                    {updatingCartId === cartMatch.cartItemId
+                                      ? '...'
+                                      : `${cartMatch.quantity} in Bag`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label="Increase quantity in bag"
+                                    disabled={
+                                      updatingCartId === cartMatch.cartItemId ||
+                                      cartMatch.quantity >= Math.min(20, defaultSizeQty)
+                                    }
+                                    onClick={async () => {
+                                      setUpdatingCartId(cartMatch.cartItemId);
+                                      try {
+                                        await onUpdateCartQuantity(
+                                          cartMatch.cartItemId,
+                                          cartMatch.quantity + 1,
+                                          cardVerticalKey
+                                        );
+                                      } finally {
+                                        setUpdatingCartId(null);
+                                      }
+                                    }}
+                                    className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <motion.button
+                                  type="button"
+                                  whileTap={{ scale: 0.97 }}
+                                  disabled={defaultSizeQty <= 0 || addingId === product.productId}
+                                  onClick={async () => {
+                                    setAddingId(product.productId);
+                                    try {
+                                      await onQuickAdd(product, defaultSize);
+                                    } finally {
+                                      setAddingId(null);
+                                    }
+                                  }}
+                                  className="flex-1 min-h-[40px] rounded-xl px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 bg-[#171514] hover:bg-[#9E1B32] text-white transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    {addingId === product.productId
+                                      ? 'Adding...'
+                                      : defaultSizeQty <= 0
+                                        ? 'Out of Stock'
+                                        : 'Add to Bag'}
+                                  </span>
+                                </motion.button>
+                              )}
+
+                              {onBuyNow && (
+                                <motion.button
+                                  type="button"
+                                  whileTap={{ scale: 0.97 }}
+                                  disabled={defaultSizeQty <= 0}
+                                  onClick={() => void onBuyNow(product, defaultSize)}
+                                  className="min-h-[40px] rounded-xl px-3.5 text-xs font-semibold border border-[#171514] text-[#171514] hover:bg-[#FAF6F0] transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                                >
+                                  {cartMatch ? 'Checkout' : 'Buy Now'}
+                                </motion.button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </GlossySurface>

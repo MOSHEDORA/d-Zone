@@ -78,6 +78,7 @@ interface BuyerAccountViewProps {
   onSwitchAccount: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onNotify: (message: string) => void;
+  onReorderOrder?: (order: Order) => Promise<void>;
   onReviewPosted?: () => void;
 }
 
@@ -175,6 +176,7 @@ export function BuyerAccountView({
   onSwitchAccount,
   onSignOut,
   onNotify,
+  onReorderOrder,
   onReviewPosted,
 }: BuyerAccountViewProps) {
   const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'profile'>(() => {
@@ -1051,6 +1053,17 @@ export function BuyerAccountView({
                                     >
                                       <Navigation className="w-3.5 h-3.5" />
                                       <span>Track Live Path</span>
+                                    </button>
+                                  )}
+
+                                  {onReorderOrder && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void onReorderOrder(order)}
+                                      className="min-h-[36px] px-3 border border-[#171514] text-[#171514] hover:bg-[#171514] hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      <span>Reorder</span>
                                     </button>
                                   )}
 

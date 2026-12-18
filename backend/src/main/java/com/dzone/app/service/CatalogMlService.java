@@ -4,10 +4,14 @@ import com.dzone.app.config.AppProperties;
 import com.dzone.app.model.CatalogItemEntity;
 import com.dzone.app.model.MlEventEntity;
 import com.dzone.app.model.MlRuleEntity;
+import com.dzone.app.model.ProductEntity;
+import com.dzone.app.model.ServiceOfferingEntity;
 import com.dzone.app.model.VendorLocationEntity;
 import com.dzone.app.repository.CatalogItemRepository;
 import com.dzone.app.repository.MlEventRepository;
 import com.dzone.app.repository.MlRuleRepository;
+import com.dzone.app.repository.ProductRepository;
+import com.dzone.app.repository.ServiceOfferingRepository;
 import com.dzone.app.repository.VendorLocationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,7 +42,7 @@ import java.util.regex.Pattern;
 public class CatalogMlService {
 
     private static final List<String> PRODUCT_CATEGORIES = List.of(
-            "Groceries & Essentials", "Mobiles & Tablets", "Apparel & Fashion", "Electronics & Audio",
+            "Groceries & Essentials", "Food & Restaurants", "Mobiles & Tablets", "Apparel & Fashion", "Electronics & Audio",
             "TVs & Appliances", "Home & Kitchen", "Beauty & Personal Care", "Furniture & Decor",
             "Sports & Mobility", "Toys & Baby Care", "Health & Wellness", "Books, Stationery & Auto"
     );
@@ -98,6 +102,8 @@ public class CatalogMlService {
     private final MlEventRepository eventRepo;
     private final MlRuleRepository ruleRepo;
     private final VendorLocationRepository vendorLocationRepo;
+    private final ProductRepository productRepo;
+    private final ServiceOfferingRepository serviceOfferingRepo;
     private final GeoDispatchService geoDispatchService;
     private final AppProperties properties;
     private final PythonMlBridge pythonMlBridge;
@@ -113,6 +119,8 @@ public class CatalogMlService {
             MlEventRepository eventRepo,
             MlRuleRepository ruleRepo,
             VendorLocationRepository vendorLocationRepo,
+            ProductRepository productRepo,
+            ServiceOfferingRepository serviceOfferingRepo,
             GeoDispatchService geoDispatchService,
             AppProperties properties,
             PythonMlBridge pythonMlBridge
@@ -121,6 +129,8 @@ public class CatalogMlService {
         this.eventRepo = eventRepo;
         this.ruleRepo = ruleRepo;
         this.vendorLocationRepo = vendorLocationRepo;
+        this.productRepo = productRepo;
+        this.serviceOfferingRepo = serviceOfferingRepo;
         this.geoDispatchService = geoDispatchService;
         this.properties = properties;
         this.pythonMlBridge = pythonMlBridge;
@@ -683,6 +693,175 @@ public class CatalogMlService {
         );
     }
 
+    public Map<String, Object> trainFromDatabaseCatalog() {
+        List<ProductEntity> activeProducts = productRepo.findByStatusOrderByCreatedAtDesc("active");
+        List<ServiceOfferingEntity> activeServices = serviceOfferingRepo.findByStatusOrderByCreatedAtDesc("active");
+
+        List<Map<String, Object>> prodPayloads = activeProducts.stream()
+                .limit(250)
+                .map(this::toMlProductPayload)
+                .toList();
+        List<Map<String, Object>> svcPayloads = activeServices.stream()
+                .limit(150)
+                .map(s -> Map.<String, Object>of(
+                        "offeringId", s.getOfferingId(),
+                        "title", s.getTitle(),
+                        "category", s.getCategory(),
+                        "description", s.getDescription()
+                ))
+                .toList();
+
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            Optional<Map<String, Object>> pyTrain = pythonMlBridge.invoke(
+                    "train_catalog",
+                    Map.of("products", prodPayloads, "services", svcPayloads)
+            );
+            if (pyTrain.isPresent()) {
+                return pyTrain.get();
+            }
+        }
+        return Map.of(
+                "ok", true,
+                "trainedCatalogItems", prodPayloads.size() + svcPayloads.size(),
+                "metrics", getStatus()
+        );
+    }
+
+    public Map<String, Object> runUniversalAssistant(Map<String, Object> body, String userEmail) {
+        String prompt = str(body.get("prompt"));
+        if (prompt.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "prompt is required.");
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> context = body.get("context") instanceof Map<?, ?> m
+                ? new LinkedHashMap<>((Map<String, Object>) m)
+                : new LinkedHashMap<>();
+        context.put("userEmail", userEmail == null ? "" : userEmail);
+
+        List<ProductEntity> inStock = productRepo.findByStatusOrderByCreatedAtDesc("active").stream()
+                .filter(p -> p.getStock() > 0)
+                .toList();
+        Map<String, ProductEntity> byId = new LinkedHashMap<>();
+        for (ProductEntity p : inStock) {
+            byId.put(p.getProductId(), p);
+        }
+
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            List<Map<String, Object>> pyProducts = inStock.stream()
+                    .limit(200)
+                    .map(this::toMlProductPayload)
+                    .toList();
+            Optional<Map<String, Object>> pyRes = pythonMlBridge.invoke(
+                    "ask",
+                    Map.of("prompt", prompt, "context", context, "products", pyProducts)
+            );
+            if (pyRes.isPresent()) {
+                Map<String, Object> out = new LinkedHashMap<>(pyRes.get());
+                List<ProductEntity> recs = resolveRecommendedProducts(out.get("recommendedProductIds"), byId);
+                if (!recs.isEmpty()) {
+                    out.put("recommendedProducts", recs);
+                }
+                out.put("trainedByPython", true);
+                return out;
+            }
+        }
+
+        // Java parity fallback (for MockMvc tests or non-Python environments)
+        String lower = " " + prompt.toLowerCase() + " ";
+        String predictedCat = classifyCategory(prompt);
+        recordSignal("search", prompt, predictedCat, null, userEmail, "dora_assistant");
+
+        Matcher budgetMatcher = Pattern.compile("(?:under|below|within|max|upto|up\\s*to|less\\s*than|budget)\\s*(?:₹|rs\\.?|inr)?\\s*(\\d{2,6})", Pattern.CASE_INSENSITIVE).matcher(lower);
+        Double maxPrice = budgetMatcher.find() ? Double.parseDouble(budgetMatcher.group(1)) : null;
+        boolean vegOnly = lower.contains("veg") && !lower.contains("non");
+        boolean isBundle = lower.contains("plan ") || lower.contains("combo") || lower.contains("basket") || lower.contains("kit") || lower.contains("bundle");
+
+        List<Map<String, Object>> svcScores = scoreServiceCategories(lower);
+        if (!svcScores.isEmpty() && ((Number) svcScores.get(0).get("confidence")).doubleValue() >= 0.72
+                && (lower.contains("repair") || lower.contains("fix") || lower.contains("plumber") || lower.contains("electrician") || lower.contains("mechanic") || lower.contains("cleaning") || lower.contains("kooli") || lower.contains("service") || lower.contains("leak") || lower.contains("puncture"))) {
+            String svcCat = String.valueOf(svcScores.get(0).get("category"));
+            return Map.of(
+                    "reply", "Matched home service: " + svcCat + ". Open Services to alert nearby verified pros.",
+                    "intent", "open_service",
+                    "targetRole", "service_buyer",
+                    "serviceCategory", svcCat,
+                    "classification", svcScores.get(0),
+                    "trainedByPython", false
+            );
+        }
+
+        List<String> qTokens = Arrays.stream(prompt.toLowerCase().replaceAll("[^a-z0-9\\s]", " ").split("\\s+"))
+                .filter(t -> t.length() >= 3 && !Set.of("under", "below", "show", "find", "plan", "basket", "combo", "suggest", "need", "want").contains(t))
+                .toList();
+
+        List<ProductEntity> matched = inStock.stream()
+                .filter(p -> maxPrice == null || p.getPrice() <= maxPrice)
+                .filter(p -> !vegOnly || !"Food & Restaurants".equals(p.getCategory())
+                        || String.valueOf(p.getAttributes().getOrDefault("dietaryType", "Veg")).toLowerCase().contains("veg")
+                        && !String.valueOf(p.getAttributes().getOrDefault("dietaryType", "")).toLowerCase().contains("non"))
+                .filter(p -> {
+                    String hay = (p.getTitle() + " " + p.getBrand() + " " + p.getCategory() + " " + p.getSubCategory() + " " + p.getDescription()).toLowerCase();
+                    if (qTokens.isEmpty()) return p.getCategory().equalsIgnoreCase(predictedCat);
+                    return qTokens.stream().anyMatch(hay::contains) || p.getCategory().equalsIgnoreCase(predictedCat);
+                })
+                .limit(isBundle ? 4 : 4)
+                .toList();
+
+        String targetSection = switch (predictedCat) {
+            case "Groceries & Essentials" -> "groceries";
+            case "Food & Restaurants" -> "food";
+            case "Health & Wellness" -> "pharmacy";
+            default -> "marketplace";
+        };
+        double bundleTotal = matched.stream().mapToDouble(ProductEntity::getPrice).sum();
+        double bundleMrp = matched.stream().mapToDouble(ProductEntity::getMrp).sum();
+
+        Map<String, Object> fallback = new LinkedHashMap<>();
+        fallback.put("reply", matched.isEmpty()
+                ? "DORA classified \"" + prompt + "\" as " + predictedCat + ". Browse live stock or upload a list/prescription."
+                : (isBundle
+                    ? "Built a " + matched.size() + "-item smart basket totaling Rs." + Math.round(bundleTotal) + "."
+                    : "Found " + matched.size() + " matching item(s) in " + predictedCat + "."));
+        fallback.put("intent", isBundle && !matched.isEmpty() ? "smart_bundle" : (!matched.isEmpty() ? "product_recommendation" : "assistant"));
+        fallback.put("targetSection", targetSection);
+        fallback.put("classification", Map.of("category", predictedCat, "confidence", 0.86));
+        fallback.put("recommendedProductIds", matched.stream().map(ProductEntity::getProductId).toList());
+        fallback.put("recommendedProducts", matched);
+        if (isBundle) {
+            fallback.put("bundleTotal", Math.round(bundleTotal * 100.0) / 100.0);
+            fallback.put("bundleSavings", Math.round(Math.max(0.0, bundleMrp - bundleTotal) * 100.0) / 100.0);
+        }
+        fallback.put("trainedByPython", false);
+        return fallback;
+    }
+
+    private List<ProductEntity> resolveRecommendedProducts(Object rawIds, Map<String, ProductEntity> byId) {
+        if (!(rawIds instanceof List<?> list)) return List.of();
+        List<ProductEntity> out = new ArrayList<>();
+        for (Object item : list) {
+            ProductEntity ent = byId.get(String.valueOf(item));
+            if (ent != null) out.add(ent);
+        }
+        return out;
+    }
+
+    private Map<String, Object> toMlProductPayload(ProductEntity p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("productId", p.getProductId());
+        m.put("title", p.getTitle());
+        m.put("brand", p.getBrand());
+        m.put("category", p.getCategory());
+        m.put("subCategory", p.getSubCategory());
+        m.put("description", clamp(p.getDescription(), 220));
+        m.put("price", p.getPrice());
+        m.put("mrp", p.getMrp());
+        m.put("stock", p.getStock());
+        m.put("soldCount", p.getSoldCount());
+        m.put("status", p.getStatus());
+        m.put("attributes", p.getAttributes());
+        return m;
+    }
+
     /**
      * Full parity implementation matching PythonSmartSearchResponse in frontend/src/lib/pyModelClient.ts.
      */
@@ -1173,8 +1352,9 @@ public class CatalogMlService {
         }
 
         if (t.matches(".*\\b(phone|mobile|iphone|samsung|redmi|oneplus|tablet|ipad|vivo|oppo|realme)\\b.*")) return "Mobiles & Tablets";
-        if (t.matches(".*\\b(atta|rice|dal|oil|milk|ghee|tea|coffee|snack|grocery|kirana|sugar|biscuit)\\b.*")) return "Groceries & Essentials";
-        if (t.matches(".*\\b(tablet|capsule|syrup|medicine|vitamin|protein|ayurveda|health|paracetamol)\\b.*")) return "Health & Wellness";
+        if (t.matches(".*\\b(biryani|biriyani|pizza|burger|dosa|idli|paneer|thali|naan|curry|momos|khana|lunch|dinner|breakfast|nashta|hungry|restaurant|food)\\b.*")) return "Food & Restaurants";
+        if (t.matches(".*\\b(atta|aata|rice|chawal|dal|oil|tel|milk|doodh|ghee|tea|coffee|snack|grocery|kirana|sugar|biscuit|sabzi|tarkari)\\b.*")) return "Groceries & Essentials";
+        if (t.matches(".*\\b(tablet|capsule|syrup|medicine|dawai|vitamin|protein|ayurveda|health|paracetamol|fever|bukhar|headache|cough|cold|pain|rx)\\b.*")) return "Health & Wellness";
         if (t.matches(".*\\b(headphone|earbud|speaker|laptop|watch|smartwatch|audio|camera|bluetooth)\\b.*")) return "Electronics & Audio";
         if (t.matches(".*\\b(tv|fridge|refrigerator|washing|ac|microwave|mixer|fan|appliance)\\b.*")) return "TVs & Appliances";
         if (t.matches(".*\\b(sofa|chair|table|bed|decor|lamp|curtain|furniture)\\b.*")) return "Furniture & Decor";

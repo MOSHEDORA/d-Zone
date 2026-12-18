@@ -101,6 +101,45 @@ STOP_WORDS = {
     "the", "and", "for", "with", "from", "this", "that", "your", "online", "buy",
     "india", "item", "product", "store", "shop", "new", "best", "set", "pack",
     "need", "want", "find", "near", "nearby", "me", "my", "in", "at", "to", "of", "is", "are",
+    "please", "suggest", "show", "give", "get", "under", "below", "within", "price", "rs",
+}
+
+SYNONYM_EXPANSION: Dict[str, List[str]] = {
+    # Health / Symptom -> Health & Wellness
+    "fever": ["medicine", "paracetamol", "tablet", "health"],
+    "bukhar": ["fever", "medicine", "paracetamol", "tablet"],
+    "headache": ["fever", "pain", "tablet", "medicine"],
+    "pain": ["tablet", "medicine", "health"],
+    "cough": ["syrup", "medicine", "health"],
+    "cold": ["syrup", "tablet", "medicine", "health"],
+    "dawai": ["medicine", "tablet", "pharmacy"],
+    "rx": ["prescription", "medicine", "pharmacy"],
+    # Groceries / Kirana
+    "doodh": ["milk", "grocery", "kirana"],
+    "aata": ["atta", "flour", "grocery", "kirana"],
+    "chawal": ["rice", "basmati", "grocery", "kirana"],
+    "tarkari": ["grocery", "kirana"],
+    "sabzi": ["grocery", "kirana"],
+    "tel": ["oil", "grocery", "kirana"],
+    # Food / Dining
+    "khana": ["meal", "restaurant", "food", "thali"],
+    "lunch": ["meal", "thali", "biryani", "combo", "food"],
+    "dinner": ["meal", "thali", "biryani", "paneer", "naan", "food"],
+    "breakfast": ["dosa", "idli", "tiffin", "food"],
+    "nashta": ["dosa", "idli", "tiffin", "food"],
+    "hungry": ["food", "biryani", "dosa", "meal"],
+    "biriyani": ["biryani", "rice", "restaurant", "food"],
+    # Marketplace / Apparel / Tech
+    "kapde": ["apparel", "kurta", "shirt", "saree", "fashion"],
+    "gift": ["headphone", "smartwatch", "fashion", "decor"],
+    "earphones": ["earbud", "headphone", "audio", "bluetooth"],
+    "headphones": ["headphone", "audio", "bluetooth", "anc"],
+    # Home Services
+    "bijli": ["electrician", "wiring", "switch", "fan"],
+    "nal": ["plumber", "tap", "pipe", "leak"],
+    "paani": ["plumber", "ro", "water", "purifier"],
+    "puncture": ["bike", "mechanic", "two_wheeler"],
+    "broken": ["repair", "technician", "screen"],
 }
 
 
@@ -111,8 +150,16 @@ def now_utc_iso() -> str:
 def tokenize(text: str) -> List[str]:
     if not text:
         return []
-    tokens = re.findall(r"[a-z0-9]{2,}", text.lower())
-    return [t for t in tokens if t not in STOP_WORDS and not t.isdigit()]
+    raw_tokens = re.findall(r"[a-z0-9]{2,}", text.lower())
+    base = [t for t in raw_tokens if t not in STOP_WORDS and not t.isdigit()]
+    expanded: List[str] = list(base)
+    for tok in base:
+        if tok in SYNONYM_EXPANSION:
+            expanded.extend(SYNONYM_EXPANSION[tok])
+    # Add word bigrams for multi-word phrase precision (e.g. masala_dosa, toor_dal)
+    for idx in range(len(base) - 1):
+        expanded.append(f"{base[idx]}_{base[idx + 1]}")
+    return expanded
 
 
 def default_state() -> Dict[str, Any]:
@@ -358,6 +405,202 @@ def record_signal(
     state["last_trained_at"] = now_utc_iso()
     save_state(state)
     return build_status_summary(state)
+
+
+def train_catalog_batch(
+    state: Dict[str, Any],
+    products: List[Dict[str, Any]],
+    services: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Train internal Python NB + TF-IDF vocabulary directly from live DB products & services."""
+    trained_items = 0
+    for p in products or []:
+        if not isinstance(p, dict):
+            continue
+        cat = str(p.get("category") or "").strip()
+        if not cat:
+            continue
+        title = str(p.get("title") or "")
+        brand = str(p.get("brand") or "")
+        sub = str(p.get("subCategory") or "")
+        desc = str(p.get("description") or "")
+        attrs = p.get("attributes") if isinstance(p.get("attributes"), dict) else {}
+        attr_text = " ".join(str(v) for v in attrs.values() if v)
+        corpus = f"{title} {title} {brand} {sub} {attr_text} {desc[:200]}"
+        train_nb_document(state, cat, corpus, weight=2)
+        trained_items += 1
+
+    for s in services or []:
+        if not isinstance(s, dict):
+            continue
+        cat = str(s.get("category") or "").strip()
+        if not cat:
+            continue
+        title = str(s.get("title") or "")
+        desc = str(s.get("description") or "")
+        train_nb_document(state, cat, f"{title} {title} {desc[:180]}", weight=2)
+        trained_items += 1
+
+    if trained_items > 0:
+        state["trained_epochs"] = int(state.get("trained_epochs", 1)) + 1
+        state["total_events"] = int(state.get("total_events", 0)) + trained_items
+        act_counts = state.setdefault("activity_counts", {})
+        act_counts["catalog_batch_train"] = int(act_counts.get("catalog_batch_train", 0)) + 1
+        state["last_trained_at"] = now_utc_iso()
+        save_state(state)
+
+    summary = build_status_summary(state)
+    summary["catalogItemsTrained"] = trained_items
+    return summary
+
+
+def rank_products_bm25(
+    state: Dict[str, Any],
+    query: str,
+    products: List[Dict[str, Any]],
+    preferred_vertical: str = "",
+    max_price: Optional[float] = None,
+    veg_only: bool = False,
+    limit: int = 6,
+) -> List[Dict[str, Any]]:
+    """Rank live in-stock DB products using IDF-weighted tokens + NB category affinity + discount/popularity."""
+    q_tokens = tokenize(query)
+    pred_cat, pred_conf, top_preds = classify_text(state, query, PRODUCT_CATEGORIES)
+    top_cat_set = {c for c, _ in top_preds[:2]}
+    interest = state.get("category_interest", {}) or {}
+
+    active_prods = [
+        p for p in (products or [])
+        if isinstance(p, dict)
+        and str(p.get("status") or "active").lower() == "active"
+        and int(p.get("stock") or 0) > 0
+    ]
+    if not active_prods:
+        return []
+
+    # Build corpus DF for genuine IDF weighting across live catalog
+    doc_freq: Dict[str, int] = {}
+    doc_tokens_map: Dict[str, set[str]] = {}
+    for idx, p in enumerate(active_prods):
+        pid = str(p.get("productId") or idx)
+        attrs = p.get("attributes") if isinstance(p.get("attributes"), dict) else {}
+        hay = " ".join([
+            str(p.get("title") or ""),
+            str(p.get("brand") or ""),
+            str(p.get("category") or ""),
+            str(p.get("subCategory") or ""),
+            str(p.get("description") or "")[:180],
+            " ".join(str(v) for v in attrs.values() if v),
+        ])
+        toks = set(tokenize(hay))
+        doc_tokens_map[pid] = toks
+        for tok in toks:
+            doc_freq[tok] = doc_freq.get(tok, 0) + 1
+
+    total_docs = max(1, len(active_prods))
+    scored: List[Tuple[float, Dict[str, Any]]] = []
+    q_lower = (query or "").lower()
+
+    for idx, p in enumerate(active_prods):
+        pid = str(p.get("productId") or idx)
+        price = float(p.get("price") or 0)
+        mrp = float(p.get("mrp") or price)
+        cat = str(p.get("category") or "")
+        attrs = p.get("attributes") if isinstance(p.get("attributes"), dict) else {}
+
+        if max_price is not None and price > max_price:
+            continue
+        if veg_only:
+            dt = str(attrs.get("dietaryType") or p.get("color") or "").lower()
+            if dt and "non" in dt:
+                continue
+            if cat == "Food & Restaurants" and dt not in ("veg", "pure veg", "vegan", "vegetarian"):
+                continue
+
+        if preferred_vertical == "kirana" and cat != "Groceries & Essentials":
+            continue
+        if preferred_vertical == "food" and cat != "Food & Restaurants":
+            continue
+        if preferred_vertical in ("medicines", "pharmacy") and cat != "Health & Wellness":
+            continue
+
+        toks = doc_tokens_map.get(pid, set())
+        score = 0.0
+        for qt in q_tokens:
+            if qt in toks:
+                idf = math.log((total_docs + 1.0) / (doc_freq.get(qt, 0) + 0.5)) + 0.8
+                score += idf * (1.8 if "_" in qt else 1.2)
+
+        title_l = str(p.get("title") or "").lower()
+        if any(w in title_l for w in q_lower.split() if len(w) >= 3):
+            score += 2.2
+
+        if cat == pred_cat and pred_conf >= 0.45:
+            score += 1.5 * pred_conf
+        elif cat in top_cat_set:
+            score += 0.5
+
+        disc = ((mrp - price) / mrp) if mrp > price > 0 else 0.0
+        score += min(0.8, disc * 1.4)
+        score += min(0.6, float(p.get("soldCount") or 0) * 0.03)
+        score += min(0.4, float(interest.get(cat, 0)) * 0.02)
+
+        if not q_tokens or score > 0.3:
+            scored.append((score, p))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [item[1] for item in scored[:limit]]
+
+
+def build_smart_bundle(
+    state: Dict[str, Any],
+    query: str,
+    products: List[Dict[str, Any]],
+    max_budget: Optional[float] = None,
+    veg_only: bool = False,
+) -> Dict[str, Any]:
+    """Assemble an AI-curated multi-item basket staying cleanly under the user's budget."""
+    budget = max_budget if (max_budget is not None and max_budget > 0) else 1500.0
+    candidates = rank_products_bm25(
+        state,
+        query,
+        products,
+        max_price=budget,
+        veg_only=veg_only,
+        limit=12,
+    )
+    if not candidates:
+        candidates = [
+            p for p in (products or [])
+            if isinstance(p, dict) and str(p.get("status") or "active") == "active"
+            and int(p.get("stock") or 0) > 0
+            and float(p.get("price") or 0) <= budget
+        ][:8]
+
+    chosen: List[Dict[str, Any]] = []
+    running = 0.0
+    for p in candidates:
+        price = float(p.get("price") or 0)
+        if price <= 0:
+            continue
+        if running + price <= budget and len(chosen) < 4:
+            chosen.append(p)
+            running += price
+
+    if not chosen and candidates:
+        cheapest = min(candidates, key=lambda x: float(x.get("price") or 999999))
+        if float(cheapest.get("price") or 0) <= budget:
+            chosen = [cheapest]
+            running = float(cheapest.get("price") or 0)
+
+    total_mrp = sum(float(c.get("mrp") or c.get("price") or 0) for c in chosen)
+    return {
+        "items": chosen,
+        "bundleTotal": round(running, 2),
+        "bundleMrp": round(total_mrp, 2),
+        "bundleSavings": round(max(0.0, total_mrp - running), 2),
+        "budget": budget,
+    }
 
 
 def build_status_summary(state: Dict[str, Any]) -> Dict[str, Any]:

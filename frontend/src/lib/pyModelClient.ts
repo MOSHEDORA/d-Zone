@@ -1,5 +1,5 @@
 import { auth } from './firebase';
-import type { Employee, ProductCategory, ServiceCategory } from '../types';
+import type { Employee, Product, ProductCategory, ServiceCategory } from '../types';
 
 export interface SyncedEmployeeRecord {
   employeeId: string;
@@ -285,6 +285,53 @@ export async function syncPyModelFeatures(): Promise<PyModelStatus> {
   });
   const data = await parseJsonOrThrow<{ ok: boolean; status: PyModelStatus }>(res);
   return data.status;
+}
+
+export interface DoraAssistantResponse {
+  reply: string;
+  intent: string;
+  targetSection?: string;
+  targetRole?: string;
+  serviceCategory?: string;
+  classification?: { category: string; confidence: number };
+  recommendedProductIds?: string[];
+  recommendedProducts?: Product[];
+  bundleTotal?: number;
+  bundleSavings?: number;
+  trainedByPython?: boolean;
+  metrics?: PyModelStatus;
+}
+
+export async function askDoraUniversalAssistant(
+  prompt: string,
+  context?: Record<string, unknown>
+): Promise<DoraAssistantResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const token = await user.getIdToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch {
+      // Fallback to guest assistant context
+    }
+  }
+  const res = await fetch('/api/pymodel/assistant', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ prompt, context: context ?? {} }),
+  });
+  return parseJsonOrThrow<DoraAssistantResponse>(res);
+}
+
+export async function trainPythonFromCatalog(): Promise<{ ok: boolean; metrics?: PyModelStatus }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/pymodel/train-catalog', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow<{ ok: boolean; metrics?: PyModelStatus }>(res);
 }
 
 export interface PythonServiceSuggestedPackage {

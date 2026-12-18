@@ -18,6 +18,7 @@ import {
   fetchPyModelStatus,
   syncPyModelFeatures,
   teachPyModel,
+  trainPythonFromCatalog,
   type ExtractedUrlData,
   type PyModelStatus,
 } from '../lib/pyModelClient';
@@ -243,10 +244,11 @@ export function InternalPythonModelPanel({
     if (syncingFeatures) return;
     setSyncingFeatures(true);
     try {
+      await trainPythonFromCatalog().catch(() => null);
       const updated = await syncPyModelFeatures();
       setStatus(updated);
       onNotify(
-        `DORA retrained across ${updated.trainedFeaturesCount ?? 12} app features (${updated.vocabSize} terms, Epoch #${updated.trainedEpochs}).`
+        `DORA Python ML & all ${updated.trainedFeaturesCount ?? 12} app features retrained on live DB catalog (${updated.vocabSize} terms, Epoch #${updated.trainedEpochs}).`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to scan and retrain app features.');

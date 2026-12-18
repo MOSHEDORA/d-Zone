@@ -19,7 +19,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useState, type FormEvent } from 'react';
 import { formatINR } from '../lib/format';
 import {
-  askPyModel,
+  askDoraUniversalAssistant,
   runPythonServiceApplyAgent,
   runPythonSmartSearch,
 } from '../lib/pyModelClient';
@@ -60,7 +60,10 @@ interface DoraMessage {
   id: string;
   sender: 'dora' | 'user';
   text: string;
+  badgeText?: string;
   matchedProducts?: Product[];
+  bundleTotal?: number;
+  bundleSavings?: number;
   actions?: DoraActionButton[];
 }
 
@@ -296,13 +299,103 @@ export function DoraAgentWidget({
         return;
       }
 
-      // 4. Smart DB Product Search + Agentic Helper response
-      const tokens = lower.split(/\s+/).filter((t) => t.length >= 2 && !['find', 'search', 'show', 'buy', 'want', 'need', 'under', 'below'].includes(t));
+      // 4. Route through Python ML + Java AI Universal Assistant (bundles, symptoms, services, BM25 ranking)
+      try {
+        const aiRes = await askDoraUniversalAssistant(clean, {
+          userRole,
+          storefrontSection,
+          availableProductsCount: activeDbProducts.length,
+          bagCount,
+          ordersCount,
+        });
+        const aiProducts: Product[] = Array.isArray(aiRes.recommendedProducts) && aiRes.recommendedProducts.length > 0
+          ? aiRes.recommendedProducts
+          : (() => {
+              const tokens = lower.split(/\s+/).filter((t) => t.length >= 2 && !['find', 'search', 'show', 'buy', 'want', 'need', 'under', 'below'].includes(t));
+              return activeDbProducts.filter((p) => {
+                const hay = `${p.title} ${p.brand} ${p.category} ${p.subCategory} ${p.description} ${p.storeName}`.toLowerCase();
+                return tokens.length > 0 && tokens.some((tok) => hay.includes(tok));
+              }).slice(0, 4);
+            })();
+
+        const actionBtns: DoraActionButton[] = [];
+        if (aiProducts.length > 1) {
+          actionBtns.push({
+            label: `Add All ${aiProducts.length} to Bag & Checkout`,
+            run: () => {
+              void (async () => {
+                for (const p of aiProducts) {
+                  await onQuickAddProduct(p, getFirstInStockSize(p));
+                }
+                if (aiRes.targetSection) {
+                  onSelectStorefrontSection(aiRes.targetSection as StorefrontSection);
+                }
+                onOpenBag();
+                onNotify(`DORA added ${aiProducts.length} items to your bag!`);
+              })();
+            },
+          });
+        }
+        if (aiRes.intent === 'open_service' || aiRes.targetRole === 'service_buyer') {
+          onSelectRole('service_buyer');
+          actionBtns.push({
+            label: `Find ${aiRes.serviceCategory || 'Nearby Service'} Pros`,
+            run: () => onSelectRole('service_buyer'),
+          });
+        } else if (
+          aiRes.targetSection &&
+          ['marketplace', 'groceries', 'pharmacy', 'food'].includes(aiRes.targetSection)
+        ) {
+          actionBtns.push({
+            label: `Open ${
+              aiRes.targetSection === 'groceries'
+                ? 'Groceries & Kirana'
+                : aiRes.targetSection === 'pharmacy'
+                  ? 'Health & Pharmacy'
+                  : aiRes.targetSection === 'food'
+                    ? 'Food & Dining'
+                    : 'Marketplace'
+            }`,
+            run: () => onSelectStorefrontSection(aiRes.targetSection as StorefrontSection),
+          });
+        }
+        if (aiRes.classification?.category === 'Health & Wellness') {
+          actionBtns.push({
+            label: 'Upload Prescription',
+            run: () => onOpenAttachmentOrder('medicines'),
+          });
+        } else if (aiRes.classification?.category === 'Groceries & Essentials') {
+          actionBtns.push({
+            label: 'Upload Kirana List',
+            run: () => onOpenAttachmentOrder('kirana'),
+          });
+        }
+
+        const badge = aiRes.classification
+          ? `${aiRes.classification.category} · ${Math.round(aiRes.classification.confidence * 100)}% match${aiRes.trainedByPython ? ' · Python ML' : ''}`
+          : undefined;
+
+        pushDoraMessage({
+          text: aiRes.reply,
+          badgeText: badge,
+          matchedProducts: aiProducts.slice(0, 4),
+          bundleTotal: aiRes.bundleTotal,
+          bundleSavings: aiRes.bundleSavings,
+          actions: actionBtns.length > 0 ? actionBtns : [
+            { label: 'Browse Marketplace', run: () => onSelectStorefrontSection('marketplace') },
+            { label: 'Find Services', run: () => onSelectRole('service_buyer') },
+          ],
+        });
+        return;
+      } catch {
+        // Offline / fallback smart search below
+      }
+
+      const fallbackTokens = lower.split(/\s+/).filter((t) => t.length >= 2 && !['find', 'search', 'show', 'buy', 'want', 'need', 'under', 'below'].includes(t));
       const matched = activeDbProducts.filter((p) => {
         const hay = `${p.title} ${p.brand} ${p.category} ${p.subCategory} ${p.description} ${p.storeName}`.toLowerCase();
-        return tokens.length > 0 && tokens.some((tok) => hay.includes(tok));
+        return fallbackTokens.length > 0 && fallbackTokens.some((tok) => hay.includes(tok));
       });
-
       const budgetMatch = lower.match(/\b(?:under|below|max|within|rs\.?|₹)\s*(\d{2,6})\b/);
       const maxPrice = budgetMatch ? Number(budgetMatch[1]) : null;
       const budgetFiltered =
@@ -316,25 +409,10 @@ export function DoraAgentWidget({
         return;
       }
 
-      // 5. Fallback to backend Smart Search & Agentic Assistant endpoint
       let replyText = '';
       try {
-        if (isSignedIn) {
-          const askRes = await askPyModel(clean, {
-            userRole,
-            storefrontSection,
-            availableProductsCount: activeDbProducts.length,
-            bagCount,
-            ordersCount,
-          });
-          replyText = askRes.reply;
-        } else {
-          const smartRes = await runPythonSmartSearch({
-            query: clean,
-            mode: 'product',
-          });
-          replyText = `${smartRes.summary}. Currently ${activeDbProducts.length} stocked item${activeDbProducts.length === 1 ? '' : 's'} live in DB.`;
-        }
+        const smartRes = await runPythonSmartSearch({ query: clean, mode: 'product' });
+        replyText = `${smartRes.summary}. Currently ${activeDbProducts.length} stocked item${activeDbProducts.length === 1 ? '' : 's'} live in DB.`;
       } catch {
         replyText = `I checked the live database (${activeDbProducts.length} stocked products available right now). Use any quick task below or ask me to open Groceries & Kirana, Health & Pharmacy, Services, Orders, Seller Hub, or Service Supplier tools.`;
       }
@@ -524,11 +602,27 @@ export function DoraAgentWidget({
                     }`}
                   >
                     {m.sender === 'dora' && (
-                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#9E1B32] mb-1">
-                        DORA · Agentic Helper
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#9E1B32]">
+                          DORA · Agentic Helper
+                        </p>
+                        {m.badgeText && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#FAF6F0] border border-[#E7E3DC] text-[9px] font-mono text-[#5C564E]">
+                            {m.badgeText}
+                          </span>
+                        )}
+                      </div>
                     )}
                     <p className="whitespace-pre-wrap break-words">{m.text}</p>
+
+                    {typeof m.bundleTotal === 'number' && m.bundleTotal > 0 && (
+                      <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-[11px] font-medium text-[#047857] flex items-center justify-between">
+                        <span>AI Basket Total: {formatINR(m.bundleTotal)}</span>
+                        {typeof m.bundleSavings === 'number' && m.bundleSavings > 0 && (
+                          <span>Save {formatINR(m.bundleSavings)}</span>
+                        )}
+                      </div>
+                    )}
 
                     {m.matchedProducts && m.matchedProducts.length > 0 && (
                       <div className="mt-2.5 space-y-2 border-t border-[#F2EFE9] pt-2">
@@ -592,28 +686,48 @@ export function DoraAgentWidget({
               )}
             </div>
 
-            {/* Command Input Bar */}
-            <form
-              onSubmit={handleSubmit}
-              className="p-3 bg-white border-t border-[#E7E3DC] flex items-center gap-2"
-            >
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask DORA: e.g. 'search kurta', 'open groceries', 'track orders'..."
-                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#DCD5CA] text-xs text-[#171514] focus:outline-none focus:border-[#171514]"
-              />
-              <button
-                type="submit"
-                disabled={busy || !input.trim()}
-                aria-label="Send task to DORA"
-                className="h-10 px-3.5 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+            {/* Command Input Bar + Smart AI Prompts */}
+            <div className="bg-white border-t border-[#E7E3DC]">
+              <div className="px-3 pt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {[
+                  'Plan veg meal under 500',
+                  'I have fever & headache',
+                  'Best kurta under 2000',
+                  'Fix AC not cooling today',
+                ].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRunCommand(sample)}
+                    className="px-2 py-0.5 rounded-full bg-[#FAF6F0] border border-[#E4DDD2] hover:border-[#9E1B32] text-[10px] font-medium text-[#4A453F] hover:text-[#9E1B32] whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    ✨ {sample}
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={handleSubmit}
+                className="p-3 flex items-center gap-2"
               >
-                <Send className="w-3.5 h-3.5" />
-                <span>Ask</span>
-              </button>
-            </form>
+                <input
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder="Ask DORA anything: plan meals, find meds, build cart, book pros..."
+                  className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#DCD5CA] text-xs text-[#171514] focus:outline-none focus:border-[#171514]"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !input.trim()}
+                  aria-label="Send task to DORA"
+                  className="h-10 px-3.5 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Ask</span>
+                </button>
+              </form>
+            </div>
           </motion.section>
         )}
       </AnimatePresence>

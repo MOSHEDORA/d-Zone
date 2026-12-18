@@ -1584,4 +1584,44 @@ class DzoneApplicationTests {
                 .andExpect(jsonPath("$.tables[0].cartTableName").value("kirana_cart_items"))
                 .andExpect(jsonPath("$.tables[0].orderTableName").value("kirana_orders"));
     }
+
+    @Test
+    void doraUniversalAssistantAndCatalogTrainingWork() throws Exception {
+        // Guest buyer calls /api/pymodel/assistant for meal bundle & service matching
+        mockMvc.perform(post("/api/pymodel/assistant")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "prompt", "plan pure veg meal under 500"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").exists())
+                .andExpect(jsonPath("$.classification.category").value("Food & Restaurants"));
+
+        mockMvc.perform(post("/api/pymodel/assistant")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "prompt", "bijli switch repair urgent plumber"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.intent").value("open_service"))
+                .andExpect(jsonPath("$.targetRole").value("service_buyer"));
+
+        // Admin triggers batch Python ML training from SQL DB catalog
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/pymodel/train-catalog")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true));
+    }
 }

@@ -1102,16 +1102,48 @@ export function ServiceBuyerView({
           {wizardStep === 1 && (
             <div className="space-y-6">
               <div className="bg-white rounded-xl border border-[#E7E3DC] p-5 sm:p-6">
-                <label
-                  htmlFor="dora-service-search"
-                  className="block text-sm font-semibold text-[#171514]"
-                >
-                  Describe what you need (DORA · Agentic Helper)
-                </label>
-                <p className="text-xs text-[#6E675F] mt-1">
-                  Type naturally in English or local terms — DORA will match the right specialist
-                  and budget before searching near you.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <label
+                      htmlFor="dora-service-search"
+                      className="block text-sm font-semibold text-[#171514]"
+                    >
+                      Describe what you need (DORA · Agentic Helper)
+                    </label>
+                    <p className="text-xs text-[#6E675F] mt-1">
+                      Type naturally or tap a problem below — DORA matches the right specialist
+                      and transparent rate card.
+                    </p>
+                  </div>
+
+                  {/* Rapido / Urban Company Instant vs Scheduled Toggle */}
+                  <div className="inline-flex p-1 rounded-lg bg-[#F5F2EC] border border-[#E6E0D6] text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setScheduledSlot(SERVICE_TIME_SLOTS[0])}
+                      className={`px-3 py-1.5 rounded-md font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                        scheduledSlot === SERVICE_TIME_SLOTS[0]
+                          ? 'bg-[#1D4ED8] text-white shadow-xs'
+                          : 'text-[#4A453F] hover:text-[#171514]'
+                      }`}
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>Instant · 15–30 Min</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScheduledSlot(SERVICE_TIME_SLOTS[1])}
+                      className={`px-3 py-1.5 rounded-md font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                        scheduledSlot !== SERVICE_TIME_SLOTS[0]
+                          ? 'bg-[#171514] text-white shadow-xs'
+                          : 'text-[#4A453F] hover:text-[#171514]'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Scheduled Slot</span>
+                    </button>
+                  </div>
+                </div>
 
                 <div className="mt-3.5 flex flex-col sm:flex-row gap-2.5">
                   <AutocompleteInput
@@ -1159,22 +1191,42 @@ export function ServiceBuyerView({
                   </button>
                 </div>
 
-                {/* Quick example prompts */}
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-[#787168] mr-1">Try:</span>
-                  {QUICK_PROMPTS.map((sample) => (
+                {/* Quick example prompts + 1-tap Find Nearby Pros */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-[#787168] mr-1">Popular issues:</span>
+                    {QUICK_PROMPTS.map((sample) => (
+                      <button
+                        key={sample}
+                        type="button"
+                        onClick={() => {
+                          setSearchInput(sample);
+                          setStepError(null);
+                          if (city.trim() || postalCode.trim()) {
+                            setWizardStep(2);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-[#FAF9F7] border border-[#E7E3DC] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] text-xs text-[#4A453F] hover:text-[#1D4ED8] transition-colors cursor-pointer"
+                      >
+                        {sample}
+                      </button>
+                    ))}
+                  </div>
+                  {(selectedCategory !== 'All' || searchInput.trim()) && (
                     <button
-                      key={sample}
                       type="button"
                       onClick={() => {
-                        setSearchInput(sample);
-                        setStepError(null);
+                        if (city.trim() || postalCode.trim() || coords.hasCoords) {
+                          void handleRunNearbyPythonSearch();
+                        } else {
+                          handleProceedToLocation();
+                        }
                       }}
-                      className="px-2.5 py-1 rounded-md bg-[#FAF9F7] border border-[#E7E3DC] hover:border-[#171514] text-xs text-[#4A453F] hover:text-[#171514] transition-colors"
+                      className="text-xs font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
-                      {sample}
+                      <span>Instant Match Pros →</span>
                     </button>
-                  ))}
+                  )}
                 </div>
               </div>
 
