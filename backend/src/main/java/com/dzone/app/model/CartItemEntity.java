@@ -48,6 +48,12 @@ public class CartItemEntity {
     @Column(nullable = false)
     private int quantity;
 
+    @Column(length = 64)
+    private String category = "";
+
+    @Column(length = 32)
+    private String vertical = "others";
+
     @Column(nullable = false)
     private Instant addedAt;
 
@@ -92,6 +98,10 @@ public class CartItemEntity {
     public void setMrp(double mrp) { this.mrp = mrp; }
     public int getQuantity() { return quantity; }
     public void setQuantity(int quantity) { this.quantity = quantity; }
+    public String getCategory() { return category == null ? "" : category; }
+    public void setCategory(String category) { this.category = category == null ? "" : category; }
+    public String getVertical() { return (vertical == null || vertical.isBlank()) ? "others" : vertical; }
+    public void setVertical(String vertical) { this.vertical = (vertical == null || vertical.isBlank()) ? "others" : vertical; }
     public Instant getAddedAt() { return addedAt; }
     public void setAddedAt(Instant addedAt) { this.addedAt = addedAt; }
     public Instant getUpdatedAt() { return updatedAt; }

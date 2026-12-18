@@ -318,9 +318,19 @@ public class StoreService {
             item.setMrp(product.getMrp());
             item.setQuantity(Math.min(20, qty));
         }
+        item.setCategory(product.getCategory());
+        item.setVertical(verticalKeyForCategory(product.getCategory()));
         CartItemEntity saved = cartRepo.save(item);
         sse.publish("cart", principal.uid());
         return saved;
+    }
+
+    private String verticalKeyForCategory(String category) {
+        String prefix = verticalRegistryService.prefixForCategory(category);
+        if ("KRN".equals(prefix)) return "kirana";
+        if ("FOD".equals(prefix)) return "food";
+        if ("MED".equals(prefix)) return "medicines";
+        return "others";
     }
 
     public CartItemEntity updateCartQty(AuthUserPrincipal principal, String cartItemId, int quantity) {
@@ -369,9 +379,39 @@ public class StoreService {
 
     @Transactional
     public List<Map<String, Object>> checkout(AuthUserPrincipal principal, Map<String, Object> body) {
-        List<CartItemEntity> cart = cartRepo.findByUserId(principal.uid());
-        if (cart.isEmpty()) {
+        List<CartItemEntity> allCart = cartRepo.findByUserId(principal.uid());
+        if (allCart.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your shopping bag is empty.");
+        }
+
+        // Support separate vertical shopping bag checkout (kirana / food / medicines / others) or specific cartItemIds
+        Set<String> requestedIds = new HashSet<>();
+        if (body.get("cartItemIds") instanceof List<?> rawIds) {
+            for (Object o : rawIds) {
+                if (o != null) requestedIds.add(String.valueOf(o).trim());
+            }
+        }
+        String requestedVertical = str(body.get("vertical")).toLowerCase();
+
+        List<CartItemEntity> cart = allCart.stream().filter(ci -> {
+            if (!requestedIds.isEmpty()) {
+                return requestedIds.contains(ci.getCartItemId());
+            }
+            if (!requestedVertical.isBlank() && !"all".equals(requestedVertical)) {
+                String itemVert = ci.getVertical();
+                if (itemVert == null || itemVert.isBlank() || "others".equals(itemVert)) {
+                    Optional<ProductEntity> prodOpt = productRepo.findById(ci.getProductId());
+                    if (prodOpt.isPresent()) {
+                        itemVert = verticalKeyForCategory(prodOpt.get().getCategory());
+                    }
+                }
+                return requestedVertical.equalsIgnoreCase(itemVert);
+            }
+            return true;
+        }).toList();
+
+        if (cart.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No items found in the selected shopping bag.");
         }
         String buyerName = clamp(strOr(body.get("buyerName"), principal.displayName()), 80);
         String buyerPhone = clamp(str(body.get("buyerPhone")), 24);
@@ -459,7 +499,8 @@ public class StoreService {
             createdSummaries.add(summary);
         }
 
-        cartRepo.deleteByUserId(principal.uid());
+        List<String> checkedOutIds = cart.stream().map(CartItemEntity::getCartItemId).toList();
+        cartRepo.deleteAllById(checkedOutIds);
         sse.publish("orders", null);
         sse.publish("products", null);
         sse.publish("cart", principal.uid());
@@ -486,7 +527,7 @@ public class StoreService {
                 ? clamp(trackingCode.trim(), 40)
                 : (!order.getTrackingCode().isBlank()
                     ? order.getTrackingCode()
-                    : "DZX" + order.getOrderNumber().replaceAll("^(DZ|DF)-", ""));
+                    : "DZX" + order.getOrderNumber().replaceAll("^(DZ|DF|KRN|FOD|MED|SRV|MKT)-", ""));
         if ("packed".equals(normalizedStatus) || "shipped".equals(normalizedStatus) || "delivered".equals(normalizedStatus)) {
             order.setTrackingCode(effectiveTracking);
         }

@@ -98,6 +98,15 @@ public class DeliveryDispatchEntity {
     @Column(nullable = false, length = 300)
     private String deliveryNote = "";
 
+    private Double pickupLat = 0.0;
+    private Double pickupLng = 0.0;
+    private Double dropLat = 0.0;
+    private Double dropLng = 0.0;
+    private Double riderLat = 0.0;
+    private Double riderLng = 0.0;
+    private Integer etaMinutes = 0;
+    private Instant lastLocationUpdatedAt;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -179,6 +188,22 @@ public class DeliveryDispatchEntity {
     public void setDeliveredAt(Instant deliveredAt) { this.deliveredAt = deliveredAt; }
     public String getDeliveryNote() { return deliveryNote; }
     public void setDeliveryNote(String deliveryNote) { this.deliveryNote = deliveryNote; }
+    public double getPickupLat() { return pickupLat == null ? 0.0 : pickupLat; }
+    public void setPickupLat(Double pickupLat) { this.pickupLat = pickupLat == null ? 0.0 : pickupLat; }
+    public double getPickupLng() { return pickupLng == null ? 0.0 : pickupLng; }
+    public void setPickupLng(Double pickupLng) { this.pickupLng = pickupLng == null ? 0.0 : pickupLng; }
+    public double getDropLat() { return dropLat == null ? 0.0 : dropLat; }
+    public void setDropLat(Double dropLat) { this.dropLat = dropLat == null ? 0.0 : dropLat; }
+    public double getDropLng() { return dropLng == null ? 0.0 : dropLng; }
+    public void setDropLng(Double dropLng) { this.dropLng = dropLng == null ? 0.0 : dropLng; }
+    public double getRiderLat() { return riderLat == null ? 0.0 : riderLat; }
+    public void setRiderLat(Double riderLat) { this.riderLat = riderLat == null ? 0.0 : riderLat; }
+    public double getRiderLng() { return riderLng == null ? 0.0 : riderLng; }
+    public void setRiderLng(Double riderLng) { this.riderLng = riderLng == null ? 0.0 : riderLng; }
+    public int getEtaMinutes() { return etaMinutes == null ? 0 : etaMinutes; }
+    public void setEtaMinutes(Integer etaMinutes) { this.etaMinutes = etaMinutes == null ? 0 : etaMinutes; }
+    public Instant getLastLocationUpdatedAt() { return lastLocationUpdatedAt; }
+    public void setLastLocationUpdatedAt(Instant lastLocationUpdatedAt) { this.lastLocationUpdatedAt = lastLocationUpdatedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

@@ -302,18 +302,21 @@ export function BuyerStorefront({
   const [showVerticalGeoMap, setShowVerticalGeoMap] = useState(true);
   const [selectedMapSellerId, setSelectedMapSellerId] = useState<string | null>(null);
   const [pinningGeo, setPinningGeo] = useState(false);
+  const [sellerSearchQuery, setSellerSearchQuery] = useState('');
+  const [selectedSellerFilterId, setSelectedSellerFilterId] = useState<string | null>(null);
   const heroRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (storefrontSection === 'groceries' || storefrontSection === 'food' || storefrontSection === 'pharmacy') {
-      void fetchOnlineGeoVendors('seller')
-        .then((list) => setOnlineSellers(list))
-        .catch(() => {});
-    }
+    void fetchOnlineGeoVendors('seller')
+      .then((list) => setOnlineSellers(list))
+      .catch(() => {});
   }, [storefrontSection]);
 
   useEffect(() => {
     setSearchQuery('');
+    setSellerSearchQuery('');
+    setSelectedSellerFilterId(null);
+    setSelectedMapSellerId(null);
     setPythonProductResult(null);
     setVisibleCount(36);
     setDealFilter('all');
@@ -360,9 +363,18 @@ export function BuyerStorefront({
             : storefrontSection === 'food'
               ? FOOD_CATEGORY
               : '';
+      const verticalKey =
+        storefrontSection === 'groceries'
+          ? 'kirana'
+          : storefrontSection === 'pharmacy'
+            ? 'medicines'
+            : storefrontSection === 'food'
+              ? 'food'
+              : 'marketplace';
       const res = await runPythonSmartSearch({
         query: q,
         mode: 'product',
+        vertical: verticalKey,
         category: forcedCategory,
         city: isPin ? '' : loc,
         postalCode: isPin ? loc : '',
@@ -524,6 +536,60 @@ export function BuyerStorefront({
 
   const isGlobalSearchActive = searchQuery.trim().length > 0;
 
+  // Separate Seller Directory strictly scoped to the active vertical (Kirana, Food, Medicines, or Others)
+  const sectionSellers = useMemo(() => {
+    const byId: Record<
+      string,
+      {
+        sellerId: string;
+        storeName: string;
+        city: string;
+        areaName: string;
+        itemCount: number;
+        distanceKm?: number;
+        score?: SellerScoreSummary;
+      }
+    > = {};
+
+    const geoBySellerId: Record<string, VendorLocationProfile> = {};
+    for (const v of onlineSellers) {
+      geoBySellerId[v.vendorId] = v;
+    }
+
+    for (const p of sectionProducts) {
+      const geo = geoBySellerId[p.sellerId];
+      if (!byId[p.sellerId]) {
+        const dist =
+          buyerGeo.hasCoords && geo && (Math.abs(geo.lat) > 0.001 || Math.abs(geo.lng) > 0.001)
+            ? haversineKm(buyerGeo.lat, buyerGeo.lng, geo.lat, geo.lng)
+            : nearbySellerDistanceMap[p.sellerId];
+        byId[p.sellerId] = {
+          sellerId: p.sellerId,
+          storeName: p.storeName || geo?.businessName || 'D-Zone Seller',
+          city: geo?.city || '',
+          areaName: geo?.areaName || '',
+          itemCount: 0,
+          distanceKm: dist,
+          score: sellerScores[p.sellerId],
+        };
+      }
+      byId[p.sellerId].itemCount += 1;
+    }
+
+    const qSeller = sellerSearchQuery.trim().toLowerCase();
+    return Object.values(byId)
+      .filter((s) => {
+        if (!qSeller) return true;
+        return `${s.storeName} ${s.city} ${s.areaName}`.toLowerCase().includes(qSeller);
+      })
+      .sort((a, b) => {
+        if (typeof a.distanceKm === 'number' && typeof b.distanceKm === 'number') {
+          return a.distanceKm - b.distanceKm;
+        }
+        return b.itemCount - a.itemCount;
+      });
+  }, [sectionProducts, onlineSellers, buyerGeo, nearbySellerDistanceMap, sellerScores, sellerSearchQuery]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const qTokens = q.split(/\s+/).filter((t) => t.length >= 2);
@@ -532,6 +598,7 @@ export function BuyerStorefront({
     const pyMaxPrice = pythonProductResult?.detectedMaxPrice ?? null;
 
     const list = sectionProducts.filter((p) => {
+      if (selectedSellerFilterId && p.sellerId !== selectedSellerFilterId) return false;
       const normalized = normalizeCategory(p.category);
       if (storefrontSection === 'marketplace' && !q && activeCategory !== 'All' && normalized !== activeCategory) {
         return false;
@@ -595,6 +662,7 @@ export function BuyerStorefront({
     storefrontSection,
     activeCategory,
     searchQuery,
+    selectedSellerFilterId,
     sortBy,
     dealFilter,
     foodCuisineFilter,
@@ -604,7 +672,7 @@ export function BuyerStorefront({
 
   useEffect(() => {
     setVisibleCount(36);
-  }, [storefrontSection, activeCategory, searchQuery, sortBy, dealFilter, foodCuisineFilter]);
+  }, [storefrontSection, activeCategory, searchQuery, selectedSellerFilterId, sortBy, dealFilter, foodCuisineFilter]);
 
   const visibleProducts = useMemo(
     () => filteredProducts.slice(0, visibleCount),
@@ -1215,12 +1283,13 @@ export function BuyerStorefront({
                   : storefrontSection === 'food'
                     ? FOOD_CATEGORY
                     : PHARMACY_CATEGORY;
+              const sectionSellerIds = new Set(sectionProducts.map((p) => p.sellerId));
               const matchedSellers = onlineSellers.filter(
                 (v) =>
-                  (v.categories.length === 0 || v.categories.includes(targetCategory)) &&
+                  (v.categories.includes(targetCategory) || sectionSellerIds.has(v.vendorId)) &&
                   (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001)
               );
-              const fallbackMarkers = matchedSellers.length > 0 ? matchedSellers : onlineSellers;
+              const fallbackMarkers = matchedSellers;
               return (
                 <GeoapifyMap
                   centerLat={buyerGeo.lat}
@@ -1247,7 +1316,7 @@ export function BuyerStorefront({
                   }))}
                   onSelectMarker={(m) => {
                     setSelectedMapSellerId(m.id);
-                    setSearchQuery(m.label);
+                    setSelectedSellerFilterId((prev) => (prev === m.id ? null : m.id));
                     scrollToCatalog();
                   }}
                 />
@@ -1256,6 +1325,122 @@ export function BuyerStorefront({
           </div>
         </section>
       )}
+
+      {/* Section 3C: Separate Seller / Store Search Directory Scoped to Current Vertical */}
+      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+        <div className="bg-white border border-[#E7E3DC] rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
+                {storefrontSection === 'groceries'
+                  ? 'Kirana Stores Directory (KRN-)'
+                  : storefrontSection === 'food'
+                    ? 'Restaurants & Cloud Kitchens (FOD-)'
+                    : storefrontSection === 'pharmacy'
+                      ? 'Verified Pharmacies Directory (MED-)'
+                      : 'Marketplace Sellers Directory (MKT-)'}
+              </p>
+              <h3 className="text-base sm:text-lg font-semibold text-[#171514]">
+                {storefrontSection === 'groceries'
+                  ? 'Search Nearby Kirana & Grocery Sellers'
+                  : storefrontSection === 'food'
+                    ? 'Search Restaurants & Food Partners'
+                    : storefrontSection === 'pharmacy'
+                      ? 'Search Pharmacies & Medical Stores'
+                      : 'Search Marketplace Sellers'}
+              </h3>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-[#8A8178] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={sellerSearchQuery}
+                  onChange={(e) => setSellerSearchQuery(e.target.value)}
+                  placeholder={
+                    storefrontSection === 'groceries'
+                      ? 'Search kirana store or city...'
+                      : storefrontSection === 'food'
+                        ? 'Search restaurant or area...'
+                        : storefrontSection === 'pharmacy'
+                          ? 'Search pharmacy or city...'
+                          : 'Search seller or city...'
+                  }
+                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-[#FAF9F7] border border-[#DCD5CA] rounded-xl focus:border-[#171514] focus:outline-none"
+                />
+              </div>
+              {selectedSellerFilterId && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSellerFilterId(null)}
+                  className="min-h-[38px] px-3 bg-[#171514] text-white text-xs font-medium rounded-xl whitespace-nowrap cursor-pointer"
+                >
+                  All Sellers
+                </button>
+              )}
+            </div>
+          </div>
+
+          {sectionSellers.length === 0 ? (
+            <p className="text-xs text-[#6A625A]">
+              No sellers match "{sellerSearchQuery}" in this vertical.
+            </p>
+          ) : (
+            <div className="flex gap-2.5 overflow-x-auto pb-1">
+              {sectionSellers.map((seller) => {
+                const isSelected = selectedSellerFilterId === seller.sellerId;
+                return (
+                  <button
+                    key={seller.sellerId}
+                    type="button"
+                    onClick={() =>
+                      setSelectedSellerFilterId((prev) =>
+                        prev === seller.sellerId ? null : seller.sellerId
+                      )
+                    }
+                    className={`shrink-0 min-w-[200px] max-w-[240px] text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'border-[#171514] bg-[#171514] text-white shadow-xs'
+                        : 'border-[#E7E3DC] bg-[#FAF9F7] hover:border-[#171514] text-[#171514]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold truncate">{seller.storeName}</span>
+                      {seller.score && seller.score.totalReviews > 0 && (
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                            isSelected ? 'bg-white/20 text-white' : 'bg-white border border-[#E7E3DC]'
+                          }`}
+                        >
+                          ★ {seller.score.averageRating.toFixed(1)}
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`text-[11px] mt-1 truncate ${
+                        isSelected ? 'text-white/80' : 'text-[#6A625A]'
+                      }`}
+                    >
+                      {[seller.areaName, seller.city].filter(Boolean).join(', ') || 'Verified Partner'}
+                      {typeof seller.distanceKm === 'number' && seller.distanceKm >= 0
+                        ? ` · ${seller.distanceKm.toFixed(1)} km`
+                        : ''}
+                    </p>
+                    <p
+                      className={`text-[10px] font-mono mt-1 ${
+                        isSelected ? 'text-[#E8D5B0]' : 'text-[#047857]'
+                      }`}
+                    >
+                      {seller.itemCount} {seller.itemCount === 1 ? 'listing' : 'listings'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Section 4: Live Database Inventory Grid */}
       <section

@@ -382,6 +382,7 @@ export interface PythonSmartSearchResponse {
 export async function runPythonSmartSearch(input: {
   query: string;
   mode: 'service' | 'product';
+  vertical?: string;
   category?: string;
   city?: string;
   areaName?: string;

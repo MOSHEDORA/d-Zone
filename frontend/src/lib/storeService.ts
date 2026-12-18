@@ -356,6 +356,8 @@ export interface CheckoutInput {
   paymentMethod: PaymentMethod;
   cartItems: CartItem[];
   productsById: Record<string, Product>;
+  vertical?: string;
+  cartItemIds?: string[];
   onOrderCreated?: (order: CreatedOrderSummary) => void;
 }
 
@@ -371,6 +373,10 @@ export async function placeOrdersFromCart(input: CheckoutInput): Promise<string[
         shippingCity: input.shippingCity.trim().slice(0, SCHEMA_LIMITS.MAX_CITY),
         shippingPostalCode: input.shippingPostalCode.trim().slice(0, SCHEMA_LIMITS.MAX_POSTAL),
         paymentMethod: input.paymentMethod,
+        ...(input.vertical ? { vertical: input.vertical } : {}),
+        ...(input.cartItemIds && input.cartItemIds.length > 0
+          ? { cartItemIds: input.cartItemIds }
+          : {}),
       }),
     }
   );

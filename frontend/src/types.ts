@@ -1355,6 +1355,8 @@ export interface CartItem {
   price: number;
   mrp: number;
   quantity: number;
+  category?: string;
+  vertical?: 'kirana' | 'food' | 'medicines' | 'services' | 'others';
   addedAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -2526,6 +2528,14 @@ export interface DeliveryDispatchRecord {
   deliveryBoyName: string;
   deliverySla?: string;
   sameDayDelivery?: boolean;
+  pickupLat?: number;
+  pickupLng?: number;
+  dropLat?: number;
+  dropLng?: number;
+  riderLat?: number;
+  riderLng?: number;
+  etaMinutes?: number;
+  lastLocationUpdatedAt?: string | null;
   packedAt: string;
   pickedAt: string | null;
   takenAt: string | null;

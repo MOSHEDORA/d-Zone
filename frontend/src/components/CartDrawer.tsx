@@ -4,13 +4,18 @@ import {
   CheckCircle2,
   CreditCard,
   Crosshair,
+  HeartPulse,
+  LayoutGrid,
   Minus,
   Plus,
   ShoppingBag,
+  ShoppingBasket,
   Trash2,
+  UtensilsCrossed,
+  Wrench,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatAuthError } from '../lib/firebase';
 import { formatINR } from '../lib/format';
 import { createGeoBroadcast, detectBrowserGps } from '../lib/geoDispatchClient';
@@ -30,13 +35,23 @@ import {
 import {
   getDeliveryPromise,
   getSizeAvailableStock,
+  normalizeCategory,
   SCHEMA_LIMITS,
   type CartItem,
   type PaymentMethod,
   type Product,
+  type ProductCategory,
+  type ServiceBooking,
+  type StorefrontSection,
   type UserProfile,
 } from '../types';
 import { SmartImage } from './SmartImage';
+
+const GROCERIES_CATEGORY: ProductCategory = 'Groceries & Essentials';
+const PHARMACY_CATEGORY: ProductCategory = 'Health & Wellness';
+const FOOD_CATEGORY: ProductCategory = 'Food & Restaurants';
+
+type CartVertical = 'kirana' | 'food' | 'medicines' | 'services' | 'others';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -44,8 +59,82 @@ interface CartDrawerProps {
   userProfile: UserProfile | null;
   cartItems: CartItem[];
   productsById: Record<string, Product>;
+  activeSection?: StorefrontSection;
+  serviceBookings?: ServiceBooking[];
+  onOpenServices?: () => void;
   onClose: () => void;
   onViewOrders: () => void;
+}
+
+const BAG_VERTICALS: readonly {
+  id: CartVertical;
+  label: string;
+  prefix: string;
+  sla: string;
+  accentClass: string;
+  icon: typeof ShoppingBasket;
+}[] = [
+  {
+    id: 'kirana',
+    label: 'Kirana',
+    prefix: 'KRN-',
+    sla: 'Same-Day · 15–45 mins',
+    accentClass: 'bg-[#047857] text-white border-[#047857]',
+    icon: ShoppingBasket,
+  },
+  {
+    id: 'food',
+    label: 'Food',
+    prefix: 'FOD-',
+    sla: 'Same-Day · 20–45 mins',
+    accentClass: 'bg-[#EA580C] text-white border-[#EA580C]',
+    icon: UtensilsCrossed,
+  },
+  {
+    id: 'medicines',
+    label: 'Medicines',
+    prefix: 'MED-',
+    sla: 'Same-Day · Within 1–2 hrs',
+    accentClass: 'bg-[#9E1B32] text-white border-[#9E1B32]',
+    icon: HeartPulse,
+  },
+  {
+    id: 'services',
+    label: 'Services',
+    prefix: 'SRV-',
+    sla: 'Scheduled / Same-Day Pro',
+    accentClass: 'bg-[#1D4ED8] text-white border-[#1D4ED8]',
+    icon: Wrench,
+  },
+  {
+    id: 'others',
+    label: 'Others',
+    prefix: 'MKT-',
+    sla: 'Delivery in 2–7 Days',
+    accentClass: 'bg-[#171514] text-white border-[#171514]',
+    icon: LayoutGrid,
+  },
+];
+
+function resolveItemVertical(item: CartItem, prod?: Product): Exclude<CartVertical, 'services'> {
+  const cat = prod?.category || item.category || '';
+  if (cat) {
+    const norm = normalizeCategory(cat);
+    if (norm === GROCERIES_CATEGORY) return 'kirana';
+    if (norm === FOOD_CATEGORY) return 'food';
+    if (norm === PHARMACY_CATEGORY) return 'medicines';
+  }
+  if (item.vertical === 'kirana' || item.vertical === 'food' || item.vertical === 'medicines') {
+    return item.vertical;
+  }
+  return 'others';
+}
+
+function sectionToCartVertical(sec?: StorefrontSection): CartVertical {
+  if (sec === 'groceries') return 'kirana';
+  if (sec === 'food') return 'food';
+  if (sec === 'pharmacy') return 'medicines';
+  return 'others';
 }
 
 export function CartDrawer({
@@ -54,9 +143,15 @@ export function CartDrawer({
   userProfile,
   cartItems,
   productsById,
+  activeSection = 'marketplace',
+  serviceBookings = [],
+  onOpenServices,
   onClose,
   onViewOrders,
 }: CartDrawerProps) {
+  const [selectedVertical, setSelectedVertical] = useState<CartVertical>(() =>
+    sectionToCartVertical(activeSection)
+  );
   const [step, setStep] = useState<'bag' | 'checkout' | 'confirmed'>('bag');
   const [buyerName, setBuyerName] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
@@ -77,15 +172,47 @@ export function CartDrawer({
   });
   const [locatingGps, setLocatingGps] = useState(false);
 
+  const groupedCart = useMemo(() => {
+    const groups: Record<Exclude<CartVertical, 'services'>, CartItem[]> = {
+      kirana: [],
+      food: [],
+      medicines: [],
+      others: [],
+    };
+    for (const item of cartItems) {
+      const v = resolveItemVertical(item, productsById[item.productId]);
+      groups[v].push(item);
+    }
+    return groups;
+  }, [cartItems, productsById]);
+
+  const activeServiceCount = useMemo(
+    () =>
+      serviceBookings.filter(
+        (b) => b.status !== 'completed' && b.status !== 'cancelled'
+      ).length,
+    [serviceBookings]
+  );
+
+  // Sync default bag vertical when opening based on active screen or first populated bag
   useEffect(() => {
     if (isOpen) {
       setErrorMsg('');
+      const preferred = sectionToCartVertical(activeSection);
+      if (preferred !== 'services' && groupedCart[preferred].length > 0) {
+        setSelectedVertical(preferred);
+      } else {
+        const populated = (['kirana', 'food', 'medicines', 'others'] as const).find(
+          (k) => groupedCart[k].length > 0
+        );
+        setSelectedVertical(populated || preferred);
+      }
       if (step === 'confirmed' && cartItems.length > 0) {
         setStep('bag');
       }
       void fetchPaymentGatewayConfig().then(setGatewayConfig);
     }
-  }, [isOpen, cartItems.length, step]);
+  }, [isOpen, activeSection]);
 
   useEffect(() => {
     if (userProfile) {
@@ -97,14 +224,29 @@ export function CartDrawer({
     }
   }, [userProfile, isOpen]);
 
-  const subtotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const mrpTotal = cartItems.reduce((sum, item) => sum + item.mrp * item.quantity, 0);
+  const activeBagItems =
+    selectedVertical === 'services' ? [] : groupedCart[selectedVertical];
+  const activeVerticalMeta =
+    BAG_VERTICALS.find((v) => v.id === selectedVertical) || BAG_VERTICALS[4];
+
+  const subtotal = activeBagItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const mrpTotal = activeBagItems.reduce((sum, item) => sum + item.mrp * item.quantity, 0);
   const totalSavings = Math.max(0, mrpTotal - subtotal);
-  const totalPayable = subtotal >= 1999 ? subtotal : subtotal + 149;
+  const freeShippingThreshold =
+    selectedVertical === 'kirana' || selectedVertical === 'food' || selectedVertical === 'medicines'
+      ? 299
+      : 1999;
+  const deliveryFee =
+    activeBagItems.length === 0 || subtotal >= freeShippingThreshold
+      ? 0
+      : selectedVertical === 'others'
+        ? 149
+        : 29;
+  const totalPayable = subtotal + deliveryFee;
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userId || cartItems.length === 0) return;
+    if (!userId || activeBagItems.length === 0 || selectedVertical === 'services') return;
     setErrorMsg('');
 
     if (
@@ -132,14 +274,14 @@ export function CartDrawer({
           amountInr: totalPayable,
           method: paymentMethod,
           purpose: 'product_order',
-          description: `D-Zone Order (${cartItems.length} item${cartItems.length > 1 ? 's' : ''})`,
+          description: `D-Zone ${activeVerticalMeta.label} Bag (${activeBagItems.length} item${activeBagItems.length > 1 ? 's' : ''})`,
           customerName: buyerName,
           customerEmail: userProfile?.email,
           customerPhone: buyerPhone,
         });
       }
 
-      setPaymentStageLabel('Confirming Order...');
+      setPaymentStageLabel(`Confirming ${activeVerticalMeta.label} Order...`);
       const createdOrders: CreatedOrderSummary[] = [];
       const orderNumbers = await placeOrdersFromCart({
         buyerId: userId,
@@ -149,8 +291,10 @@ export function CartDrawer({
         shippingCity,
         shippingPostalCode,
         paymentMethod,
-        cartItems,
+        cartItems: activeBagItems,
         productsById,
+        vertical: selectedVertical,
+        cartItemIds: activeBagItems.map((i) => i.cartItemId),
         onOrderCreated: (summary) => {
           createdOrders.push(summary);
         },
@@ -161,7 +305,6 @@ export function CartDrawer({
         setVerifiedReceipt(paymentReceipt);
       }
 
-      // Notify closest online sellers first and auto-expand radius if none respond
       for (const ord of createdOrders) {
         void createGeoBroadcast({
           broadcastType: 'order',
@@ -237,7 +380,7 @@ export function CartDrawer({
             className="relative z-10 w-full sm:max-w-md bg-white h-dvh sm:h-full shadow-2xl flex flex-col border-l border-[#E7E3DC] safe-top"
           >
             {/* Header */}
-            <div className="px-5 sm:px-6 py-4 sm:py-5 border-b border-[#E7E3DC] flex items-center justify-between">
+            <div className="px-5 sm:px-6 py-4 border-b border-[#E7E3DC] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 {step === 'checkout' && (
                   <motion.button
@@ -250,13 +393,18 @@ export function CartDrawer({
                     <ArrowLeft className="w-4 h-4" />
                   </motion.button>
                 )}
-                <h2 className="font-editorial text-2xl font-semibold text-[#171514]">
-                  {step === 'bag'
-                    ? 'Shopping Bag'
-                    : step === 'checkout'
-                      ? 'Express Checkout'
-                      : 'Order Confirmed'}
-                </h2>
+                <div>
+                  <h2 className="font-editorial text-2xl font-semibold text-[#171514]">
+                    {step === 'bag'
+                      ? 'Separate Vertical Bags'
+                      : step === 'checkout'
+                        ? `${activeVerticalMeta.label} Checkout`
+                        : 'Order Confirmed'}
+                  </h2>
+                  <p className="text-[11px] font-mono text-[#6A625A]">
+                    {activeVerticalMeta.prefix}* · {activeVerticalMeta.sla}
+                  </p>
+                </div>
               </div>
               <motion.button
                 type="button"
@@ -268,6 +416,40 @@ export function CartDrawer({
                 <X className="w-5 h-5" />
               </motion.button>
             </div>
+
+            {/* Separate Bag Switcher for Kirana, Food, Medicines, Services & Others */}
+            {step === 'bag' && (
+              <div className="px-4 sm:px-5 py-2.5 bg-[#FAF9F7] border-b border-[#E7E3DC] flex flex-wrap gap-1.5">
+                {BAG_VERTICALS.map((v) => {
+                  const Icon = v.icon;
+                  const count =
+                    v.id === 'services' ? activeServiceCount : groupedCart[v.id].length;
+                  const isActive = selectedVertical === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setSelectedVertical(v.id)}
+                      className={`px-2.5 py-1.5 text-[11px] font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        isActive
+                          ? v.accentClass
+                          : 'bg-white border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span>{v.label}</span>
+                      <span
+                        className={`px-1 text-[10px] font-mono ${
+                          isActive ? 'bg-white/20 text-white' : 'bg-[#EFECE6] text-[#171514]'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5">
@@ -292,14 +474,14 @@ export function CartDrawer({
                       Thank you for your order
                     </h3>
                     <p className="text-sm text-[#57524C] leading-relaxed">
-                      Your D-Zone order has been transmitted to the seller and synced across all
-                      your devices.
+                      Your {activeVerticalMeta.label} order has been transmitted to the partner and
+                      your other vertical bags remain safely saved.
                     </p>
                     <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-4 text-left space-y-1.5">
                       <p className="text-xs font-medium text-[#6A625A]">Order References</p>
                       {confirmedOrders.map((num) => (
                         <p key={num} className="text-sm font-mono font-medium text-[#171514]">
-                          {num} — Preparing Shipment
+                          {num} — Preparing Dispatch
                         </p>
                       ))}
                       {verifiedReceipt && (
@@ -324,162 +506,240 @@ export function CartDrawer({
                       }}
                       className="gloss-btn w-full min-h-[46px] bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-medium cursor-pointer"
                     >
-                      Track Live Order Status
+                      Track Live Order Path
                     </motion.button>
                   </motion.div>
                 ) : step === 'bag' ? (
-                  <motion.div
-                    key="cart-bag"
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -10 }}
-                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  >
-                    {cartItems.length === 0 ? (
-                      <div className="py-16 text-center space-y-3">
-                        <ShoppingBag className="w-10 h-10 text-[#C5BCB0] mx-auto stroke-[1.4]" />
-                        <h3 className="font-editorial text-2xl font-semibold text-[#171514]">
-                          Your bag is empty
-                        </h3>
-                        <p className="text-sm text-[#6A625A]">
-                          Items added to your bag sync instantaneously across your phone, tablet,
-                          and laptop.
+                  selectedVertical === 'services' ? (
+                    <motion.div
+                      key="cart-services-tab"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -10 }}
+                      className="space-y-4"
+                    >
+                      <div className="bg-[#EFF6FF] border border-[#BFDBFE] p-4 space-y-1">
+                        <p className="text-xs font-semibold text-[#1D4ED8] uppercase tracking-wider">
+                          Services Bag (`SRV-`)
+                        </p>
+                        <p className="text-xs text-[#4A453F]">
+                          Service bookings and inspection estimates are scheduled separately from
+                          Kirana, Food, Medicines, and Marketplace shipments.
                         </p>
                       </div>
-                    ) : (
-                      <div className="space-y-5">
-                        <AnimatePresence initial={false}>
-                          {cartItems.map((item) => {
-                            const liveProd = productsById[item.productId];
-                            const sizeStockAvailable = liveProd
-                              ? getSizeAvailableStock(liveProd, item.size)
-                              : SCHEMA_LIMITS.MAX_QUANTITY;
-                            const maxAllowed = Math.min(
-                              SCHEMA_LIMITS.MAX_QUANTITY,
-                              sizeStockAvailable
-                            );
-                            const canIncrement = item.quantity < maxAllowed;
 
-                            return (
-                              <motion.div
-                                key={item.cartItemId}
-                                layout
-                                initial={{ opacity: 0, y: 10 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, x: 24 }}
-                                transition={{ duration: 0.2 }}
-                                className="flex gap-4 pb-5 border-b border-[#F2EFE9]"
-                              >
-                                <div className="w-20 h-26 bg-[#F4F0EA] shrink-0 overflow-hidden">
-                                  <SmartImage
-                                    src={item.imageUrl}
-                                    alt={item.title}
-                                    className="w-full h-full object-cover"
-                                  />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <p className="text-xs text-[#6A625A] truncate">{item.brand}</p>
-                                    <motion.button
-                                      type="button"
-                                      whileTap={{ scale: 0.88 }}
-                                      aria-label="Remove item"
-                                      onClick={() =>
-                                        userId && void removeCartItem(userId, item.cartItemId)
-                                      }
-                                      className="p-1.5 -m-1.5 text-[#8A8178] hover:text-[#9E1B32] cursor-pointer"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </motion.button>
+                      {serviceBookings.length === 0 ? (
+                        <div className="py-10 text-center space-y-3 border border-[#E7E3DC] p-5">
+                          <Wrench className="w-9 h-9 text-[#1D4ED8] mx-auto" />
+                          <p className="text-sm font-semibold text-[#171514]">
+                            No active service bookings
+                          </p>
+                          <p className="text-xs text-[#6A625A]">
+                            Search verified nearby technicians with live Geoapify distance &amp; cost
+                            estimation.
+                          </p>
+                          {onOpenServices && (
+                            <button
+                              type="button"
+                              onClick={onOpenServices}
+                              className="px-4 py-2 bg-[#1D4ED8] text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Browse Services Hub
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {serviceBookings.slice(0, 8).map((sb) => (
+                            <div
+                              key={sb.bookingId}
+                              className="border border-[#E7E3DC] p-3.5 bg-white space-y-1.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono font-bold text-[#1D4ED8]">
+                                  {sb.bookingNumber || sb.bookingId}
+                                </span>
+                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FAF9F7] border border-[#E7E3DC] uppercase">
+                                  {sb.status}
+                                </span>
+                              </div>
+                              <p className="font-semibold text-[#171514]">{sb.serviceTitle}</p>
+                              <p className="text-[#6A625A]">
+                                {sb.category} · {sb.city} · {formatINR(sb.price)}
+                              </p>
+                            </div>
+                          ))}
+                          {onOpenServices && (
+                            <button
+                              type="button"
+                              onClick={onOpenServices}
+                              className="w-full py-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Manage Service Bookings &amp; Quotes
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key={`cart-bag-${selectedVertical}`}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -10 }}
+                      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    >
+                      {activeBagItems.length === 0 ? (
+                        <div className="py-16 text-center space-y-3">
+                          <ShoppingBag className="w-10 h-10 text-[#C5BCB0] mx-auto stroke-[1.4]" />
+                          <h3 className="font-editorial text-2xl font-semibold text-[#171514]">
+                            Your {activeVerticalMeta.label} bag is empty
+                          </h3>
+                          <p className="text-sm text-[#6A625A]">
+                            Add items from {activeVerticalMeta.label} ({activeVerticalMeta.sla}) —
+                            each vertical maintains its own independent bag and checkout.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-5">
+                          <AnimatePresence initial={false}>
+                            {activeBagItems.map((item) => {
+                              const liveProd = productsById[item.productId];
+                              const sizeStockAvailable = liveProd
+                                ? getSizeAvailableStock(liveProd, item.size)
+                                : SCHEMA_LIMITS.MAX_QUANTITY;
+                              const maxAllowed = Math.min(
+                                SCHEMA_LIMITS.MAX_QUANTITY,
+                                sizeStockAvailable
+                              );
+                              const canIncrement = item.quantity < maxAllowed;
+
+                              return (
+                                <motion.div
+                                  key={item.cartItemId}
+                                  layout
+                                  initial={{ opacity: 0, y: 10 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, x: 24 }}
+                                  transition={{ duration: 0.2 }}
+                                  className="flex gap-4 pb-5 border-b border-[#F2EFE9]"
+                                >
+                                  <div className="w-20 h-26 bg-[#F4F0EA] shrink-0 overflow-hidden">
+                                    <SmartImage
+                                      src={item.imageUrl}
+                                      alt={item.title}
+                                      className="w-full h-full object-cover"
+                                    />
                                   </div>
-                                  <h4 className="text-sm font-semibold text-[#171514] truncate">
-                                    {item.title}
-                                  </h4>
-                                  {(() => {
-                                    const sla = getDeliveryPromise(
-                                      liveProd?.category,
-                                      liveProd?.attributes?.prepTimeMins
-                                    );
-                                    return (
-                                      <p
-                                        className={`text-[11px] font-semibold mt-0.5 ${
-                                          sla.isSameDay ? 'text-[#047857]' : 'text-[#57524C]'
-                                        }`}
-                                      >
-                                        {sla.badgeText}
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <p className="text-xs text-[#6A625A] truncate">
+                                        {item.storeName || item.brand}
+                                        {liveProd?.verticalCode
+                                          ? ` · ${liveProd.verticalCode}`
+                                          : ''}
                                       </p>
-                                    );
-                                  })()}
-                                  <p className="text-xs text-[#6A625A] mt-0.5 tabular-nums">
-                                    {item.size === 'Standard'
-                                      ? `${item.color} · `
-                                      : item.size === 'Free Size'
-                                        ? `Free Size · ${item.color} · `
-                                        : `Option: ${item.size} · ${item.color} · `}
-                                    <span
-                                      className={
-                                        sizeStockAvailable <= 0
-                                          ? 'text-[#DC2626] font-medium'
-                                          : sizeStockAvailable <= 3
-                                            ? 'text-[#D97706] font-medium'
-                                            : ''
-                                      }
-                                    >
-                                      {sizeStockAvailable > 0
-                                        ? `${sizeStockAvailable} left`
-                                        : 'Out of stock'}
-                                    </span>
-                                  </p>
-                                  <div className="flex items-center justify-between mt-3">
-                                    <div className="inline-flex items-center border border-[#DCD5CA]">
-                                      <button
+                                      <motion.button
                                         type="button"
-                                        aria-label="Decrease quantity"
+                                        whileTap={{ scale: 0.88 }}
+                                        aria-label="Remove item"
                                         onClick={() =>
-                                          userId &&
-                                          void updateCartItemQuantity(
-                                            userId,
-                                            item.cartItemId,
-                                            item.quantity - 1
-                                          )
+                                          userId && void removeCartItem(userId, item.cartItemId)
                                         }
-                                        className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#4A453F] hover:bg-[#F3EFEA] cursor-pointer"
+                                        className="p-1.5 -m-1.5 text-[#8A8178] hover:text-[#9E1B32] cursor-pointer"
                                       >
-                                        <Minus className="w-3.5 h-3.5" />
-                                      </button>
-                                      <span className="px-3 text-xs font-mono tabular-nums">
-                                        {item.quantity}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        aria-label="Increase quantity"
-                                        disabled={!canIncrement}
-                                        onClick={() =>
-                                          userId &&
-                                          canIncrement &&
-                                          void updateCartItemQuantity(
-                                            userId,
-                                            item.cartItemId,
-                                            item.quantity + 1
-                                          )
-                                        }
-                                        className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#4A453F] hover:bg-[#F3EFEA] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
+                                        <Trash2 className="w-4 h-4" />
+                                      </motion.button>
                                     </div>
-                                    <span className="text-sm font-semibold font-mono tabular-nums text-[#171514]">
-                                      {formatINR(item.price * item.quantity)}
-                                    </span>
+                                    <h4 className="text-sm font-semibold text-[#171514] truncate">
+                                      {item.title}
+                                    </h4>
+                                    {(() => {
+                                      const sla = getDeliveryPromise(
+                                        liveProd?.category || item.category,
+                                        liveProd?.attributes?.prepTimeMins
+                                      );
+                                      return (
+                                        <p
+                                          className={`text-[11px] font-semibold mt-0.5 ${
+                                            sla.isSameDay ? 'text-[#047857]' : 'text-[#57524C]'
+                                          }`}
+                                        >
+                                          {sla.badgeText}
+                                        </p>
+                                      );
+                                    })()}
+                                    <p className="text-xs text-[#6A625A] mt-0.5 tabular-nums">
+                                      {item.size === 'Standard'
+                                        ? `${item.color} · `
+                                        : item.size === 'Free Size'
+                                          ? `Free Size · ${item.color} · `
+                                          : `Option: ${item.size} · ${item.color} · `}
+                                      <span
+                                        className={
+                                          sizeStockAvailable <= 0
+                                            ? 'text-[#DC2626] font-medium'
+                                            : sizeStockAvailable <= 3
+                                              ? 'text-[#D97706] font-medium'
+                                              : ''
+                                        }
+                                      >
+                                        {sizeStockAvailable > 0
+                                          ? `${sizeStockAvailable} left`
+                                          : 'Out of stock'}
+                                      </span>
+                                    </p>
+                                    <div className="flex items-center justify-between mt-3">
+                                      <div className="inline-flex items-center border border-[#DCD5CA]">
+                                        <button
+                                          type="button"
+                                          aria-label="Decrease quantity"
+                                          onClick={() =>
+                                            userId &&
+                                            void updateCartItemQuantity(
+                                              userId,
+                                              item.cartItemId,
+                                              item.quantity - 1
+                                            )
+                                          }
+                                          className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#4A453F] hover:bg-[#F3EFEA] cursor-pointer"
+                                        >
+                                          <Minus className="w-3.5 h-3.5" />
+                                        </button>
+                                        <span className="px-3 text-xs font-mono tabular-nums">
+                                          {item.quantity}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          aria-label="Increase quantity"
+                                          disabled={!canIncrement}
+                                          onClick={() =>
+                                            userId &&
+                                            canIncrement &&
+                                            void updateCartItemQuantity(
+                                              userId,
+                                              item.cartItemId,
+                                              item.quantity + 1
+                                            )
+                                          }
+                                          className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#4A453F] hover:bg-[#F3EFEA] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                                        >
+                                          <Plus className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                      <span className="text-sm font-semibold font-mono tabular-nums text-[#171514]">
+                                        {formatINR(item.price * item.quantity)}
+                                      </span>
+                                    </div>
                                   </div>
-                                </div>
-                              </motion.div>
-                            );
-                          })}
-                        </AnimatePresence>
-                      </div>
-                    )}
-                  </motion.div>
+                                </motion.div>
+                              );
+                            })}
+                          </AnimatePresence>
+                        </div>
+                      )}
+                    </motion.div>
+                  )
                 ) : (
                   <motion.form
                     key="cart-checkout"
@@ -492,21 +752,13 @@ export function CartDrawer({
                     className="space-y-4"
                   >
                     <div className="p-3 bg-[#FAF9F7] border border-[#E7E3DC] space-y-1 text-xs">
-                      <p className="font-semibold text-[#171514]">Delivery Schedule by Category</p>
-                      {cartItems.some((ci) =>
-                        getDeliveryPromise(productsById[ci.productId]?.category).isSameDay
-                      ) && (
-                        <p className="text-[#047857] font-medium">
-                          • Same-Day Today (15 mins – 2 hrs): Kirana, Food &amp; Medicines
-                        </p>
-                      )}
-                      {cartItems.some(
-                        (ci) => !getDeliveryPromise(productsById[ci.productId]?.category).isSameDay
-                      ) && (
-                        <p className="text-[#57524C]">
-                          • Standard Delivery (2–7 Days): Marketplace Products
-                        </p>
-                      )}
+                      <p className="font-semibold text-[#171514]">
+                        Checking Out: {activeVerticalMeta.label} Bag ({activeBagItems.length}{' '}
+                        {activeBagItems.length === 1 ? 'item' : 'items'})
+                      </p>
+                      <p className="text-[#047857] font-medium">
+                        {activeVerticalMeta.prefix}* Order Prefix · {activeVerticalMeta.sla}
+                      </p>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A]">
@@ -524,14 +776,10 @@ export function CartDrawer({
                             ? 'Locating...'
                             : buyerGps.hasGps
                               ? `GPS Pinned (${buyerGps.lat.toFixed(2)}, ${buyerGps.lng.toFixed(2)})`
-                              : 'Pin GPS for Nearest Sellers'}
+                              : 'Pin GPS via Geoapify'}
                         </span>
                       </button>
                     </div>
-                    <p className="text-[11px] text-[#6A625A] -mt-2">
-                      Notifies closest sellers first (5 km → 15 km → 40 km → 100 km) and expands
-                      further automatically if no one responds.
-                    </p>
                     <div>
                       <label className="block text-xs text-[#4A453F] mb-1">Recipient Name</label>
                       <input
@@ -579,7 +827,7 @@ export function CartDrawer({
                             setShippingCity(e.target.value);
                             if (buyerGps.hasGps) setBuyerGps({ lat: 0, lng: 0, hasGps: false });
                           }}
-                          placeholder="e.g. Rajahmundry, Kakinada"
+                          placeholder="e.g. Bengaluru"
                           className="w-full min-h-[44px] px-3 py-2 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                         />
                       </div>
@@ -594,7 +842,7 @@ export function CartDrawer({
                             setShippingPostalCode(e.target.value);
                             if (buyerGps.hasGps) setBuyerGps({ lat: 0, lng: 0, hasGps: false });
                           }}
-                          placeholder="e.g. 533101"
+                          placeholder="e.g. 560001"
                           className="w-full min-h-[44px] px-3 py-2 text-sm font-mono border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                         />
                       </div>
@@ -627,21 +875,12 @@ export function CartDrawer({
                           </motion.button>
                         ))}
                       </div>
-                      <p className="text-[11px] text-[#6A625A] mt-2">
-                        {paymentMethod === 'UPI'
-                          ? 'Instant real-time UPI checkout via GPay, PhonePe, Paytm, BHIM, or UPI QR.'
-                          : paymentMethod === 'CARD'
-                            ? 'Real-time encrypted Visa, Mastercard, and RuPay card checkout with 3DS verification.'
-                            : 'Pay in cash when your order arrives at your doorstep.'}
-                      </p>
                       {(paymentMethod === 'UPI' || paymentMethod === 'CARD') &&
                         gatewayConfig &&
                         !gatewayConfig.configured && (
                           <p className="text-[11px] text-[#9A3412] bg-[#FFF7ED] border border-[#FED7AA] px-2.5 py-2 mt-2">
-                            Live UPI/Card keys are not configured yet on the server. Add{' '}
-                            <span className="font-mono">RAZORPAY_KEY_ID</span> and{' '}
-                            <span className="font-mono">RAZORPAY_KEY_SECRET</span> in Secrets /
-                            Vercel Env Vars, or select Cash (COD).
+                            Live UPI/Card keys are not configured yet on the server. Select Cash
+                            (COD) for instant order placement.
                           </p>
                         )}
                     </div>
@@ -651,11 +890,11 @@ export function CartDrawer({
             </div>
 
             {/* Footer Totals & CTA */}
-            {step !== 'confirmed' && cartItems.length > 0 && (
+            {step !== 'confirmed' && selectedVertical !== 'services' && activeBagItems.length > 0 && (
               <div className="px-5 sm:px-6 py-4 sm:py-5 border-t border-[#E7E3DC] bg-[#FAF9F7] safe-bottom space-y-3">
                 <div className="space-y-1.5 text-sm">
                   <div className="flex justify-between text-[#57524C]">
-                    <span>Subtotal</span>
+                    <span>{activeVerticalMeta.label} Bag Subtotal</span>
                     <span className="font-mono tabular-nums">{formatINR(subtotal)}</span>
                   </div>
                   {totalSavings > 0 && (
@@ -665,8 +904,12 @@ export function CartDrawer({
                     </div>
                   )}
                   <div className="flex justify-between text-xs text-[#57524C]">
-                    <span>Shipping</span>
-                    <span>{subtotal >= 1999 ? 'Complimentary' : formatINR(149)}</span>
+                    <span>Delivery</span>
+                    <span>
+                      {deliveryFee === 0
+                        ? `Complimentary (₹${freeShippingThreshold}+)`
+                        : formatINR(deliveryFee)}
+                    </span>
                   </div>
                   <div className="flex justify-between text-base font-semibold text-[#171514] pt-2 border-t border-[#E7E3DC]">
                     <span>Total Payable</span>
@@ -682,7 +925,7 @@ export function CartDrawer({
                     className="gloss-btn w-full min-h-[48px] bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <CreditCard className="w-4 h-4" />
-                    <span>Proceed to Checkout</span>
+                    <span>Checkout {activeVerticalMeta.label} Bag</span>
                   </motion.button>
                 ) : (
                   <motion.button
@@ -695,7 +938,7 @@ export function CartDrawer({
                     {submitting
                       ? paymentStageLabel || 'Confirming Order...'
                       : paymentMethod === 'COD'
-                        ? `Place Order (COD) · ${formatINR(totalPayable)}`
+                        ? `Place ${activeVerticalMeta.label} Order (COD) · ${formatINR(totalPayable)}`
                         : `Pay ${formatINR(totalPayable)} via ${paymentMethod}`}
                   </motion.button>
                 )}

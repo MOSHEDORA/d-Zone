@@ -689,7 +689,14 @@ public class CatalogMlService {
     public Map<String, Object> smartSearch(Map<String, Object> body) {
         String query = str(body.get("query"));
         String mode = "product".equalsIgnoreCase(str(body.get("mode"))) ? "product" : "service";
-        String requestedCategory = str(body.get("category"));
+        String requestedVertical = str(body.get("vertical")).toLowerCase();
+        String forcedVertCat = switch (requestedVertical) {
+            case "kirana", "groceries" -> "Groceries & Essentials";
+            case "food" -> "Food & Restaurants";
+            case "medicines", "pharmacy" -> "Health & Wellness";
+            default -> "";
+        };
+        String requestedCategory = !str(body.get("category")).isBlank() ? str(body.get("category")) : forcedVertCat;
         String lower = " " + query.toLowerCase() + " ";
 
         recordSignal("search", query, requestedCategory.isBlank() ? classifyCategory(query) : requestedCategory, null, "", "smart_search");
@@ -738,15 +745,29 @@ public class CatalogMlService {
             if (postalCode.isBlank()) postalCode = String.valueOf(loc.getOrDefault("postalCode", ""));
         }
 
-        // Rank nearby online vendors
+        // Rank nearby online vendors strictly scoped to vertical when provided
+        Set<String> hyperlocalOnlyCats = Set.of("Groceries & Essentials", "Food & Restaurants", "Health & Wellness");
+
         String vendorType = "service".equals(mode) ? "service_provider" : "seller";
         List<VendorLocationEntity> onlineVendors = vendorLocationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
         List<Map<String, Object>> nearbyMatches = new ArrayList<>();
         if (hasCoords) {
             final double fLat = lat, fLng = lng;
             nearbyMatches = onlineVendors.stream()
-                    .filter(v -> primaryCategory.isBlank() || v.getCategories().isEmpty()
-                            || v.getCategories().stream().anyMatch(c -> c.equalsIgnoreCase(primaryCategory)))
+                    .filter(v -> {
+                        if (!forcedVertCat.isBlank()) {
+                            return v.getCategories().stream().anyMatch(c -> c.equalsIgnoreCase(forcedVertCat));
+                        }
+                        if ("marketplace".equals(requestedVertical) || "others".equals(requestedVertical)) {
+                            if (v.getCategories().isEmpty()) return true;
+                            boolean hasMarketplaceCat = v.getCategories().stream().anyMatch(c -> !hyperlocalOnlyCats.contains(c));
+                            return primaryCategory.isBlank()
+                                    ? hasMarketplaceCat
+                                    : v.getCategories().stream().anyMatch(c -> c.equalsIgnoreCase(primaryCategory));
+                        }
+                        return primaryCategory.isBlank() || v.getCategories().isEmpty()
+                                || v.getCategories().stream().anyMatch(c -> c.equalsIgnoreCase(primaryCategory));
+                    })
                     .map(v -> {
                         double dist = ServiceMarketplaceService.haversineKm(fLat, fLng, v.getLat(), v.getLng());
                         Map<String, Object> m = new LinkedHashMap<>();

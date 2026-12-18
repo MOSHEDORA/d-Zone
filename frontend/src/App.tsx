@@ -2020,6 +2020,12 @@ function DivineFashionsApp() {
             userProfile={userProfile}
             cartItems={cartItems}
             productsById={productsById}
+            activeSection={storefrontSection}
+            serviceBookings={buyerServiceBookings}
+            onOpenServices={() => {
+              setCartOpen(false);
+              handleSelectRole('service_buyer');
+            }}
             onClose={() => setCartOpen(false)}
             onViewOrders={() => setActiveView('orders')}
           />

@@ -4,7 +4,9 @@ import com.dzone.app.model.*;
 import com.dzone.app.repository.*;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
+import com.dzone.app.service.ServiceMarketplaceService;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -28,6 +30,8 @@ public class CommerceOpsController {
     private final AssistedOrderRepository assistedOrderRepo;
     private final ProductRepository productRepo;
     private final FinanceEntryRepository financeRepo;
+    private final VendorLocationRepository vendorLocationRepo;
+    private final GeoDispatchService geoDispatchService;
     private final RealtimeEventService sse;
 
     public CommerceOpsController(
@@ -41,6 +45,8 @@ public class CommerceOpsController {
             AssistedOrderRepository assistedOrderRepo,
             ProductRepository productRepo,
             FinanceEntryRepository financeRepo,
+            VendorLocationRepository vendorLocationRepo,
+            GeoDispatchService geoDispatchService,
             RealtimeEventService sse
     ) {
         this.authHelper = authHelper;
@@ -53,6 +59,8 @@ public class CommerceOpsController {
         this.assistedOrderRepo = assistedOrderRepo;
         this.productRepo = productRepo;
         this.financeRepo = financeRepo;
+        this.vendorLocationRepo = vendorLocationRepo;
+        this.geoDispatchService = geoDispatchService;
         this.sse = sse;
     }
 
@@ -111,6 +119,7 @@ public class CommerceOpsController {
             });
         }
         d.setPackedAt(Instant.now());
+        populateDispatchCoordinates(d, false);
 
         DeliveryDispatchEntity saved = dispatchRepo.save(d);
         sse.publish("delivery", null);
@@ -168,6 +177,7 @@ public class CommerceOpsController {
         if (body.containsKey("trackingCode") && body.get("trackingCode") != null && !body.get("trackingCode").isBlank()) {
             d.setTrackingCode(clamp(body.get("trackingCode").trim(), 48));
         }
+        populateDispatchCoordinates(d, false);
 
         String src = strOr(d.getSourceType(), "marketplace");
         if ("marketplace".equals(src)) {
@@ -235,6 +245,203 @@ public class CommerceOpsController {
         sse.publish("delivery", null);
         sse.publish("orders", null);
         return Map.of("dispatch", saved);
+    }
+
+    @PostMapping("/delivery/dispatches/{dispatchId}/location")
+    @Transactional
+    public Map<String, Object> updateDispatchLiveLocation(
+            @PathVariable String dispatchId,
+            @RequestBody Map<String, Object> body
+    ) {
+        AuthUserPrincipal p = authHelper.requirePrincipal();
+        DeliveryDispatchEntity d = dispatchRepo.findById(dispatchId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery dispatch not found."));
+        AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
+        boolean isStaff = access.isAdmin() || access.isEmployee();
+        boolean isOwningSeller = !d.getSellerId().isBlank() && d.getSellerId().equals(p.uid());
+        if (!isStaff && !isOwningSeller) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned staff or the store seller can push rider GPS updates.");
+        }
+
+        populateDispatchCoordinates(d, false);
+        double lat = num(body.get("riderLat"), d.getRiderLat());
+        double lng = num(body.get("riderLng"), d.getRiderLng());
+        if (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001) {
+            d.setRiderLat(lat);
+            d.setRiderLng(lng);
+            d.setLastLocationUpdatedAt(Instant.now());
+        }
+        if (body.containsKey("etaMinutes")) {
+            d.setEtaMinutes(Math.max(1, intVal(body.get("etaMinutes"), d.getEtaMinutes())));
+        } else if (Math.abs(d.getDropLat()) > 0.001 && Math.abs(lat) > 0.001) {
+            double remKm = ServiceMarketplaceService.haversineKm(lat, lng, d.getDropLat(), d.getDropLng());
+            d.setEtaMinutes(Math.max(2, (int) Math.ceil(remKm * 3.0) + 2));
+        }
+        if (body.get("deliveryNote") != null && !str(body.get("deliveryNote")).isBlank()) {
+            d.setDeliveryNote(clamp(str(body.get("deliveryNote")), 300));
+        }
+        if (d.getDeliveryBoyName().isBlank()) {
+            String actorName = p.displayName().isBlank() ? p.email() : p.displayName();
+            d.setDeliveryBoyName(clamp(actorName, 80));
+            d.setDeliveryBoyEmail(clamp(p.email(), 160));
+        }
+        DeliveryDispatchEntity saved = dispatchRepo.save(d);
+        sse.publish("delivery", null);
+        return Map.of("dispatch", saved);
+    }
+
+    @GetMapping("/delivery/track/{orderRef}")
+    public Map<String, Object> trackOrderRealtime(@PathVariable String orderRef) {
+        AuthUserPrincipal p = authHelper.requirePrincipal();
+        AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
+        boolean isStaff = access.isAdmin() || access.isEmployee();
+
+        Optional<OrderEntity> ordOpt = orderRepo.findById(orderRef);
+        Optional<AssistedOrderEntity> assistedOpt = ordOpt.isEmpty() ? assistedOrderRepo.findById(orderRef) : Optional.empty();
+        Optional<DeliveryDispatchEntity> dispOpt = dispatchRepo.findById(orderRef);
+        if (dispOpt.isEmpty()) {
+            dispOpt = dispatchRepo.findAllByOrderByCreatedAtDesc().stream()
+                    .filter(d -> orderRef.equals(d.getOrderId()) || orderRef.equalsIgnoreCase(d.getOrderNumber()))
+                    .findFirst();
+        }
+        if (ordOpt.isEmpty() && dispOpt.isPresent()) {
+            ordOpt = orderRepo.findById(dispOpt.get().getOrderId());
+        }
+        if (assistedOpt.isEmpty() && dispOpt.isPresent() && "assisted".equals(dispOpt.get().getSourceType())) {
+            assistedOpt = assistedOrderRepo.findById(dispOpt.get().getOrderId());
+        }
+
+        final Optional<OrderEntity> finalOrd = ordOpt;
+        final Optional<AssistedOrderEntity> finalAssisted = assistedOpt;
+
+        if (finalOrd.isEmpty() && finalAssisted.isEmpty() && dispOpt.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found for live tracking.");
+        }
+
+        String buyerId = dispOpt.map(DeliveryDispatchEntity::getBuyerId)
+                .orElseGet(() -> finalOrd.map(OrderEntity::getBuyerId)
+                        .orElseGet(() -> finalAssisted.map(AssistedOrderEntity::getCustomerId).orElse("")));
+        String sellerId = dispOpt.map(DeliveryDispatchEntity::getSellerId)
+                .orElseGet(() -> finalOrd.map(OrderEntity::getSellerId).orElse(""));
+        if (!isStaff && !p.uid().equals(buyerId) && (sellerId.isBlank() || !p.uid().equals(sellerId))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to track this order.");
+        }
+
+        DeliveryDispatchEntity trackEntity = dispOpt.orElseGet(() -> {
+            DeliveryDispatchEntity tmp = new DeliveryDispatchEntity();
+            if (finalOrd.isPresent()) {
+                OrderEntity o = finalOrd.get();
+                tmp.setOrderId(o.getOrderId());
+                tmp.setOrderNumber(o.getOrderNumber());
+                tmp.setSellerId(o.getSellerId());
+                tmp.setStoreName(o.getStoreName());
+                tmp.setPickupCity(sellerRepo.findById(o.getSellerId()).map(SellerStoreEntity::getCity).orElse(o.getShippingCity()));
+                tmp.setBuyerId(o.getBuyerId());
+                tmp.setBuyerName(o.getBuyerName());
+                tmp.setShippingAddress(o.getShippingAddress());
+                tmp.setShippingCity(o.getShippingCity());
+                tmp.setShippingPostalCode(o.getShippingPostalCode());
+                tmp.setProductTitle(o.getProductTitle());
+                tmp.setTrackingCode(o.getTrackingCode());
+                tmp.setDeliverySla(o.getDeliverySla());
+                tmp.setSameDayDelivery(o.isSameDayDelivery());
+                tmp.setStage(switch (o.getStatus()) {
+                    case "packed" -> "ready_for_pickup";
+                    case "shipped" -> "taken";
+                    case "delivered" -> "delivered";
+                    default -> "placed";
+                });
+            } else {
+                AssistedOrderEntity ao = finalAssisted.get();
+                tmp.setOrderId(ao.getOrderId());
+                tmp.setOrderNumber(ao.getOrderNumber());
+                tmp.setStoreName("medicines".equalsIgnoreCase(ao.getDesk()) ? "D-Zone Pharmacy Desk" : "D-Zone Kirana & Groceries Desk");
+                tmp.setPickupCity(ao.getShippingCity());
+                tmp.setBuyerId(ao.getCustomerId());
+                tmp.setBuyerName(ao.getCustomerName());
+                tmp.setShippingAddress(ao.getShippingAddress());
+                tmp.setShippingCity(ao.getShippingCity());
+                tmp.setShippingPostalCode(ao.getShippingPostalCode());
+                String firstTitle = (ao.getItems() != null && !ao.getItems().isEmpty())
+                        ? String.valueOf(ao.getItems().get(0).getOrDefault("title", "Desk Order"))
+                        : "Desk Order";
+                tmp.setProductTitle(clamp(firstTitle, 140));
+                tmp.setTrackingCode(ao.getTrackingCode());
+                tmp.setDeliverySla("Same-Day · 30–90 mins");
+                tmp.setSameDayDelivery(true);
+                tmp.setStage(switch (ao.getStatus()) {
+                    case "packed" -> "ready_for_pickup";
+                    case "out_for_delivery", "shipped" -> "taken";
+                    case "delivered" -> "delivered";
+                    default -> "placed";
+                });
+            }
+            return tmp;
+        });
+
+        populateDispatchCoordinates(trackEntity, false);
+        Map<String, Object> route = geoDispatchService.getDrivingRoute(
+                trackEntity.getPickupLat(),
+                trackEntity.getPickupLng(),
+                trackEntity.getDropLat(),
+                trackEntity.getDropLng()
+        );
+        @SuppressWarnings("unchecked")
+        List<Map<String, Double>> waypoints = (List<Map<String, Double>>) route.getOrDefault("waypoints", List.of());
+
+        double riderLat = trackEntity.getRiderLat();
+        double riderLng = trackEntity.getRiderLng();
+        String stage = strOr(trackEntity.getStage(), "placed");
+        if (trackEntity.getLastLocationUpdatedAt() == null && !waypoints.isEmpty()) {
+            int idx = switch (stage) {
+                case "picked" -> Math.max(0, (waypoints.size() - 1) / 3);
+                case "taken", "shipped", "out_for_delivery" -> Math.max(1, ((waypoints.size() - 1) * 2) / 3);
+                case "delivered" -> waypoints.size() - 1;
+                default -> 0;
+            };
+            Map<String, Double> pt = waypoints.get(Math.min(idx, waypoints.size() - 1));
+            riderLat = pt.get("lat");
+            riderLng = pt.get("lng");
+        }
+
+        double remKm = ServiceMarketplaceService.haversineKm(riderLat, riderLng, trackEntity.getDropLat(), trackEntity.getDropLng());
+        int totalEta = trackEntity.getEtaMinutes() > 0 ? trackEntity.getEtaMinutes() : ((Number) route.getOrDefault("etaMinutes", 20)).intValue();
+        int remEta = "delivered".equals(stage) ? 0 : Math.max(2, (int) Math.ceil(remKm * 3.0) + 2);
+        if ("placed".equals(stage) || "ready_for_pickup".equals(stage)) {
+            remEta = totalEta;
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("dispatchId", trackEntity.getDispatchId());
+        out.put("orderId", trackEntity.getOrderId());
+        out.put("orderNumber", trackEntity.getOrderNumber());
+        out.put("trackingCode", trackEntity.getTrackingCode());
+        out.put("productTitle", trackEntity.getProductTitle());
+        out.put("storeName", trackEntity.getStoreName());
+        out.put("buyerName", trackEntity.getBuyerName());
+        out.put("shippingAddress", trackEntity.getShippingAddress());
+        out.put("shippingCity", trackEntity.getShippingCity());
+        out.put("shippingPostalCode", trackEntity.getShippingPostalCode());
+        out.put("stage", stage);
+        out.put("deliveryBoyName", trackEntity.getDeliveryBoyName());
+        out.put("deliveryBoyEmail", trackEntity.getDeliveryBoyEmail());
+        out.put("deliveryNote", trackEntity.getDeliveryNote());
+        out.put("deliverySla", trackEntity.getDeliverySla());
+        out.put("sameDayDelivery", trackEntity.isSameDayDelivery());
+        out.put("pickupLat", trackEntity.getPickupLat());
+        out.put("pickupLng", trackEntity.getPickupLng());
+        out.put("dropLat", trackEntity.getDropLat());
+        out.put("dropLng", trackEntity.getDropLng());
+        out.put("riderLat", riderLat);
+        out.put("riderLng", riderLng);
+        out.put("distanceKm", route.getOrDefault("distanceKm", remKm));
+        out.put("remainingDistanceKm", Math.round(remKm * 100.0) / 100.0);
+        out.put("etaMinutes", remEta);
+        out.put("routeSource", route.getOrDefault("source", "interpolated_route"));
+        out.put("waypoints", waypoints);
+        out.put("lastLocationUpdatedAt", trackEntity.getLastLocationUpdatedAt() != null ? trackEntity.getLastLocationUpdatedAt().toString() : null);
+        return out;
     }
 
     // ==================== ORDER CANCELLATIONS ====================
@@ -656,6 +863,53 @@ public class CommerceOpsController {
             fin.setNotes(clamp(marker + " (" + ret.getOrderNumber() + ")", 240));
             financeRepo.save(fin);
             sse.publish("admin", null);
+        }
+    }
+
+    private void populateDispatchCoordinates(DeliveryDispatchEntity d, boolean forceRiderReset) {
+        if (Math.abs(d.getPickupLat()) < 0.001 || Math.abs(d.getPickupLng()) < 0.001) {
+            Optional<VendorLocationEntity> vLoc = !d.getSellerId().isBlank()
+                    ? vendorLocationRepo.findByVendorIdAndVendorType(d.getSellerId(), "seller")
+                            .or(() -> vendorLocationRepo.findByVendorIdAndVendorType(d.getSellerId(), "service_provider"))
+                    : Optional.empty();
+            if (vLoc.isPresent() && vLoc.get().isHasCoords()) {
+                d.setPickupLat(vLoc.get().getLat());
+                d.setPickupLng(vLoc.get().getLng());
+            } else {
+                String pCity = !d.getPickupCity().isBlank() ? d.getPickupCity() : d.getShippingCity();
+                Map<String, Object> pLoc = geoDispatchService.locate(pCity, "", d.getStoreName());
+                d.setPickupLat(num(pLoc.get("lat"), 12.9716));
+                d.setPickupLng(num(pLoc.get("lng"), 77.5946));
+            }
+        }
+        if (Math.abs(d.getDropLat()) < 0.001 || Math.abs(d.getDropLng()) < 0.001) {
+            Map<String, Object> dLoc = geoDispatchService.locate(
+                    d.getShippingCity(),
+                    d.getShippingPostalCode(),
+                    "",
+                    d.getShippingAddress()
+            );
+            d.setDropLat(num(dLoc.get("lat"), d.getPickupLat() + 0.018));
+            d.setDropLng(num(dLoc.get("lng"), d.getPickupLng() + 0.022));
+        }
+        // Keep visible road separation when city fallback maps pickup and drop to identical centroid
+        if (ServiceMarketplaceService.haversineKm(d.getPickupLat(), d.getPickupLng(), d.getDropLat(), d.getDropLng()) < 0.15) {
+            d.setDropLat(d.getPickupLat() + 0.0165);
+            d.setDropLng(d.getPickupLng() + 0.0215);
+        }
+        if (forceRiderReset || (Math.abs(d.getRiderLat()) < 0.001 && Math.abs(d.getRiderLng()) < 0.001) || "delivered".equals(d.getStage())) {
+            double progress = switch (strOr(d.getStage(), "ready_for_pickup")) {
+                case "picked" -> 0.35;
+                case "taken", "shipped", "out_for_delivery" -> 0.68;
+                case "delivered" -> 1.0;
+                default -> 0.05;
+            };
+            d.setRiderLat(d.getPickupLat() + (d.getDropLat() - d.getPickupLat()) * progress);
+            d.setRiderLng(d.getPickupLng() + (d.getDropLng() - d.getPickupLng()) * progress);
+        }
+        if (d.getEtaMinutes() <= 0) {
+            double km = ServiceMarketplaceService.haversineKm(d.getRiderLat(), d.getRiderLng(), d.getDropLat(), d.getDropLng());
+            d.setEtaMinutes("delivered".equals(d.getStage()) ? 0 : Math.max(5, (int) Math.ceil(km * 3.2) + 4));
         }
     }
 

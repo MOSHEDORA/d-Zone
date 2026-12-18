@@ -7,6 +7,7 @@ import {
   HeartPulse,
   LogOut,
   MessageSquare,
+  Navigation,
   Package,
   RefreshCw,
   RotateCcw,
@@ -45,6 +46,7 @@ import type {
 import { CancelOrderModal } from './CancelOrderModal';
 import { GeoBroadcastRadarCard } from './GeoBroadcastRadarCard';
 import { GlossySurface, GlossyViewTransition } from './GlossySurface';
+import { LiveOrderTrackModal } from './LiveOrderTrackModal';
 import { ReturnReplaceModal } from './ReturnReplaceModal';
 import { SmartImage } from './SmartImage';
 import { WriteReviewModal } from './WriteReviewModal';
@@ -172,6 +174,7 @@ export function BuyerAccountView({
   const [loadingSynced, setLoadingSynced] = useState(false);
 
   // Active Modals
+  const [trackingOrderRef, setTrackingOrderRef] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [submittingCancel, setSubmittingCancel] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<{
@@ -681,6 +684,17 @@ export function BuyerAccountView({
                                   </button>
                                 )}
 
+                                {!isCancelled && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setTrackingOrderRef(aOrder.orderId)}
+                                    className="min-h-[36px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                  >
+                                    <Navigation className="w-3.5 h-3.5" />
+                                    <span>Track Live Path</span>
+                                  </button>
+                                )}
+
                                 {activeReturn && (
                                   <button
                                     type="button"
@@ -855,6 +869,17 @@ export function BuyerAccountView({
                                 </p>
 
                                 <div className="flex flex-wrap items-center sm:justify-end gap-2">
+                                  {!isCancelled && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setTrackingOrderRef(order.orderId)}
+                                      className="min-h-[36px] px-3 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                    >
+                                      <Navigation className="w-3.5 h-3.5" />
+                                      <span>Track Live Path</span>
+                                    </button>
+                                  )}
+
                                   {effectiveStatus === 'placed' && (
                                     <button
                                       type="button"
@@ -1242,6 +1267,11 @@ export function BuyerAccountView({
           onNotify={onNotify}
         />
       )}
+
+      <LiveOrderTrackModal
+        orderRef={trackingOrderRef}
+        onClose={() => setTrackingOrderRef(null)}
+      />
     </main>
   );
 }

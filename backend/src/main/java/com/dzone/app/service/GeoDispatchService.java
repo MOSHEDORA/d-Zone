@@ -74,12 +74,18 @@ public class GeoDispatchService {
     }
 
     public Map<String, Object> locate(String city, String postalCode, String areaName, String addressText) {
-        String queryStr = (addressText != null && !addressText.isBlank())
-                ? addressText.trim()
-                : String.join(", ", java.util.stream.Stream.of(areaName, city, postalCode)
-                        .filter(s -> s != null && !s.isBlank())
-                        .map(String::trim)
-                        .toList());
+        List<String> parts = new ArrayList<>();
+        if (addressText != null && !addressText.isBlank()) parts.add(addressText.trim());
+        if (areaName != null && !areaName.isBlank()) parts.add(areaName.trim());
+        if (city != null && !city.isBlank()) {
+            String c = city.trim();
+            if (parts.stream().noneMatch(p -> p.toLowerCase().contains(c.toLowerCase()))) parts.add(c);
+        }
+        if (postalCode != null && !postalCode.isBlank()) {
+            String pin = postalCode.trim();
+            if (parts.stream().noneMatch(p -> p.contains(pin))) parts.add(pin);
+        }
+        String queryStr = String.join(", ", parts);
 
         // 1. Geoapify Forward Geocoding (Kirana, Food, Medicines, Services)
         String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
@@ -619,6 +625,89 @@ public class GeoDispatchService {
         dto.put("createdAt", gb.getCreatedAt().toString());
         dto.put("updatedAt", gb.getUpdatedAt().toString());
         return dto;
+    }
+
+    public Map<String, Object> getDrivingRoute(double fromLat, double fromLng, double toLat, double toLng) {
+        boolean validFrom = Math.abs(fromLat) > 0.001 || Math.abs(fromLng) > 0.001;
+        boolean validTo = Math.abs(toLat) > 0.001 || Math.abs(toLng) > 0.001;
+        if (!validFrom || !validTo) {
+            return Map.of("waypoints", List.of(), "distanceKm", 0.0, "etaMinutes", 0, "source", "none");
+        }
+
+        String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
+        if (geoapifyKey != null && !geoapifyKey.isBlank()) {
+            try {
+                String urlStr = "https://api.geoapify.com/v1/routing?waypoints="
+                        + fromLat + "," + fromLng + "%7C" + toLat + "," + toLng
+                        + "&mode=drive&apiKey="
+                        + java.net.URLEncoder.encode(geoapifyKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
+                var client = java.net.http.HttpClient.newHttpClient();
+                var req = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create(urlStr))
+                        .header("Accept", "application/json")
+                        .timeout(java.time.Duration.ofSeconds(4))
+                        .GET()
+                        .build();
+                var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
+                    var feat = json.path("features").path(0);
+                    if (!feat.isMissingNode()) {
+                        var props = feat.path("properties");
+                        double distKm = Math.round((props.path("distance").asDouble(0) / 1000.0) * 100.0) / 100.0;
+                        int etaMins = Math.max(3, (int) Math.ceil(props.path("time").asDouble(0) / 60.0));
+                        var geom = feat.path("geometry");
+                        List<Map<String, Double>> pts = new ArrayList<>();
+                        var coords = "MultiLineString".equals(geom.path("type").asText())
+                                ? geom.path("coordinates").path(0)
+                                : geom.path("coordinates");
+                        if (coords.isArray() && coords.size() > 1) {
+                            int step = Math.max(1, coords.size() / 28);
+                            for (int i = 0; i < coords.size(); i += step) {
+                                var c = coords.get(i);
+                                if (c.isArray() && c.size() >= 2) {
+                                    pts.add(Map.of("lat", c.get(1).asDouble(), "lng", c.get(0).asDouble()));
+                                }
+                            }
+                            var last = coords.get(coords.size() - 1);
+                            if (last.isArray() && last.size() >= 2) {
+                                pts.add(Map.of("lat", last.get(1).asDouble(), "lng", last.get(0).asDouble()));
+                            }
+                        }
+                        if (pts.size() >= 2) {
+                            Map<String, Object> out = new LinkedHashMap<>();
+                            out.put("waypoints", pts);
+                            out.put("distanceKm", distKm);
+                            out.put("etaMinutes", etaMins);
+                            out.put("source", "geoapify_routing");
+                            return out;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // Smooth curved fallback route between store & customer when routing API is unreachable
+        double straightKm = ServiceMarketplaceService.haversineKm(fromLat, fromLng, toLat, toLng);
+        double distKm = Math.round(Math.max(0.4, straightKm * 1.24) * 100.0) / 100.0;
+        int etaMins = Math.max(6, Math.min(90, (int) Math.ceil(distKm * 3.2) + 5));
+        List<Map<String, Double>> fallbackPts = new ArrayList<>();
+        int segments = 10;
+        double dLat = toLat - fromLat;
+        double dLng = toLng - fromLng;
+        for (int i = 0; i <= segments; i++) {
+            double t = (double) i / segments;
+            double curve = Math.sin(t * Math.PI) * 0.0045;
+            double lat = fromLat + dLat * t + curve * (dLng >= 0 ? 1 : -1);
+            double lng = fromLng + dLng * t - curve * 0.6;
+            fallbackPts.add(Map.of("lat", Math.round(lat * 1_000_000.0) / 1_000_000.0, "lng", Math.round(lng * 1_000_000.0) / 1_000_000.0));
+        }
+        return Map.of(
+                "waypoints", fallbackPts,
+                "distanceKm", distKm,
+                "etaMinutes", etaMins,
+                "source", "interpolated_route"
+        );
     }
 
     private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }

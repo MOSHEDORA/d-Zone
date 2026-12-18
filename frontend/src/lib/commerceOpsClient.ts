@@ -112,6 +112,73 @@ export async function updateDeliveryDispatchStage(
   return data.dispatch;
 }
 
+export interface RealtimeOrderTrackData {
+  ok: boolean;
+  dispatchId?: string;
+  orderId: string;
+  orderNumber: string;
+  trackingCode: string;
+  productTitle: string;
+  storeName: string;
+  buyerName: string;
+  shippingAddress: string;
+  shippingCity: string;
+  shippingPostalCode: string;
+  stage: string;
+  deliveryBoyName?: string;
+  deliveryBoyEmail?: string;
+  deliveryNote?: string;
+  deliverySla?: string;
+  sameDayDelivery?: boolean;
+  pickupLat: number;
+  pickupLng: number;
+  dropLat: number;
+  dropLng: number;
+  riderLat: number;
+  riderLng: number;
+  distanceKm: number;
+  remainingDistanceKm: number;
+  etaMinutes: number;
+  routeSource?: string;
+  waypoints: Array<{ lat: number; lng: number }>;
+  lastLocationUpdatedAt?: string | null;
+}
+
+export async function fetchRealtimeOrderTrack(orderRef: string): Promise<RealtimeOrderTrackData> {
+  const headers = await getBearerHeaders(true);
+  const res = await fetch(`/api/delivery/track/${encodeURIComponent(orderRef)}`, {
+    method: 'GET',
+    headers,
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<RealtimeOrderTrackData> & {
+    error?: string;
+  };
+  if (!res.ok || !data.orderId) {
+    throw new Error(data.error || 'Unable to load real-time order path.');
+  }
+  return data as RealtimeOrderTrackData;
+}
+
+export async function pushRiderLiveLocation(
+  dispatchId: string,
+  payload: { riderLat: number; riderLng: number; etaMinutes?: number; deliveryNote?: string }
+): Promise<DeliveryDispatchRecord> {
+  const headers = await getBearerHeaders(true);
+  const res = await fetch(`/api/delivery/dispatches/${encodeURIComponent(dispatchId)}/location`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    dispatch?: DeliveryDispatchRecord;
+    error?: string;
+  };
+  if (!res.ok || !data.dispatch) {
+    throw new Error(data.error || 'Unable to update live rider GPS location.');
+  }
+  return data.dispatch;
+}
+
 // ==================== ORDER CANCELLATION REASONS API ====================
 
 export interface RecordOrderCancellationInput {

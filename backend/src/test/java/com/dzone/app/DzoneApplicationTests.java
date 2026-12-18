@@ -1120,5 +1120,125 @@ class DzoneApplicationTests {
             }
         }
         assertEquals(true, placedOrderNumber.startsWith("KRN-"));
+
+        // 5. Separate vertical bags (Food + Medicines), vertical seller search, and Zomato/Swiggy live path tracking
+        MvcResult medProdList = mockMvc.perform(get("/api/verticals/medicines"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String medProductId = mapper.readTree(medProdList.getResponse().getContentAsString())
+                .get("items").get(0).get("productId").asText();
+
+        MvcResult foodProdList = mockMvc.perform(get("/api/verticals/food"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String foodProductId = mapper.readTree(foodProdList.getResponse().getContentAsString())
+                .get("items").get(0).get("productId").asText();
+
+        mockMvc.perform(post("/api/store/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "productId", foodProductId,
+                                "size", "Standard",
+                                "quantity", 1
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vertical").value("food"));
+
+        mockMvc.perform(post("/api/store/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "productId", medProductId,
+                                "size", "Standard",
+                                "quantity", 1
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vertical").value("medicines"));
+
+        // Checkout ONLY the Food bag; Medicines item must remain in cart!
+        MvcResult foodCheckoutRes = mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Vertical Tester",
+                                "buyerPhone", "9876543210",
+                                "shippingAddress", "50 Indiranagar 100ft Rd",
+                                "shippingCity", "Bengaluru",
+                                "shippingPostalCode", "560038",
+                                "paymentMethod", "COD",
+                                "vertical", "food"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].orderNumber").exists())
+                .andReturn();
+        JsonNode foodOrdNode = mapper.readTree(foodCheckoutRes.getResponse().getContentAsString()).get("orders").get(0);
+        String foodOrderId = foodOrdNode.get("orderId").asText();
+        assertEquals(true, foodOrdNode.get("orderNumber").asText().startsWith("FOD-"));
+
+        mockMvc.perform(get("/api/store/cart")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].vertical").value("medicines"));
+
+        // Separate vertical seller smart-search scoping
+        mockMvc.perform(post("/api/pymodel/smart-search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "query", "biryani",
+                                "mode", "product",
+                                "vertical", "food",
+                                "city", "Bengaluru"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.nearbyVendorMatches").isArray());
+
+        // Seller packs Food order -> Rider pushes live GPS -> Buyer fetches real-time Geoapify route path
+        mockMvc.perform(patch("/api/store/orders/" + foodOrderId + "/status")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "status", "packed",
+                                "trackingCode", "FOD-TRK-101"
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult dispatchesRes = mockMvc.perform(get("/api/delivery/dispatches?scope=buyer")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String foodDispatchId = "";
+        for (JsonNode d : mapper.readTree(dispatchesRes.getResponse().getContentAsString()).get("dispatches")) {
+            if (foodOrderId.equals(d.get("orderId").asText())) {
+                foodDispatchId = d.get("dispatchId").asText();
+                break;
+            }
+        }
+        assertEquals(true, !foodDispatchId.isBlank());
+
+        mockMvc.perform(post("/api/delivery/dispatches/" + foodDispatchId + "/location")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "riderLat", 12.9765,
+                                "riderLng", 77.6245,
+                                "etaMinutes", 9,
+                                "deliveryNote", "Near Indiranagar 100ft signal"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.riderLat").value(12.9765))
+                .andExpect(jsonPath("$.dispatch.etaMinutes").value(9));
+
+        mockMvc.perform(get("/api/delivery/track/" + foodOrderId)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.orderNumber").exists())
+                .andExpect(jsonPath("$.waypoints.length()").isNumber())
+                .andExpect(jsonPath("$.riderLat").value(12.9765))
+                .andExpect(jsonPath("$.pickupLat").isNumber())
+                .andExpect(jsonPath("$.dropLat").isNumber());
     }
 }

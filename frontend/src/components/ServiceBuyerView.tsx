@@ -247,6 +247,7 @@ export function ServiceBuyerView({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [approvingEstimateId, setApprovingEstimateId] = useState<string | null>(null);
   const [serviceBroadcasts, setServiceBroadcasts] = useState<GeoVendorBroadcast[]>([]);
+  const [providerSearchQuery, setProviderSearchQuery] = useState('');
 
   useEffect(() => {
     if (selectedOffering) {
@@ -700,7 +701,12 @@ export function ServiceBuyerView({
       offeringsByProvider[off.providerId] = prev;
     }
 
+    const qProv = providerSearchQuery.trim().toLowerCase();
     const categoryFilteredProviders = mergedOnlineProviders.filter((p) => {
+      if (qProv) {
+        const provHay = `${p.businessName} ${p.ownerName} ${p.city} ${p.areaName} ${(p.categories || []).join(' ')}`.toLowerCase();
+        if (!provHay.includes(qProv)) return false;
+      }
       if (effectiveMatchedCategories.length === 0) return true;
       return (
         Array.isArray(p.categories) &&
@@ -758,9 +764,14 @@ export function ServiceBuyerView({
     const kws = pythonResult?.extractedKeywords || [];
     const maxPrice = pythonResult?.detectedMaxPrice ?? null;
     const cityNorm = normalizeCityKey(city);
+    const qProv = providerSearchQuery.trim().toLowerCase();
 
     const scored = liveOfferings
       .filter((svc) => {
+        if (qProv) {
+          const provHay = `${svc.businessName} ${svc.city} ${svc.category} ${svc.title}`.toLowerCase();
+          if (!provHay.includes(qProv)) return false;
+        }
         if (maxPrice !== null && svc.price > maxPrice) return false;
         if (effectiveMatchedCategories.length === 0 && kws.length === 0) return true;
         const catMatch = effectiveMatchedCategories.includes(svc.category);
@@ -783,7 +794,7 @@ export function ServiceBuyerView({
     });
 
     return scored;
-  }, [liveOfferings, pythonResult, effectiveMatchedCategories, distanceByProviderId, city]);
+  }, [liveOfferings, pythonResult, effectiveMatchedCategories, distanceByProviderId, city, providerSearchQuery]);
 
   const handleBookFromMapProvider = (entry: MapSupplierEntry) => {
     const { provider } = entry;
@@ -1497,6 +1508,26 @@ export function ServiceBuyerView({
                 onRefreshGps={() => void handleDetectGps()}
                 locatingGps={locatingGps}
               />
+
+              {/* Separate Service Suppliers Search Bar */}
+              <div className="bg-white rounded-xl border border-[#E7E3DC] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#1D4ED8]">
+                    Service Suppliers Directory (`SRV-`)
+                  </p>
+                  <p className="text-xs text-[#5C564E]">
+                    Filter live service providers &amp; packages separately by partner name, city,
+                    or service type.
+                  </p>
+                </div>
+                <input
+                  type="search"
+                  value={providerSearchQuery}
+                  onChange={(e) => setProviderSearchQuery(e.target.value)}
+                  placeholder="Search service supplier or city..."
+                  className="w-full sm:w-64 min-h-[38px] px-3 py-1.5 text-xs bg-[#FAF9F7] border border-[#DCD5CA] rounded-lg focus:border-[#171514] focus:outline-none"
+                />
+              </div>
 
               {/* Matched Live Service Packages */}
               <section>

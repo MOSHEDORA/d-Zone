@@ -13,6 +13,7 @@ import { motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   dispatchPackedOrderToDelivery,
+  pushRiderLiveLocation,
   updateDeliveryDispatchStage,
 } from '../lib/commerceOpsClient';
 import { formatINR } from '../lib/format';
@@ -193,6 +194,45 @@ export function EmployeeDeliveryDesk({
       onNotify(stageMsg);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to update delivery stage.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleShareRiderGps = async (dispatch: DeliveryDispatchRecord) => {
+    setBusyId(dispatch.dispatchId);
+    try {
+      let nextLat = 0;
+      let nextLng = 0;
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 4500,
+            });
+          });
+          nextLat = pos.coords.latitude;
+          nextLng = pos.coords.longitude;
+        } catch {
+          // Fallback: advance smoothly toward customer drop coordinates along live route
+        }
+      }
+      if (Math.abs(nextLat) < 0.001 && dispatch.dropLat && dispatch.pickupLat) {
+        const curLat = dispatch.riderLat || dispatch.pickupLat;
+        const curLng = dispatch.riderLng || dispatch.pickupLng || 77.5946;
+        nextLat = curLat + (dispatch.dropLat - curLat) * 0.45;
+        nextLng = curLng + ((dispatch.dropLng || curLng) - curLng) * 0.45;
+      }
+      const updated = await pushRiderLiveLocation(dispatch.dispatchId, {
+        riderLat: nextLat,
+        riderLng: nextLng,
+        deliveryNote: (noteDrafts[dispatch.dispatchId] ?? dispatch.deliveryNote ?? '').trim() || 'Rider live GPS updated',
+      });
+      onDispatchUpdated(updated);
+      onNotify(`Live GPS ping sent for ${dispatch.orderNumber} (${updated.etaMinutes ?? 8} mins ETA).`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to send rider GPS ping.');
     } finally {
       setBusyId(null);
     }
@@ -542,6 +582,18 @@ export function EmployeeDeliveryDesk({
                             </p>
                           </div>
                         </div>
+                      )}
+
+                      {!isDelivered && (
+                        <button
+                          type="button"
+                          disabled={busyId === item.dispatchId}
+                          onClick={() => void handleShareRiderGps(item)}
+                          className="w-full min-h-[36px] px-3 border border-[#DCD5CA] hover:border-[#171514] bg-white text-[#171514] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />
+                          <span>Share Live Rider GPS</span>
+                        </button>
                       )}
                     </div>
                   </div>
