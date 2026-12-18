@@ -380,6 +380,18 @@ export function BuyerStorefront({
         postalCode: isPin ? loc : '',
       });
       setPythonProductResult(res);
+      if (res.resolvedLocation?.hasCoords) {
+        setBuyerGeo({
+          lat: res.resolvedLocation.lat,
+          lng: res.resolvedLocation.lng,
+          label:
+            res.resolvedLocation.city ||
+            res.resolvedLocation.areaName ||
+            res.resolvedLocation.postalCode ||
+            loc,
+          hasCoords: true,
+        });
+      }
     } catch {
       // Non-blocking fallback
     } finally {
@@ -542,27 +554,33 @@ export function BuyerStorefront({
   const HYPERLOCAL_MAX_RADIUS_KM = 20;
 
   useEffect(() => {
-    if (!isHyperlocalSection || buyerGeo.hasCoords) return;
+    if (!isHyperlocalSection) return;
+    const cleanLoc = searchLocation.trim();
+    if (!cleanLoc && buyerGeo.hasCoords) return;
     let active = true;
-    void detectLocationSmart({
-      city: searchLocation || userProfile?.city || 'Bengaluru',
-      postalCode: userProfile?.postalCode,
-    })
-      .then((loc) => {
-        if (active && (Math.abs(loc.lat) > 0.001 || Math.abs(loc.lng) > 0.001)) {
-          setBuyerGeo({
-            lat: loc.lat,
-            lng: loc.lng,
-            label: loc.city || loc.postalCode || 'Pinned',
-            hasCoords: true,
-          });
-        }
+    const isPin = /^\d{6}$/.test(cleanLoc);
+    const timer = window.setTimeout(() => {
+      void detectLocationSmart({
+        city: isPin ? '' : cleanLoc || userProfile?.city || 'Bengaluru',
+        postalCode: isPin ? cleanLoc : userProfile?.postalCode || '',
       })
-      .catch(() => {});
+        .then((loc) => {
+          if (active && (Math.abs(loc.lat) > 0.001 || Math.abs(loc.lng) > 0.001)) {
+            setBuyerGeo({
+              lat: loc.lat,
+              lng: loc.lng,
+              label: loc.city || loc.postalCode || cleanLoc || 'Pinned',
+              hasCoords: true,
+            });
+          }
+        })
+        .catch(() => {});
+    }, cleanLoc ? 280 : 0);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [isHyperlocalSection, buyerGeo.hasCoords, searchLocation, userProfile?.city, userProfile?.postalCode]);
+  }, [isHyperlocalSection, searchLocation, userProfile?.city, userProfile?.postalCode]);
 
   const onlineSellersById = useMemo(() => {
     const map: Record<string, VendorLocationProfile> = {};
@@ -1287,20 +1305,28 @@ export function BuyerStorefront({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {buyerGeo.hasCoords && (
+                  <span className="px-2.5 py-1 bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[11px] font-mono">
+                    Pinned: {buyerGeo.label} ({buyerGeo.lat.toFixed(2)}, {buyerGeo.lng.toFixed(2)})
+                  </span>
+                )}
                 <button
                   type="button"
                   disabled={pinningGeo}
                   onClick={async () => {
                     setPinningGeo(true);
                     try {
+                      const cleanLoc = searchLocation.trim();
+                      const isPin = /^\d{6}$/.test(cleanLoc);
                       const loc = await detectLocationSmart({
-                        city: searchLocation || userProfile?.city,
-                        postalCode: userProfile?.postalCode,
+                        city: cleanLoc && !isPin ? cleanLoc : '',
+                        postalCode: isPin ? cleanLoc : '',
+                        forceGps: !cleanLoc,
                       });
                       setBuyerGeo({
                         lat: loc.lat,
                         lng: loc.lng,
-                        label: loc.city || loc.postalCode || 'Pinned',
+                        label: loc.city || loc.postalCode || cleanLoc || 'Pinned',
                         hasCoords: true,
                       });
                       if (loc.city && !searchLocation) setSearchLocation(loc.city);
@@ -1311,7 +1337,7 @@ export function BuyerStorefront({
                   className="min-h-[34px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   <MapPin className="w-3.5 h-3.5" />
-                  <span>{pinningGeo ? 'Pinning...' : 'Pin via Geoapify'}</span>
+                  <span>{pinningGeo ? 'Pinning...' : searchLocation.trim() ? 'Pin via Geoapify' : 'Pin My GPS'}</span>
                 </button>
                 <button
                   type="button"

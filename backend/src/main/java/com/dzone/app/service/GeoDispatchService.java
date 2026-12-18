@@ -16,6 +16,11 @@ import java.util.*;
 @Service
 public class GeoDispatchService {
 
+    private final java.util.concurrent.ConcurrentHashMap<String, Map<String, Object>> locateCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Map<String, Object>> routeCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final Map<String, double[]> INDIAN_CITY_COORDS = Map.ofEntries(
             Map.entry("bengaluru", new double[]{12.9716, 77.5946}),
             Map.entry("bangalore", new double[]{12.9716, 77.5946}),
@@ -86,6 +91,11 @@ public class GeoDispatchService {
             if (parts.stream().noneMatch(p -> p.contains(pin))) parts.add(pin);
         }
         String queryStr = String.join(", ", parts);
+        String cacheKey = queryStr.toLowerCase();
+        if (!cacheKey.isBlank()) {
+            Map<String, Object> cached = locateCache.get(cacheKey);
+            if (cached != null) return cached;
+        }
 
         // 1. Geoapify Forward Geocoding (Kirana, Food, Medicines, Services)
         String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
@@ -97,8 +107,8 @@ public class GeoDispatchService {
                         + java.net.URLEncoder.encode(geoapifyKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
                 java.net.HttpURLConnection http = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
                 http.setRequestProperty("Accept", "application/json");
-                http.setConnectTimeout(4000);
-                http.setReadTimeout(4000);
+                http.setConnectTimeout(2000);
+                http.setReadTimeout(2000);
                 try {
                     if (http.getResponseCode() == 200) {
                         var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(http.getInputStream());
@@ -124,6 +134,7 @@ public class GeoDispatchService {
                                 out.put("formattedAddress", formatted);
                                 out.put("source", "geoapify");
                                 out.put("label", formatted);
+                                if (!cacheKey.isBlank()) locateCache.put(cacheKey, out);
                                 return out;
                             }
                         }
@@ -678,6 +689,12 @@ public class GeoDispatchService {
             return Map.of("waypoints", List.of(), "distanceKm", 0.0, "etaMinutes", 0, "source", "none");
         }
 
+        String rCacheKey = String.format(java.util.Locale.ROOT, "%.4f,%.4f|%.4f,%.4f", fromLat, fromLng, toLat, toLng);
+        Map<String, Object> cachedRoute = routeCache.get(rCacheKey);
+        if (cachedRoute != null) {
+            return cachedRoute;
+        }
+
         String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
         if (geoapifyKey != null && !geoapifyKey.isBlank()) {
             try {
@@ -689,7 +706,7 @@ public class GeoDispatchService {
                 var req = java.net.http.HttpRequest.newBuilder()
                         .uri(java.net.URI.create(urlStr))
                         .header("Accept", "application/json")
-                        .timeout(java.time.Duration.ofSeconds(4))
+                        .timeout(java.time.Duration.ofMillis(2400))
                         .GET()
                         .build();
                 var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
@@ -724,6 +741,7 @@ public class GeoDispatchService {
                             out.put("distanceKm", distKm);
                             out.put("etaMinutes", etaMins);
                             out.put("source", "geoapify_routing");
+                            routeCache.put(rCacheKey, out);
                             return out;
                         }
                     }
@@ -746,12 +764,14 @@ public class GeoDispatchService {
             double lng = fromLng + dLng * t - curve * 0.6;
             fallbackPts.add(Map.of("lat", Math.round(lat * 1_000_000.0) / 1_000_000.0, "lng", Math.round(lng * 1_000_000.0) / 1_000_000.0));
         }
-        return Map.of(
+        Map<String, Object> fallbackOut = Map.of(
                 "waypoints", fallbackPts,
                 "distanceKm", distKm,
                 "etaMinutes", etaMins,
                 "source", "interpolated_route"
         );
+        routeCache.put(rCacheKey, fallbackOut);
+        return fallbackOut;
     }
 
     private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }

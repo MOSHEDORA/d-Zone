@@ -96,17 +96,27 @@ export async function reverseGeocodeCoordinates(
   };
 }
 
+const smartLocateCache = new Map<string, SmartDetectedLocation>();
+
 export async function detectLocationSmart(hint?: {
   city?: string;
   postalCode?: string;
   areaName?: string;
+  forceGps?: boolean;
 }): Promise<SmartDetectedLocation> {
   const hintCity = (hint?.city || '').trim();
   const hintPin = (hint?.postalCode || '').trim();
   const hintArea = (hint?.areaName || '').trim();
+  const hasTextHint = Boolean(hintCity || hintPin || hintArea);
+  const cacheKey = `${hintCity.toLowerCase()}|${hintPin.toLowerCase()}|${hintArea.toLowerCase()}`;
 
-  // 1. Try native browser GPS first, then reverse-geocode lat/lng via Google Maps Geocoding API to fill Pincode, City & Area
-  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+  if (hasTextHint && !hint?.forceGps) {
+    const hit = smartLocateCache.get(cacheKey);
+    if (hit) return hit;
+  }
+
+  // 1. Try fast browser GPS ONLY when user didn't supply a city/PIN or explicitly requested GPS
+  if ((!hasTextHint || hint?.forceGps) && typeof navigator !== 'undefined' && navigator.geolocation) {
     try {
       const gps = await new Promise<{ lat: number; lng: number }>((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(
@@ -116,7 +126,7 @@ export async function detectLocationSmart(hint?: {
               lng: Number(pos.coords.longitude.toFixed(5)),
             }),
           (err) => reject(err),
-          { enableHighAccuracy: true, timeout: 6000, maximumAge: 60000 }
+          { enableHighAccuracy: false, timeout: 2200, maximumAge: 120000 }
         );
       });
 
@@ -152,11 +162,11 @@ export async function detectLocationSmart(hint?: {
             : `Live GPS coordinates locked (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}).`,
       };
     } catch {
-      // Browser GPS blocked (common inside embedded iframes) or denied — fall back smoothly!
+      // Fall through immediately to fast Geoapify server geocode
     }
   }
 
-  // 2. Fallback: Resolve exact coordinates + official City & Pincode via server-side Google Maps Geocoding / IP locator
+  // 2. Fast Geoapify Geocoding / City Locator via backend
   const qs = new URLSearchParams();
   if (hintCity) qs.set('city', hintCity);
   if (hintPin) qs.set('postalCode', hintPin);
@@ -194,7 +204,7 @@ export async function detectLocationSmart(hint?: {
     data.label ||
     'your area';
 
-  const source = data.source || 'city_lookup';
+  const source = data.source || 'geoapify';
   const message =
     source === 'geoapify'
       ? `Location pinned via Geoapify: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`
@@ -204,7 +214,7 @@ export async function detectLocationSmart(hint?: {
           ? `Location detected via network: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`
           : `Location locked: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`;
 
-  return {
+  const result: SmartDetectedLocation = {
     lat: data.lat,
     lng: data.lng,
     city: resolvedCity,
@@ -214,6 +224,10 @@ export async function detectLocationSmart(hint?: {
     source,
     message,
   };
+  if (hasTextHint) {
+    smartLocateCache.set(cacheKey, result);
+  }
+  return result;
 }
 
 export async function detectBrowserGps(hint?: {
@@ -221,7 +235,7 @@ export async function detectBrowserGps(hint?: {
   postalCode?: string;
   areaName?: string;
 }): Promise<SmartDetectedLocation> {
-  return detectLocationSmart(hint);
+  return detectLocationSmart({ ...hint, forceGps: true });
 }
 
 export async function upsertVendorLocation(input: {

@@ -411,8 +411,18 @@ public class CommerceOpsController {
             remEta = totalEta;
         }
 
+        String ordNumUpper = trackEntity.getOrderNumber() == null ? "" : trackEntity.getOrderNumber().toUpperCase();
+        String vertical = ordNumUpper.startsWith("KRN-")
+                ? "kirana"
+                : ordNumUpper.startsWith("FOD-")
+                    ? "food"
+                    : ordNumUpper.startsWith("MED-")
+                        ? "medicines"
+                        : "others";
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
+        out.put("vertical", vertical);
         out.put("dispatchId", trackEntity.getDispatchId());
         out.put("orderId", trackEntity.getOrderId());
         out.put("orderNumber", trackEntity.getOrderNumber());

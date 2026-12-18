@@ -1918,6 +1918,8 @@ function DivineFashionsApp() {
                       firebaseUser={firebaseUser}
                       userProfile={userProfile}
                       orders={buyerOrders}
+                      serviceBookings={buyerServiceBookings}
+                      onOpenServices={() => handleSelectRole('service_buyer')}
                       onOpenAuth={() => openAuthForMode('buyer')}
                       onOpenRolePicker={handleOpenRolePicker}
                       onSwitchAccount={handleGlobalSwitchAccount}

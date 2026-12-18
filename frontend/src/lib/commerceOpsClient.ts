@@ -114,6 +114,7 @@ export async function updateDeliveryDispatchStage(
 
 export interface RealtimeOrderTrackData {
   ok: boolean;
+  vertical?: 'kirana' | 'food' | 'medicines' | 'others' | string;
   dispatchId?: string;
   orderId: string;
   orderNumber: string;

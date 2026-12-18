@@ -34,7 +34,42 @@ interface GeoapifyMapProps {
     etaMinutes?: number;
   } | null;
   initialZoom?: number;
+  isCourierRoute?: boolean;
   heightClassName?: string;
+}
+
+function computeFitZoom(
+  points: Array<{ lat: number; lng: number }>,
+  width: number,
+  height: number,
+  fallbackZoom: number
+): number {
+  const valid = points.filter((p) => isValidCoord(p.lat, p.lng));
+  if (valid.length < 2) return fallbackZoom;
+  let minLat = valid[0].lat;
+  let maxLat = valid[0].lat;
+  let minLng = valid[0].lng;
+  let maxLng = valid[0].lng;
+  for (const p of valid) {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lng < minLng) minLng = p.lng;
+    if (p.lng > maxLng) maxLng = p.lng;
+  }
+  const latSpan = maxLat - minLat;
+  const lngSpan = maxLng - minLng;
+  if (latSpan < 0.002 && lngSpan < 0.002) return Math.max(fallbackZoom, 13);
+
+  for (let z = 15; z >= 4; z -= 1) {
+    const pMin = latLngToWorldPx(maxLat, minLng, z);
+    const pMax = latLngToWorldPx(minLat, maxLng, z);
+    const pxW = Math.abs(pMax.x - pMin.x);
+    const pxH = Math.abs(pMax.y - pMin.y);
+    if (pxW <= Math.max(120, width * 0.68) && pxH <= Math.max(120, height * 0.64)) {
+      return z;
+    }
+  }
+  return 4;
 }
 
 const TILE_SIZE = 256;
@@ -75,11 +110,12 @@ export function GeoapifyMap({
   routePath,
   riderPosition = null,
   initialZoom = 12,
+  isCourierRoute = false,
   heightClassName = 'h-[360px] sm:h-[430px]',
 }: GeoapifyMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 640, height: 400 });
-  const [zoom, setZoom] = useState(initialZoom);
+  const [manualZoom, setManualZoom] = useState<number | null>(null);
   const [tileErrors, setTileErrors] = useState(0);
 
   const selectedPin = useMemo(
@@ -87,12 +123,41 @@ export function GeoapifyMap({
     [markers, selectedMarkerId]
   );
 
+  const allBoundsPoints = useMemo(() => {
+    const pts: Array<{ lat: number; lng: number }> = [];
+    if (hasBuyerCoords && isValidCoord(centerLat, centerLng)) {
+      pts.push({ lat: centerLat, lng: centerLng });
+    }
+    if (routePath) {
+      for (const p of routePath) {
+        if (isValidCoord(p.lat, p.lng)) pts.push(p);
+      }
+    }
+    if (riderPosition && isValidCoord(riderPosition.lat, riderPosition.lng)) {
+      pts.push({ lat: riderPosition.lat, lng: riderPosition.lng });
+    }
+    for (const m of markers) {
+      if (isValidCoord(m.lat, m.lng)) pts.push({ lat: m.lat, lng: m.lng });
+    }
+    return pts;
+  }, [hasBuyerCoords, centerLat, centerLng, routePath, riderPosition, markers]);
+
   const effectiveCenter = useMemo(() => {
     if (routePath && routePath.length >= 2 && hasBuyerCoords && isValidCoord(centerLat, centerLng)) {
-      const startPt = routePath[0];
+      let minLat = centerLat;
+      let maxLat = centerLat;
+      let minLng = centerLng;
+      let maxLng = centerLng;
+      for (const p of routePath) {
+        if (!isValidCoord(p.lat, p.lng)) continue;
+        if (p.lat < minLat) minLat = p.lat;
+        if (p.lat > maxLat) maxLat = p.lat;
+        if (p.lng < minLng) minLng = p.lng;
+        if (p.lng > maxLng) maxLng = p.lng;
+      }
       return {
-        lat: (startPt.lat + centerLat) / 2,
-        lng: (startPt.lng + centerLng) / 2,
+        lat: (minLat + maxLat) / 2,
+        lng: (minLng + maxLng) / 2,
       };
     }
     if (selectedPin) return { lat: selectedPin.lat, lng: selectedPin.lng };
@@ -103,6 +168,18 @@ export function GeoapifyMap({
     if (firstValid) return { lat: firstValid.lat, lng: firstValid.lng };
     return appConfig.maps.defaultCenter;
   }, [routePath, selectedPin, hasBuyerCoords, centerLat, centerLng, markers]);
+
+  const fitZoom = useMemo(
+    () => computeFitZoom(allBoundsPoints, size.width, size.height, initialZoom),
+    [allBoundsPoints, size.width, size.height, initialZoom]
+  );
+
+  const boundsKey = `${routePath?.length || 0}-${hasBuyerCoords ? centerLat.toFixed(2) : 'x'}-${markers.length}`;
+  useEffect(() => {
+    setManualZoom(null);
+  }, [boundsKey]);
+
+  const zoom = manualZoom ?? fitZoom;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -251,7 +328,8 @@ export function GeoapifyMap({
             <div className="relative flex items-center justify-center">
               <span className="absolute w-10 h-10 rounded-full bg-[#EA580C]/30 animate-ping" />
               <span className="w-8 h-8 rounded-full bg-[#EA580C] text-white border-2 border-white shadow-lg flex items-center justify-center">
-                <Bike className="w-4 h-4" />
+                <Bike className={`w-4 h-4 ${isCourierRoute ? 'hidden' : ''}`} />
+                {isCourierRoute && <LocateFixed className="w-4 h-4" />}
               </span>
             </div>
           </div>
@@ -321,7 +399,7 @@ export function GeoapifyMap({
       <div className="absolute top-3 right-3 z-30 flex flex-col bg-white border border-[#DCD5CA] shadow-md">
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.min(16, z + 1))}
+          onClick={() => setManualZoom((z) => Math.min(16, (z ?? fitZoom) + 1))}
           aria-label="Zoom in map"
           className="w-8 h-8 flex items-center justify-center text-[#171514] hover:bg-[#FAF9F7] border-b border-[#EFECE6] cursor-pointer"
         >
@@ -329,7 +407,7 @@ export function GeoapifyMap({
         </button>
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(10, z - 1))}
+          onClick={() => setManualZoom((z) => Math.max(3, (z ?? fitZoom) - 1))}
           aria-label="Zoom out map"
           className="w-8 h-8 flex items-center justify-center text-[#171514] hover:bg-[#FAF9F7] border-b border-[#EFECE6] cursor-pointer"
         >
@@ -337,7 +415,7 @@ export function GeoapifyMap({
         </button>
         <button
           type="button"
-          onClick={() => setZoom(12)}
+          onClick={() => setManualZoom(null)}
           aria-label="Reset map zoom"
           className="w-8 h-8 flex items-center justify-center text-[#9E1B32] hover:bg-[#FAF9F7] cursor-pointer"
         >

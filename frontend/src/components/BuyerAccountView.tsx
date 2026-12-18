@@ -6,6 +6,7 @@ import {
   Check,
   HeartPulse,
   LogOut,
+  MapPin,
   MessageSquare,
   Navigation,
   Package,
@@ -15,6 +16,8 @@ import {
   Star,
   Truck,
   User as UserIcon,
+  UtensilsCrossed,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -41,6 +44,7 @@ import type {
   OrderStatus,
   ReturnReplacementRequest,
   ReturnRequestStatus,
+  ServiceBooking,
   UserProfile,
 } from '../types';
 import { CancelOrderModal } from './CancelOrderModal';
@@ -64,6 +68,8 @@ interface BuyerAccountViewProps {
   firebaseUser: User | null;
   userProfile: UserProfile | null;
   orders: Order[];
+  serviceBookings?: ServiceBooking[];
+  onOpenServices?: () => void;
   onOpenAuth: () => void;
   onOpenRolePicker: () => void;
   onSwitchAccount: () => Promise<void>;
@@ -135,10 +141,22 @@ function resolveEffectiveOrderStatus(
   return order.status;
 }
 
+function resolveOrderVerticalKey(orderNumber?: string): 'kirana' | 'food' | 'medicines' | 'others' {
+  const num = (orderNumber || '').trim().toUpperCase();
+  if (num.startsWith('KRN-')) return 'kirana';
+  if (num.startsWith('FOD-')) return 'food';
+  if (num.startsWith('MED-')) return 'medicines';
+  return 'others';
+}
+
+type OrderVerticalFilter = 'all' | 'kirana' | 'food' | 'medicines' | 'services' | 'others';
+
 export function BuyerAccountView({
   firebaseUser,
   userProfile,
   orders,
+  serviceBookings = [],
+  onOpenServices,
   onOpenAuth,
   onOpenRolePicker,
   onSwitchAccount,
@@ -153,6 +171,7 @@ export function BuyerAccountView({
     }
     return 'orders';
   });
+  const [orderVerticalFilter, setOrderVerticalFilter] = useState<OrderVerticalFilter>('all');
   useEffect(() => {
     writePersistedWorkspaceTab('buyerAccountTab', activeTab);
   }, [activeTab]);
@@ -451,7 +470,7 @@ export function BuyerAccountView({
           {[
             {
               id: 'orders' as const,
-              label: `My Orders (${orders.length + assistedOrders.length})`,
+              label: `My Orders (${orders.length + assistedOrders.length + serviceBookings.length})`,
               icon: Package,
             },
             {
@@ -505,24 +524,149 @@ export function BuyerAccountView({
       <AnimatePresence mode="wait">
         {activeTab === 'orders' ? (
           <GlossyViewTransition key="buyer-orders-tab" sweep={false}>
-            {orders.length === 0 && assistedOrders.length === 0 ? (
+            {orders.length === 0 && assistedOrders.length === 0 && serviceBookings.length === 0 ? (
               <div className="bg-white border border-[#E7E3DC] py-14 sm:py-16 px-6 text-center">
                 <Package className="w-10 h-10 text-[#C5BCB0] mx-auto mb-3 stroke-[1.4]" />
                 <h2 className="text-2xl font-semibold text-[#171514] mb-2">No orders placed yet</h2>
                 <p className="text-sm text-[#6A625A]">
-                  Orders placed directly or confirmed via Medicine &amp; Kirana Support appear here
-                  with live Delivery Boy tracking, reviews, and refund/replacement actions.
+                  Kirana, Food, Medicines, Services, and Marketplace orders appear here with live
+                  route tracking, reviews, and refund/replacement actions.
                 </p>
               </div>
-            ) : (
+            ) : (() => {
+              const verticalCounts = {
+                all: orders.length + assistedOrders.length + serviceBookings.length,
+                kirana:
+                  orders.filter((o) => resolveOrderVerticalKey(o.orderNumber) === 'kirana').length +
+                  assistedOrders.filter((a) => a.desk === 'kirana').length,
+                food: orders.filter((o) => resolveOrderVerticalKey(o.orderNumber) === 'food').length,
+                medicines:
+                  orders.filter((o) => resolveOrderVerticalKey(o.orderNumber) === 'medicines').length +
+                  assistedOrders.filter((a) => a.desk === 'medicines').length,
+                services: serviceBookings.length,
+                others: orders.filter((o) => resolveOrderVerticalKey(o.orderNumber) === 'others').length,
+              };
+
+              const visibleAssistedOrders = assistedOrders.filter((a) => {
+                if (orderVerticalFilter === 'all') return true;
+                return orderVerticalFilter === a.desk;
+              });
+
+              const visibleStoreOrders = orders.filter((o) => {
+                if (orderVerticalFilter === 'all') return true;
+                return resolveOrderVerticalKey(o.orderNumber) === orderVerticalFilter;
+              });
+
+              const visibleServiceBookings =
+                orderVerticalFilter === 'all' || orderVerticalFilter === 'services'
+                  ? serviceBookings
+                  : [];
+
+              return (
               <div className="space-y-4 sm:space-y-5">
-                {assistedOrders.length > 0 && (
+                {/* Separate Medicine, Food, Kirana, Service & Marketplace Order Tabs */}
+                <div className="bg-white border border-[#E7E3DC] p-3 flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'All Orders', count: verticalCounts.all, icon: Package },
+                      { id: 'kirana', label: 'Kirana (KRN-)', count: verticalCounts.kirana, icon: ShoppingBasket },
+                      { id: 'food', label: 'Food (FOD-)', count: verticalCounts.food, icon: UtensilsCrossed },
+                      { id: 'medicines', label: 'Medicines (MED-)', count: verticalCounts.medicines, icon: HeartPulse },
+                      { id: 'services', label: 'Services (SRV-)', count: verticalCounts.services, icon: Wrench },
+                      { id: 'others', label: 'Marketplace (MKT-)', count: verticalCounts.others, icon: Package },
+                    ] as const
+                  ).map((vTab) => {
+                    const VIcon = vTab.icon;
+                    const isActive = orderVerticalFilter === vTab.id;
+                    return (
+                      <button
+                        key={vTab.id}
+                        type="button"
+                        onClick={() => setOrderVerticalFilter(vTab.id)}
+                        className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-[#171514] border-[#171514] text-white'
+                            : 'bg-[#FAF9F7] border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
+                        }`}
+                      >
+                        <VIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{vTab.label}</span>
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-mono ${
+                            isActive ? 'bg-white/20 text-white' : 'bg-white border border-[#E7E3DC]'
+                          }`}
+                        >
+                          {vTab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {visibleAssistedOrders.length === 0 &&
+                  visibleStoreOrders.length === 0 &&
+                  visibleServiceBookings.length === 0 && (
+                    <div className="bg-white border border-[#E7E3DC] p-8 text-center text-xs text-[#6A625A]">
+                      No orders in this category yet.
+                    </div>
+                  )}
+
+                {visibleServiceBookings.length > 0 && (
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#1D4ED8]">
+                      Home &amp; Local Service Bookings ({visibleServiceBookings.length})
+                    </p>
+                    {visibleServiceBookings.map((sb) => (
+                      <GlossySurface key={sb.bookingId} className="bg-white border border-[#E7E3DC] p-4 sm:p-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[#F2EFE9] text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-[#1D4ED8]">
+                              {sb.bookingNumber || sb.bookingId}
+                            </span>
+                            <span>·</span>
+                            <span className="font-medium text-[#171514]">{sb.category}</span>
+                            <span>·</span>
+                            <span className="text-[#6A625A]">{sb.scheduledDate} · {sb.scheduledSlot}</span>
+                          </div>
+                          <span className="px-2 py-0.5 text-[11px] font-semibold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] uppercase">
+                            {sb.status}
+                          </span>
+                        </div>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                          <div>
+                            <p className="text-sm font-semibold text-[#171514]">{sb.serviceTitle}</p>
+                            <p className="text-[#6A625A] mt-0.5 inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-[#9E1B32]" />
+                              {sb.serviceAddress}, {sb.city} {sb.postalCode}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="text-base font-semibold font-mono text-[#171514]">
+                              {formatINR(sb.price)}
+                            </span>
+                            {onOpenServices && (
+                              <button
+                                type="button"
+                                onClick={onOpenServices}
+                                className="min-h-[36px] px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-medium cursor-pointer"
+                              >
+                                Track in Services Hub
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </GlossySurface>
+                    ))}
+                  </div>
+                )}
+
+                {visibleAssistedOrders.length > 0 && (
                   <div className="space-y-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#9E1B32]">
-                      Medicine &amp; Kirana Support-Confirmed Orders ({assistedOrders.length})
+                      Medicine &amp; Kirana Desk Orders ({visibleAssistedOrders.length})
                     </p>
 
-                    {assistedOrders.map((aOrder, index) => {
+                    {visibleAssistedOrders.map((aOrder, index) => {
                       const stepIdx = ASSISTED_TIMELINE_STEPS.indexOf(aOrder.status);
                       const isCancelled = aOrder.status === 'cancelled';
                       const isMedicine = aOrder.desk === 'medicines';
@@ -726,13 +870,13 @@ export function BuyerAccountView({
                   </div>
                 )}
 
-                {orders.length > 0 && assistedOrders.length > 0 && (
+                {visibleStoreOrders.length > 0 && (visibleAssistedOrders.length > 0 || visibleServiceBookings.length > 0) && (
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6A625A] pt-2">
-                    Marketplace Storefront Orders ({orders.length})
+                    Storefront &amp; Hyperlocal Orders ({visibleStoreOrders.length})
                   </p>
                 )}
 
-                {orders.map((order, index) => {
+                {visibleStoreOrders.map((order, index) => {
                   const dispatch = dispatchByOrderId[order.orderId];
                   const effectiveStatus = resolveEffectiveOrderStatus(order, dispatch);
                   const stepIdx = TIMELINE_STEPS.indexOf(effectiveStatus);
@@ -1037,7 +1181,8 @@ export function BuyerAccountView({
                   );
                 })}
               </div>
-            )}
+              );
+            })()}
           </GlossyViewTransition>
         ) : activeTab === 'returns' ? (
           <GlossyViewTransition key="buyer-returns-tab" sweep={false}>

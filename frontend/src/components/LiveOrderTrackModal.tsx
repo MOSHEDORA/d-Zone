@@ -1,5 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { Bike, CheckCircle2, Clock, MapPin, Navigation, RefreshCw, Store, X } from 'lucide-react';
+import {
+  Bike,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Navigation,
+  RefreshCw,
+  Store,
+  Truck,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchRealtimeOrderTrack, type RealtimeOrderTrackData } from '../lib/commerceOpsClient';
 import { subscribeRealtimeTopic } from '../lib/firebase';
@@ -39,10 +49,12 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
   }, [orderRef]);
 
   useEffect(() => {
-    if (!orderRef) {
-      setData(null);
-      return;
-    }
+    // Clear previous order immediately so switching e.g. from Food -> Handloom Saree never shows stale Food data
+    setData(null);
+    setError('');
+    setPulsePhase(0);
+    if (!orderRef) return;
+
     void loadTrack();
     const unsubRealtime = subscribeRealtimeTopic(['delivery', 'orders'], () => void loadTrack());
     const poll = window.setInterval(() => {
@@ -54,7 +66,7 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
     };
   }, [orderRef, loadTrack]);
 
-  // Smooth rider micro-movement along active route while in transit (if no manual recent GPS push)
+  // Smooth live progress animation along active route while in transit
   useEffect(() => {
     if (!orderRef || !data) return;
     if (data.stage === 'delivered' || data.stage === 'placed') return;
@@ -64,14 +76,46 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
     return () => window.clearInterval(t);
   }, [orderRef, data]);
 
+  const isHyperlocal = useMemo(() => {
+    if (!data) return true;
+    if (data.vertical === 'kirana' || data.vertical === 'food' || data.vertical === 'medicines') {
+      return true;
+    }
+    if (data.vertical === 'others') return false;
+    return Boolean(data.sameDayDelivery);
+  }, [data]);
+
+  const verticalBadge = useMemo(() => {
+    const v = data?.vertical || 'others';
+    if (v === 'kirana') return 'KIRANA EXPRESS';
+    if (v === 'food') return 'FOOD DELIVERY';
+    if (v === 'medicines') return 'PHARMACY URGENT';
+    return 'MARKETPLACE COURIER';
+  }, [data?.vertical]);
+
+  const etaDisplayText = useMemo(() => {
+    if (!data) return '';
+    if (data.stage === 'delivered') return 'Delivered';
+    if (isHyperlocal) {
+      return `~${data.etaMinutes} mins (${data.remainingDistanceKm.toFixed(1)} km left)`;
+    }
+    if (data.remainingDistanceKm > 60) {
+      const estDays = Math.max(2, Math.min(6, Math.ceil(data.remainingDistanceKm / 350)));
+      return `${data.deliverySla || `Delivery in ${estDays} Days`} · ${Math.round(data.remainingDistanceKm)} km route`;
+    }
+    return `~${data.etaMinutes} mins (${data.remainingDistanceKm.toFixed(1)} km left)`;
+  }, [data, isHyperlocal]);
+
   const effectiveRiderPos = useMemo(() => {
     if (!data) return null;
+    const fallbackLabel = isHyperlocal ? 'Delivery Rider' : 'Courier Hub';
+    const etaChip = isHyperlocal ? data.etaMinutes : undefined;
     if (data.lastLocationUpdatedAt || !data.waypoints || data.waypoints.length < 3) {
       return {
         lat: data.riderLat,
         lng: data.riderLng,
-        label: data.deliveryBoyName || 'Delivery Partner',
-        etaMinutes: data.etaMinutes,
+        label: data.deliveryBoyName || fallbackLabel,
+        etaMinutes: etaChip,
       };
     }
     if (data.stage === 'taken' || data.stage === 'picked') {
@@ -85,17 +129,17 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
       return {
         lat: pt.lat,
         lng: pt.lng,
-        label: data.deliveryBoyName || 'Rider En Route',
-        etaMinutes: data.etaMinutes,
+        label: data.deliveryBoyName || (isHyperlocal ? 'Rider En Route' : 'Transit En Route'),
+        etaMinutes: etaChip,
       };
     }
     return {
       lat: data.riderLat,
       lng: data.riderLng,
-      label: data.stage === 'delivered' ? 'Delivered' : data.deliveryBoyName || 'At Store',
-      etaMinutes: data.etaMinutes,
+      label: data.stage === 'delivered' ? 'Delivered' : data.deliveryBoyName || `At ${data.storeName}`,
+      etaMinutes: etaChip,
     };
-  }, [data, pulsePhase]);
+  }, [data, pulsePhase, isHyperlocal]);
 
   const stageIdx = useMemo(() => {
     if (!data) return 0;
@@ -106,15 +150,21 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
   }, [data]);
 
   const headlineText = useMemo(() => {
-    if (!data) return 'Loading Live Route...';
+    if (!data) return 'Fetching Real-Time Route...';
     if (data.stage === 'delivered') return 'Delivered at Your Doorstep';
     if (data.stage === 'taken' || data.stage === 'out_for_delivery' || data.stage === 'shipped') {
-      return `On the way · Arriving in ${data.etaMinutes} mins`;
+      return isHyperlocal
+        ? `On the way · Arriving in ${data.etaMinutes} mins`
+        : `In Transit · ${etaDisplayText}`;
     }
-    if (data.stage === 'picked') return `Rider Picked Up · ${data.etaMinutes} mins away`;
-    if (data.stage === 'ready_for_pickup') return `Order Packed · Rider arriving at store (${data.etaMinutes} mins)`;
-    return `Preparing Order at ${data.storeName}`;
-  }, [data]);
+    if (data.stage === 'picked') {
+      return isHyperlocal ? `Rider Picked Up · ${data.etaMinutes} mins away` : 'Picked Up by Courier Partner';
+    }
+    if (data.stage === 'ready_for_pickup') {
+      return isHyperlocal ? `Order Packed · Rider arriving (${data.etaMinutes} mins)` : 'Packed · Awaiting Dispatch Pickup';
+    }
+    return `Preparing "${data.productTitle}" at ${data.storeName}`;
+  }, [data, isHyperlocal, etaDisplayText]);
 
   return (
     <AnimatePresence>
@@ -135,13 +185,13 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 w-full max-w-3xl bg-white border border-[#E7E3DC] shadow-2xl max-h-[92dvh] overflow-y-auto"
           >
-            {/* Zomato / Swiggy Dark Crimson Live Header */}
-            <div className="bg-gradient-to-r from-[#171514] via-[#2C1419] to-[#9E1B32] text-white px-5 py-4 flex items-start justify-between gap-3">
+            {/* Header */}
+            <div className="bg-gradient-to-r from-[#171514] via-[#2C1419] to-[#9E1B32] text-white px-4 sm:px-5 py-4 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#E8D5B0]">
                   <span className="inline-flex items-center gap-1">
                     <Navigation className="w-3.5 h-3.5" />
-                    LIVE ROUTE TRACKING
+                    {verticalBadge}
                   </span>
                   {data && (
                     <>
@@ -153,10 +203,10 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     </>
                   )}
                 </div>
-                <h2 className="text-lg sm:text-xl font-semibold mt-1">{headlineText}</h2>
+                <h2 className="text-lg sm:text-xl font-semibold mt-1 line-clamp-2">{headlineText}</h2>
                 {data && (
                   <p className="text-xs text-white/80 mt-0.5 truncate">
-                    {data.productTitle} · Distance: {data.remainingDistanceKm.toFixed(1)} km remaining
+                    {data.productTitle} · Distance: {Number(data.remainingDistanceKm || 0).toFixed(1)} km
                     {data.deliverySla ? ` · ${data.deliverySla}` : ''}
                   </p>
                 )}
@@ -197,9 +247,10 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     centerLat={data.dropLat}
                     centerLng={data.dropLng}
                     hasBuyerCoords={true}
-                    buyerLabel={data.shippingCity || 'You'}
+                    buyerLabel={data.shippingCity || 'Drop'}
                     routePath={data.waypoints}
                     riderPosition={effectiveRiderPos}
+                    isCourierRoute={!isHyperlocal}
                     initialZoom={13}
                     heightClassName="h-[min(42dvh,360px)] min-h-[240px]"
                     markers={[
@@ -214,14 +265,14 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     ]}
                   />
                   <div className="px-3 py-2 bg-[#FAF9F7] border-t border-[#E7E3DC] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#57524C]">
-                    <span className="inline-flex items-center gap-3">
+                    <span className="inline-flex flex-wrap items-center gap-3">
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#047857] inline-block" />
-                        Pickup Store
+                        Seller Pickup
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#EA580C] inline-block" />
-                        Rider Live
+                        {isHyperlocal ? 'Rider Live' : 'Courier Transit'}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#9E1B32] inline-block" />
@@ -261,14 +312,21 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                   <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1">
                     <p className="font-semibold text-[#171514] inline-flex items-center gap-1.5">
                       <Store className="w-3.5 h-3.5 text-[#047857]" />
-                      Pickup &amp; Delivery Partner
+                      {isHyperlocal ? 'Pickup & Delivery Rider' : 'Seller & Dispatch Partner'}
                     </p>
                     <p className="text-[#4A453F]">From: {data.storeName}</p>
                     <p className="text-[#4A453F] inline-flex items-center gap-1">
-                      <Bike className="w-3.5 h-3.5 text-[#EA580C]" />
-                      Rider:{' '}
+                      {isHyperlocal ? (
+                        <Bike className="w-3.5 h-3.5 text-[#EA580C]" />
+                      ) : (
+                        <Truck className="w-3.5 h-3.5 text-[#EA580C]" />
+                      )}
+                      {isHyperlocal ? 'Rider: ' : 'Carrier: '}
                       <strong>
-                        {data.deliveryBoyName || 'Assigning nearest rider partner...'}
+                        {data.deliveryBoyName ||
+                          (isHyperlocal
+                            ? 'Assigning nearest rider partner...'
+                            : 'Awaiting seller pack & carrier pickup')}
                       </strong>
                     </p>
                     {data.deliveryNote && (
@@ -279,7 +337,7 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                   <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1">
                     <p className="font-semibold text-[#171514] inline-flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-[#9E1B32]" />
-                      Drop Location &amp; Live ETA
+                      Drop Location &amp; ETA
                     </p>
                     <p className="text-[#4A453F]">
                       {data.shippingAddress}, {data.shippingCity} {data.shippingPostalCode}
@@ -293,9 +351,7 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                       ) : (
                         <>
                           <Clock className="w-3.5 h-3.5 text-[#9E1B32]" />
-                          <span>
-                            ETA ~{data.etaMinutes} mins ({data.remainingDistanceKm.toFixed(1)} km left)
-                          </span>
+                          <span>{etaDisplayText}</span>
                         </>
                       )}
                     </p>
