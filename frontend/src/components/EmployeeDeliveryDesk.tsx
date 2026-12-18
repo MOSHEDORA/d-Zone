@@ -17,6 +17,7 @@ import {
   updateDeliveryDispatchStage,
 } from '../lib/commerceOpsClient';
 import { formatINR } from '../lib/format';
+import { detectBrowserGps } from '../lib/geoDispatchClient';
 import type {
   DeliveryDispatchRecord,
   DeliveryDispatchStage,
@@ -204,18 +205,13 @@ export function EmployeeDeliveryDesk({
     try {
       let nextLat = 0;
       let nextLng = 0;
-      if (typeof navigator !== 'undefined' && navigator.geolocation) {
-        try {
-          const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, {
-              enableHighAccuracy: true,
-              timeout: 4500,
-            });
-          });
-          nextLat = pos.coords.latitude;
-          nextLng = pos.coords.longitude;
-        } catch {
-          // Fallback: advance smoothly toward customer drop coordinates along live route
+      try {
+        const gps = await detectBrowserGps();
+        nextLat = gps.lat;
+        nextLng = gps.lng;
+      } catch (gpsErr) {
+        if (gpsErr instanceof Error && gpsErr.message.toLowerCase().includes('permission is blocked')) {
+          onNotify(gpsErr.message);
         }
       }
       if (Math.abs(nextLat) < 0.001 && dispatch.dropLat && dispatch.pickupLat) {

@@ -15,6 +15,7 @@ import {
   Laptop,
   LayoutGrid,
   Loader2,
+  LocateFixed,
   MapPin,
   Minus,
   Paperclip,
@@ -42,8 +43,11 @@ import {
   type PythonSmartSearchResponse,
 } from '../lib/pyModelClient';
 import {
+  detectBrowserGps,
   detectLocationSmart,
   fetchOnlineGeoVendors,
+  getLocationPermissionState,
+  type LocationPermissionState,
 } from '../lib/geoDispatchClient';
 import { haversineKm } from '../lib/serviceEngine';
 import {
@@ -320,19 +324,58 @@ export function BuyerStorefront({
     lng: number;
     label: string;
     hasCoords: boolean;
-  }>({ lat: 12.9716, lng: 77.5946, label: userProfile?.city || 'Bengaluru', hasCoords: false });
+    fromGps?: boolean;
+  }>({ lat: 12.9716, lng: 77.5946, label: userProfile?.city || 'Bengaluru', hasCoords: false, fromGps: false });
+  const [gpsPermission, setGpsPermission] = useState<LocationPermissionState>('prompt');
+  const [gpsErrorMsg, setGpsErrorMsg] = useState('');
   const [showVerticalGeoMap, setShowVerticalGeoMap] = useState(true);
   const [selectedMapSellerId, setSelectedMapSellerId] = useState<string | null>(null);
   const [pinningGeo, setPinningGeo] = useState(false);
   const [sellerSearchQuery, setSellerSearchQuery] = useState('');
   const [selectedSellerFilterId, setSelectedSellerFilterId] = useState<string | null>(null);
   const heroRef = useRef<HTMLElement | null>(null);
+  const skipNextSearchLocGeocodeRef = useRef(false);
 
   useEffect(() => {
     void fetchOnlineGeoVendors('seller')
       .then((list) => setOnlineSellers(list))
       .catch(() => {});
+    void getLocationPermissionState().then(setGpsPermission);
   }, [storefrontSection]);
+
+  const handleUseBrowserGps = async () => {
+    setPinningGeo(true);
+    setGpsErrorMsg('');
+    try {
+      const loc = await detectBrowserGps({
+        city: searchLocation.trim() && !/^\d{6}$/.test(searchLocation.trim()) ? searchLocation.trim() : '',
+        postalCode: /^\d{6}$/.test(searchLocation.trim()) ? searchLocation.trim() : '',
+      });
+      const label = loc.city || loc.areaName || loc.postalCode || 'My GPS';
+      setBuyerGeo({
+        lat: loc.lat,
+        lng: loc.lng,
+        label,
+        hasCoords: true,
+        fromGps: true,
+      });
+      if (loc.city || loc.postalCode) {
+        skipNextSearchLocGeocodeRef.current = true;
+        setSearchLocation(loc.city || loc.postalCode);
+      }
+      setGpsPermission('granted');
+    } catch (err) {
+      const perm = await getLocationPermissionState();
+      setGpsPermission(perm);
+      setGpsErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Unable to access GPS. Allow browser Location permission and try again.'
+      );
+    } finally {
+      setPinningGeo(false);
+    }
+  };
 
   useEffect(() => {
     setSearchQuery('');
@@ -577,8 +620,12 @@ export function BuyerStorefront({
 
   useEffect(() => {
     if (!isHyperlocalSection) return;
+    if (skipNextSearchLocGeocodeRef.current) {
+      skipNextSearchLocGeocodeRef.current = false;
+      return;
+    }
     const cleanLoc = searchLocation.trim();
-    if (!cleanLoc && buyerGeo.hasCoords) return;
+    if ((!cleanLoc && buyerGeo.hasCoords) || buyerGeo.fromGps) return;
     let active = true;
     const isPin = /^\d{6}$/.test(cleanLoc);
     const timer = window.setTimeout(() => {
@@ -1061,15 +1108,46 @@ export function BuyerStorefront({
             />
 
             <AutocompleteInput
-              wrapperClassName="md:w-44"
+              wrapperClassName="md:w-48"
               value={searchLocation}
-              onChange={(val) => setSearchLocation(val)}
+              onChange={(val) => {
+                setSearchLocation(val);
+                if (buyerGeo.fromGps) {
+                  setBuyerGeo((prev) => ({ ...prev, fromGps: false }));
+                }
+              }}
               suggestions={locationSuggestions}
               maxVisible={8}
               leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
+              rightSlot={
+                <button
+                  type="button"
+                  disabled={pinningGeo}
+                  onClick={() => void handleUseBrowserGps()}
+                  title={
+                    gpsPermission === 'denied'
+                      ? 'Location blocked in browser — click lock icon in address bar to Allow'
+                      : 'Use Current Browser GPS Location'
+                  }
+                  aria-label="Use current browser GPS location"
+                  className={`p-1 rounded-md transition-colors cursor-pointer disabled:opacity-50 ${
+                    gpsPermission === 'denied'
+                      ? 'text-[#DC2626] hover:bg-[#FEE2E2]'
+                      : buyerGeo.fromGps
+                        ? 'text-[#047857] hover:bg-[#ECFDF5]'
+                        : 'text-[#6A625A] hover:text-[#9E1B32] hover:bg-[#FAF6F0]'
+                  }`}
+                >
+                  {pinningGeo ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <LocateFixed className="w-4 h-4" />
+                  )}
+                </button>
+              }
               placeholder="City or PIN"
               ariaLabel="City or PIN for nearby sellers"
-              className="w-full min-h-[48px] pl-10 pr-3 py-2.5 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#171514] focus:outline-none"
+              className="w-full min-h-[48px] pl-10 pr-9 py-2.5 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#171514] focus:outline-none"
             />
 
             <button
@@ -1239,38 +1317,70 @@ export function BuyerStorefront({
               <div className="flex flex-wrap items-center gap-2">
                 {buyerGeo.hasCoords && (
                   <span className="px-2.5 py-1 bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[11px] font-mono">
-                    Pinned: {buyerGeo.label} ({buyerGeo.lat.toFixed(2)}, {buyerGeo.lng.toFixed(2)})
+                    {buyerGeo.fromGps ? 'GPS' : 'Pinned'}: {buyerGeo.label} ({buyerGeo.lat.toFixed(2)}, {buyerGeo.lng.toFixed(2)})
                   </span>
                 )}
+                <span
+                  className={`px-2 py-1 text-[10px] font-semibold border ${
+                    gpsPermission === 'granted'
+                      ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                      : gpsPermission === 'denied' || gpsPermission === 'insecure'
+                        ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
+                        : 'bg-[#FAF9F7] text-[#6A625A] border-[#E7E3DC]'
+                  }`}
+                >
+                  {gpsPermission === 'granted'
+                    ? 'Location Allowed'
+                    : gpsPermission === 'denied'
+                      ? 'Location Blocked'
+                      : gpsPermission === 'insecure'
+                        ? 'Needs HTTPS/localhost'
+                        : 'Click Use My GPS'}
+                </span>
                 <button
                   type="button"
                   disabled={pinningGeo}
-                  onClick={async () => {
-                    setPinningGeo(true);
-                    try {
-                      const cleanLoc = searchLocation.trim();
-                      const isPin = /^\d{6}$/.test(cleanLoc);
-                      const loc = await detectLocationSmart({
-                        city: cleanLoc && !isPin ? cleanLoc : '',
-                        postalCode: isPin ? cleanLoc : '',
-                        forceGps: !cleanLoc,
-                      });
-                      setBuyerGeo({
-                        lat: loc.lat,
-                        lng: loc.lng,
-                        label: loc.city || loc.postalCode || cleanLoc || 'Pinned',
-                        hasCoords: true,
-                      });
-                      if (loc.city && !searchLocation) setSearchLocation(loc.city);
-                    } finally {
-                      setPinningGeo(false);
-                    }
-                  }}
-                  className="min-h-[34px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  onClick={() => void handleUseBrowserGps()}
+                  className="min-h-[34px] px-3 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>{pinningGeo ? 'Pinning...' : searchLocation.trim() ? 'Pin via Geoapify' : 'Pin My GPS'}</span>
+                  <LocateFixed className="w-3.5 h-3.5" />
+                  <span>{pinningGeo ? 'Detecting GPS...' : 'Use My GPS'}</span>
                 </button>
+                {searchLocation.trim() && (
+                  <button
+                    type="button"
+                    disabled={pinningGeo}
+                    onClick={async () => {
+                      setPinningGeo(true);
+                      setGpsErrorMsg('');
+                      try {
+                        const cleanLoc = searchLocation.trim();
+                        const isPin = /^\d{6}$/.test(cleanLoc);
+                        const loc = await detectLocationSmart({
+                          city: !isPin ? cleanLoc : '',
+                          postalCode: isPin ? cleanLoc : '',
+                        });
+                        setBuyerGeo({
+                          lat: loc.lat,
+                          lng: loc.lng,
+                          label: loc.city || loc.postalCode || cleanLoc || 'Pinned',
+                          hasCoords: true,
+                          fromGps: false,
+                        });
+                      } catch (err) {
+                        setGpsErrorMsg(
+                          err instanceof Error ? err.message : 'Unable to geocode location.'
+                        );
+                      } finally {
+                        setPinningGeo(false);
+                      }
+                    }}
+                    className="min-h-[34px] px-3 bg-[#171514] hover:bg-[#3A3531] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Pin City</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowVerticalGeoMap((v) => !v)}
@@ -1280,6 +1390,19 @@ export function BuyerStorefront({
                 </button>
               </div>
             </div>
+
+            {gpsErrorMsg && (
+              <div className="px-4 sm:px-5 py-2.5 bg-[#FFF1F2] border-b border-[#FECDD3] text-xs text-[#9E1B32] flex flex-wrap items-center justify-between gap-2">
+                <span>{gpsErrorMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setGpsErrorMsg('')}
+                  className="font-semibold underline cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             {showVerticalGeoMap && (() => {
               const targetCategory =

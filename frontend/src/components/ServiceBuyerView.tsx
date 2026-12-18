@@ -44,10 +44,12 @@ import { formatAuthError } from '../lib/firebase';
 import { formatINR, formatTimestamp, getDiscountPercent } from '../lib/format';
 import {
   createGeoBroadcast,
+  detectBrowserGps,
   detectLocationSmart,
   fetchGeoBroadcasts,
   fetchOnlineGeoVendors,
   geocodeLocationInput,
+  getLocationPermissionState,
 } from '../lib/geoDispatchClient';
 import {
   attachOrdersToPayment,
@@ -319,7 +321,7 @@ export function ServiceBuyerView({
     setLocatingGps(true);
     setStepError(null);
     try {
-      const loc = await detectLocationSmart({ city, postalCode, areaName });
+      const loc = await detectBrowserGps({ city, postalCode, areaName });
       setCoords({
         lat: loc.lat,
         lng: loc.lng,
@@ -336,11 +338,15 @@ export function ServiceBuyerView({
       }
       onNotify(loc.message);
     } catch (err) {
-      onNotify(
+      const perm = await getLocationPermissionState();
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Enter your City & PIN code to match nearby specialists.'
-      );
+          : perm === 'denied'
+            ? 'Location permission is blocked in your browser. Click the site settings / lock icon -> Allow Location.'
+            : 'Enter your City & PIN code to match nearby specialists.';
+      setStepError(msg);
+      onNotify(msg);
     } finally {
       setLocatingGps(false);
     }

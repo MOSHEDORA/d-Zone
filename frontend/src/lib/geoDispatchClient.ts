@@ -19,6 +19,13 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   };
 }
 
+export type LocationPermissionState =
+  | 'granted'
+  | 'prompt'
+  | 'denied'
+  | 'unsupported'
+  | 'insecure';
+
 export interface SmartDetectedLocation {
   lat: number;
   lng: number;
@@ -36,6 +43,7 @@ export interface SmartDetectedLocation {
     | 'pin_lookup'
     | 'default';
   message: string;
+  permissionState?: LocationPermissionState;
 }
 
 function notifyGmpQuotaExceeded(): void {
@@ -98,6 +106,110 @@ export async function reverseGeocodeCoordinates(
 
 const smartLocateCache = new Map<string, SmartDetectedLocation>();
 
+export async function getLocationPermissionState(): Promise<LocationPermissionState> {
+  if (typeof window !== 'undefined' && window.isSecureContext === false) {
+    return 'insecure';
+  }
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return 'unsupported';
+  }
+  try {
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+      const status = await navigator.permissions.query({
+        name: 'geolocation' as PermissionName,
+      });
+      if (status.state === 'granted' || status.state === 'denied' || status.state === 'prompt') {
+        return status.state;
+      }
+    }
+  } catch {
+    // Safari / embedded WebViews without permissions API
+  }
+  return 'prompt';
+}
+
+function formatGeolocationError(err: unknown): Error {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? Number((err as { code?: number }).code)
+      : 0;
+  if (code === 1) {
+    return new Error(
+      'Location permission is blocked in your browser. Click the site settings / lock icon near the URL bar, set Location to Allow, and try again.'
+    );
+  }
+  if (code === 2) {
+    return new Error(
+      'Device GPS position is currently unavailable. Turn on Windows/Device Location Services or type your City / PIN code.'
+    );
+  }
+  if (code === 3) {
+    return new Error(
+      'Location request timed out before GPS lock completed. Allow browser Location access when prompted or try typing your City / PIN.'
+    );
+  }
+  return new Error(
+    'Unable to access browser GPS. Check browser Location permission or enter your City / PIN.'
+  );
+}
+
+function getPositionPromise(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise<GeolocationPosition>((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+async function acquireBrowserCoordinates(): Promise<{ lat: number; lng: number }> {
+  const perm = await getLocationPermissionState();
+  if (perm === 'insecure') {
+    throw new Error(
+      'Browser GPS requires HTTPS or http://localhost. Open on localhost/HTTPS or type your City / PIN.'
+    );
+  }
+  if (perm === 'unsupported') {
+    throw new Error('Geolocation is not supported in this browser. Type your City / PIN instead.');
+  }
+  if (perm === 'denied') {
+    throw new Error(
+      'Location permission is blocked in your browser. Click the site settings / lock icon in the address bar, change Location to Allow, and try again.'
+    );
+  }
+
+  try {
+    const pos = await getPositionPromise({
+      enableHighAccuracy: true,
+      timeout: 12000,
+      maximumAge: 60000,
+    });
+    return {
+      lat: Number(pos.coords.latitude.toFixed(5)),
+      lng: Number(pos.coords.longitude.toFixed(5)),
+    };
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? Number((err as { code?: number }).code)
+        : 0;
+    // Retry once with standard network/Wi-Fi accuracy if high-accuracy hardware GPS timed out/unavailable
+    if (code === 2 || code === 3) {
+      try {
+        const fastPos = await getPositionPromise({
+          enableHighAccuracy: false,
+          timeout: 7000,
+          maximumAge: 180000,
+        });
+        return {
+          lat: Number(fastPos.coords.latitude.toFixed(5)),
+          lng: Number(fastPos.coords.longitude.toFixed(5)),
+        };
+      } catch (fallbackErr) {
+        throw formatGeolocationError(fallbackErr);
+      }
+    }
+    throw formatGeolocationError(err);
+  }
+}
+
 export async function detectLocationSmart(hint?: {
   city?: string;
   postalCode?: string;
@@ -115,20 +227,10 @@ export async function detectLocationSmart(hint?: {
     if (hit) return hit;
   }
 
-  // 1. Try fast browser GPS ONLY when user didn't supply a city/PIN or explicitly requested GPS
-  if ((!hasTextHint || hint?.forceGps) && typeof navigator !== 'undefined' && navigator.geolocation) {
+  // 1. Try browser GPS when user didn't supply a city/PIN or explicitly requested GPS
+  if (!hasTextHint || hint?.forceGps) {
     try {
-      const gps = await new Promise<{ lat: number; lng: number }>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(
-          (pos) =>
-            resolve({
-              lat: Number(pos.coords.latitude.toFixed(5)),
-              lng: Number(pos.coords.longitude.toFixed(5)),
-            }),
-          (err) => reject(err),
-          { enableHighAccuracy: false, timeout: 2200, maximumAge: 120000 }
-        );
-      });
+      const gps = await acquireBrowserCoordinates();
 
       let resolvedCity = hintCity;
       let resolvedPin = hintPin;
@@ -156,13 +258,18 @@ export async function detectLocationSmart(hint?: {
         areaName: resolvedArea,
         formattedAddress,
         source: 'gps',
+        permissionState: 'granted',
         message:
           placeParts.length > 0
             ? `GPS locked: ${placeParts.join(', ')} (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}).`
             : `Live GPS coordinates locked (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}).`,
       };
-    } catch {
-      // Fall through immediately to fast Geoapify server geocode
+    } catch (gpsErr) {
+      // If user explicitly clicked Use Current GPS, surface permission / GPS block clearly instead of silent wrong-city fallback
+      if (hint?.forceGps) {
+        throw gpsErr;
+      }
+      // Passive background lookups fall through to Geoapify city/IP locator
     }
   }
 

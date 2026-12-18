@@ -40,6 +40,7 @@ import { fetchDeliveryDispatches } from '../lib/commerceOpsClient';
 import { formatAuthError } from '../lib/firebase';
 import { formatINR, formatTimestamp } from '../lib/format';
 import {
+  detectBrowserGps,
   detectLocationSmart,
   geocodeLocationInput,
   upsertVendorLocation,
@@ -410,7 +411,7 @@ export function ServiceSupplierDashboard({
   const handleDetectGps = async () => {
     setLocatingGps(true);
     try {
-      const loc = await detectLocationSmart({
+      const loc = await detectBrowserGps({
         city,
         postalCode,
         areaName,
@@ -428,7 +429,7 @@ export function ServiceSupplierDashboard({
       onNotify(
         err instanceof Error
           ? err.message
-          : 'Enter your City & PIN code — alerts will match nearby customers automatically.'
+          : 'Allow Location permission in browser settings or enter City & PIN.'
       );
     } finally {
       setLocatingGps(false);
