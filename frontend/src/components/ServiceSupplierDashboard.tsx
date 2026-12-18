@@ -908,7 +908,7 @@ export function ServiceSupplierDashboard({
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#9E1B32]">
             D-Zone Service Partner Network
           </p>
-          <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[#171514] mt-2">
+          <h1 className="font-editorial text-[clamp(1.5rem,3.2vw+0.6rem,2.4rem)] font-semibold text-[#171514] mt-2">
             Receive live job alerts from surrounding customers
           </h1>
           <p className="text-sm text-[#57524C] mt-3 max-w-lg mx-auto leading-relaxed">
@@ -2357,7 +2357,7 @@ export function ServiceSupplierDashboard({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#4A453F] mb-1">
                   Duration (Mins)

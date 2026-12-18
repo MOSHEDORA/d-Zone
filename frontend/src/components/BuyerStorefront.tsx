@@ -535,6 +535,40 @@ export function BuyerStorefront({
   }, [pythonProductResult]);
 
   const isGlobalSearchActive = searchQuery.trim().length > 0;
+  const isHyperlocalSection =
+    storefrontSection === 'groceries' ||
+    storefrontSection === 'food' ||
+    storefrontSection === 'pharmacy';
+  const HYPERLOCAL_MAX_RADIUS_KM = 20;
+
+  useEffect(() => {
+    if (!isHyperlocalSection || buyerGeo.hasCoords) return;
+    let active = true;
+    void detectLocationSmart({
+      city: searchLocation || userProfile?.city || 'Bengaluru',
+      postalCode: userProfile?.postalCode,
+    })
+      .then((loc) => {
+        if (active && (Math.abs(loc.lat) > 0.001 || Math.abs(loc.lng) > 0.001)) {
+          setBuyerGeo({
+            lat: loc.lat,
+            lng: loc.lng,
+            label: loc.city || loc.postalCode || 'Pinned',
+            hasCoords: true,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isHyperlocalSection, buyerGeo.hasCoords, searchLocation, userProfile?.city, userProfile?.postalCode]);
+
+  const onlineSellersById = useMemo(() => {
+    const map: Record<string, VendorLocationProfile> = {};
+    for (const v of onlineSellers) map[v.vendorId] = v;
+    return map;
+  }, [onlineSellers]);
 
   // Separate Seller Directory strictly scoped to the active vertical (Kirana, Food, Medicines, or Others)
   const sectionSellers = useMemo(() => {
@@ -579,6 +613,9 @@ export function BuyerStorefront({
     const qSeller = sellerSearchQuery.trim().toLowerCase();
     return Object.values(byId)
       .filter((s) => {
+        if (isHyperlocalSection && buyerGeo.hasCoords && typeof s.distanceKm === 'number' && s.distanceKm > HYPERLOCAL_MAX_RADIUS_KM) {
+          return false;
+        }
         if (!qSeller) return true;
         return `${s.storeName} ${s.city} ${s.areaName}`.toLowerCase().includes(qSeller);
       })
@@ -588,7 +625,7 @@ export function BuyerStorefront({
         }
         return b.itemCount - a.itemCount;
       });
-  }, [sectionProducts, onlineSellers, buyerGeo, nearbySellerDistanceMap, sellerScores, sellerSearchQuery]);
+  }, [sectionProducts, onlineSellers, buyerGeo, nearbySellerDistanceMap, sellerScores, sellerSearchQuery, isHyperlocalSection]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -599,6 +636,16 @@ export function BuyerStorefront({
 
     const list = sectionProducts.filter((p) => {
       if (selectedSellerFilterId && p.sellerId !== selectedSellerFilterId) return false;
+      if (isHyperlocalSection && buyerGeo.hasCoords) {
+        const geo = onlineSellersById[p.sellerId];
+        const distKm =
+          geo && (Math.abs(geo.lat) > 0.001 || Math.abs(geo.lng) > 0.001)
+            ? haversineKm(buyerGeo.lat, buyerGeo.lng, geo.lat, geo.lng)
+            : nearbySellerDistanceMap[p.sellerId];
+        if (typeof distKm === 'number' && distKm > HYPERLOCAL_MAX_RADIUS_KM) {
+          return false;
+        }
+      }
       const normalized = normalizeCategory(p.category);
       if (storefrontSection === 'marketplace' && !q && activeCategory !== 'All' && normalized !== activeCategory) {
         return false;
@@ -822,7 +869,7 @@ export function BuyerStorefront({
                 </span>
               </div>
 
-              <h1 className="text-3xl sm:text-5xl lg:text-[50px] font-semibold text-white leading-[1.08] tracking-[-0.01em] [text-wrap:balance] mb-4">
+              <h1 className="text-[clamp(1.65rem,3.8vw+0.55rem,3.125rem)] font-semibold text-white leading-[1.1] tracking-[-0.01em] [text-wrap:balance] mb-4">
                 {heroTheme.heading}
               </h1>
               <p className="text-sm sm:text-base text-white/85 leading-relaxed max-w-xl mb-6">
@@ -1227,7 +1274,7 @@ export function BuyerStorefront({
             <div className="px-4 sm:px-5 py-3.5 border-b border-[#EFECE6] flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
-                  Geoapify Nearby Store &amp; Rider Map · Same-Day Delivery
+                  Geoapify Nearby Store &amp; Rider Map · Within 20 km Radius Only
                 </p>
                 <p className="text-xs text-[#57524C] mt-0.5">
                   Showing verified{' '}
@@ -1236,7 +1283,7 @@ export function BuyerStorefront({
                     : storefrontSection === 'food'
                       ? 'Food Kitchens'
                       : 'Pharmacies'}{' '}
-                  near {buyerGeo.label || searchLocation || 'your area'}
+                  within <strong>20 km</strong> of {buyerGeo.label || searchLocation || 'your area'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1287,7 +1334,9 @@ export function BuyerStorefront({
               const matchedSellers = onlineSellers.filter(
                 (v) =>
                   (v.categories.includes(targetCategory) || sectionSellerIds.has(v.vendorId)) &&
-                  (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001)
+                  (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001) &&
+                  (!buyerGeo.hasCoords ||
+                    haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng) <= HYPERLOCAL_MAX_RADIUS_KM)
               );
               const fallbackMarkers = matchedSellers;
               return (
@@ -1342,11 +1391,11 @@ export function BuyerStorefront({
               </p>
               <h3 className="text-base sm:text-lg font-semibold text-[#171514]">
                 {storefrontSection === 'groceries'
-                  ? 'Search Nearby Kirana & Grocery Sellers'
+                  ? 'Search Nearby Kirana Stores (20 km Radius Only)'
                   : storefrontSection === 'food'
-                    ? 'Search Restaurants & Food Partners'
+                    ? 'Search Restaurants & Food Partners (20 km Radius Only)'
                     : storefrontSection === 'pharmacy'
-                      ? 'Search Pharmacies & Medical Stores'
+                      ? 'Search Pharmacies & Medical Stores (20 km Radius Only)'
                       : 'Search Marketplace Sellers'}
               </h3>
             </div>
@@ -1399,7 +1448,7 @@ export function BuyerStorefront({
                         prev === seller.sellerId ? null : seller.sellerId
                       )
                     }
-                    className={`shrink-0 min-w-[200px] max-w-[240px] text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    className={`shrink-0 min-w-[172px] sm:min-w-[200px] max-w-[236px] text-left p-3 rounded-xl border transition-all cursor-pointer ${
                       isSelected
                         ? 'border-[#171514] bg-[#171514] text-white shadow-xs'
                         : 'border-[#E7E3DC] bg-[#FAF9F7] hover:border-[#171514] text-[#171514]'

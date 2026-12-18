@@ -1,6 +1,8 @@
 package com.dzone.app;
 
 import com.dzone.app.config.RenderDatabaseUrlPostProcessor;
+import com.dzone.app.model.ProductEntity;
+import com.dzone.app.repository.ProductRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,9 @@ class DzoneApplicationTests {
 
     @Autowired
     private ObjectMapper mapper;
+
+    @Autowired
+    private ProductRepository productRepo;
 
     @Test
     void healthCatalogAndServicesWork() throws Exception {
@@ -1240,5 +1245,116 @@ class DzoneApplicationTests {
                 .andExpect(jsonPath("$.riderLat").value(12.9765))
                 .andExpect(jsonPath("$.pickupLat").isNumber())
                 .andExpect(jsonPath("$.dropLat").isNumber());
+
+        // 6. Strict 20 km radius cap for Kirana, Food, and Medicines
+        mockMvc.perform(get("/api/geo-dispatch/nearby-preview")
+                        .param("type", "order")
+                        .param("category", "Health & Wellness")
+                        .param("city", "Bengaluru")
+                        .param("postalCode", "560001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxRadiusKm").value(20))
+                .andExpect(jsonPath("$.rings.length()").value(4))
+                .andExpect(jsonPath("$.rings[3].radiusKm").value(20));
+
+        MvcResult foodBroadcastRes = mockMvc.perform(post("/api/geo-dispatch/broadcasts")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "broadcastType", "order",
+                                "referenceId", foodOrderId,
+                                "referenceNumber", "FOD-RAD20",
+                                "category", "Food & Restaurants",
+                                "title", "Hyderabadi Dum Biryani",
+                                "buyerCity", "Bengaluru",
+                                "buyerPostalCode", "560038"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.broadcast.ringsKm.length()").value(4))
+                .andExpect(jsonPath("$.broadcast.ringsKm[3]").value(20))
+                .andReturn();
+        assertEquals(20, mapper.readTree(foodBroadcastRes.getResponse().getContentAsString())
+                .get("broadcast").get("ringsKm").get(3).asInt());
+    }
+
+    @Test
+    void adminSellerProductsAndOutOfStockOverOneMonthAlertWorks() throws Exception {
+        MvcResult sellerLogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "seller@dzone.in",
+                                "password", "Demo@123"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sellerToken = mapper.readTree(sellerLogin.getResponse().getContentAsString()).get("token").asText();
+
+        MvcResult createdRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Vintage Brass Tea Kettle",
+                                "brand", "Heritage Craft",
+                                "category", "Home & Kitchen",
+                                "subCategory", "Cookware",
+                                "description", "Handcrafted brass kettle",
+                                "price", 1599,
+                                "mrp", 1999,
+                                "sizeStock", Map.of("Standard", 0),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stock").value(0))
+                .andExpect(jsonPath("$.outOfStockSince").isNotEmpty())
+                .andExpect(jsonPath("$.outOfStockAlertOver30Days").value(false))
+                .andReturn();
+        String productId = mapper.readTree(createdRes.getResponse().getContentAsString()).get("productId").asText();
+
+        // Backdate outOfStockSince to 35 days ago (> 1 month)
+        ProductEntity ent = productRepo.findById(productId).orElseThrow();
+        ent.setOutOfStockSince(java.time.Instant.now().minusSeconds(35L * 86_400L));
+        productRepo.save(ent);
+
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        MvcResult ovRes = mockMvc.perform(get("/api/store/admin/overview")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sellers").isArray())
+                .andExpect(jsonPath("$.products").isArray())
+                .andReturn();
+        JsonNode ov = mapper.readTree(ovRes.getResponse().getContentAsString());
+        boolean foundAlert = false;
+        for (JsonNode prod : ov.get("products")) {
+            if (productId.equals(prod.get("productId").asText())) {
+                assertEquals(true, prod.get("outOfStockDays").asLong() >= 35L);
+                assertEquals(true, prod.get("outOfStockAlertOver30Days").asBoolean());
+                foundAlert = true;
+                break;
+            }
+        }
+        assertEquals(true, foundAlert);
+
+        // Restocking clears OOS duration & >30d alert
+        mockMvc.perform(patch("/api/store/products/" + productId)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "sizeStock", Map.of("Standard", 5),
+                                "stock", 5,
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stock").value(5))
+                .andExpect(jsonPath("$.outOfStockDays").value(0))
+                .andExpect(jsonPath("$.outOfStockAlertOver30Days").value(false));
     }
 }

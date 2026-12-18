@@ -758,6 +758,10 @@ export function CartDrawer({
                       </p>
                       <p className="text-[#047857] font-medium">
                         {activeVerticalMeta.prefix}* Order Prefix · {activeVerticalMeta.sla}
+                        {(selectedVertical === 'kirana' ||
+                          selectedVertical === 'food' ||
+                          selectedVertical === 'medicines') &&
+                          ' · Strict 20 km Local Radius'}
                       </p>
                     </div>
                     <div className="flex items-center justify-between gap-2">

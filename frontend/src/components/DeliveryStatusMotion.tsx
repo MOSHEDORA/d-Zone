@@ -116,7 +116,7 @@ export function AppStartupSplash({ visible }: { visible: boolean }) {
               initial={{ opacity: 0, y: 14, letterSpacing: '0.32em' }}
               animate={{ opacity: 1, y: 0, letterSpacing: '0.18em' }}
               transition={{ duration: 0.48, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-              className="font-serif text-4xl sm:text-5xl font-semibold text-white"
+              className="font-serif text-2xl sm:text-4xl lg:text-5xl font-semibold text-white"
             >
               D-ZONE
             </motion.h1>

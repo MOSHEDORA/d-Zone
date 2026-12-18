@@ -838,6 +838,9 @@ public class CommerceOpsController {
                 }
                 int newStock = Math.max(0, prod.getStock()) + addQty;
                 prod.setStock(newStock);
+                if (newStock > 0) {
+                    prod.setOutOfStockSince(null);
+                }
                 if (newStock > 0 && "out_of_stock".equals(prod.getStatus())) {
                     prod.setStatus("active");
                 }

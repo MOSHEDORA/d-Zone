@@ -201,7 +201,7 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     routePath={data.waypoints}
                     riderPosition={effectiveRiderPos}
                     initialZoom={13}
-                    heightClassName="h-[290px] sm:h-[360px]"
+                    heightClassName="h-[min(42dvh,360px)] min-h-[240px]"
                     markers={[
                       {
                         id: 'pickup-store',
@@ -236,7 +236,7 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                 </div>
 
                 {/* Live Rider & Milestone Stepper */}
-                <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 sm:gap-2">
                   {TRACK_STAGES.map((st, idx) => {
                     const done = idx <= stageIdx;
                     const active = idx === stageIdx;

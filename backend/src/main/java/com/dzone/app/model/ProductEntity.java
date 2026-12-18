@@ -3,6 +3,7 @@ package com.dzone.app.model;
 import com.dzone.app.model.converter.JsonConverters;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -89,16 +90,23 @@ public class ProductEntity {
     @Column(nullable = false)
     private Instant updatedAt;
 
+    private Instant outOfStockSince;
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
         if (createdAt == null) createdAt = now;
         if (updatedAt == null) updatedAt = now;
+        if (stock <= 0 && outOfStockSince == null) outOfStockSince = now;
+        if (stock > 0) outOfStockSince = null;
     }
 
     @PreUpdate
     protected void onUpdate() {
-        updatedAt = Instant.now();
+        Instant now = Instant.now();
+        updatedAt = now;
+        if (stock <= 0 && outOfStockSince == null) outOfStockSince = now;
+        if (stock > 0) outOfStockSince = null;
     }
 
     public String getProductId() { return productId; }
@@ -152,4 +160,19 @@ public class ProductEntity {
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+    public Instant getOutOfStockSince() {
+        if (stock > 0) return null;
+        if (outOfStockSince != null) return outOfStockSince;
+        return updatedAt != null ? updatedAt : createdAt;
+    }
+    public void setOutOfStockSince(Instant outOfStockSince) { this.outOfStockSince = outOfStockSince; }
+    public long getOutOfStockDays() {
+        if (stock > 0) return 0L;
+        Instant since = getOutOfStockSince();
+        if (since == null) return 0L;
+        return Math.max(0L, ChronoUnit.DAYS.between(since, Instant.now()));
+    }
+    public boolean isOutOfStockAlertOver30Days() {
+        return stock <= 0 && getOutOfStockDays() >= 30L;
+    }
 }

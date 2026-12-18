@@ -8,18 +8,30 @@
 
 @layer base {
   html,
-  body {
+  body,
+  #root {
     overflow-x: clip;
     max-width: 100%;
   }
 
   html {
     font-family: var(--font-sans);
+    font-size: clamp(13.5px, 0.28vw + 12.6px, 16px);
     scroll-behavior: smooth;
     background-color: #FAF9F7;
     color: #171514;
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
+  }
+
+  main,
+  section {
+    max-width: 100%;
+  }
+
+  .overflow-x-auto {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
   }
 
   /* Prevent Safari/iOS zoom when tapping form controls on phones */
@@ -42,6 +54,21 @@
 
   h1, h2, .font-editorial {
     font-family: var(--font-display);
+    overflow-wrap: break-word;
+  }
+
+  h1 {
+    font-size: clamp(1.5rem, 2.6vw + 0.85rem, 3.125rem);
+    line-height: 1.12;
+  }
+
+  h2 {
+    font-size: clamp(1.2rem, 1.5vw + 0.78rem, 2rem);
+    line-height: 1.18;
+  }
+
+  h3 {
+    overflow-wrap: break-word;
   }
 }
 

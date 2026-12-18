@@ -323,8 +323,8 @@ export function VendorNearbyAlertsPanel({
                 : 'Live Expanding-Radius Service Radar'}
             </h3>
             <p className="text-xs text-[#6A625A] mt-0.5">
-              Closest online vendors are notified first (5 km → 15 km → 40 km → 100 km → Extended).
-              If no one responds or everyone declines, requests automatically go further.
+              Kirana, Food &amp; Medicines dispatch strictly within a <strong>20 km radius</strong>{' '}
+              (5 → 10 → 15 → 20 km). Standard marketplace orders expand up to 100+ km if needed.
             </p>
           </div>
           <label className="inline-flex items-center gap-2 text-xs font-medium text-[#171514] cursor-pointer shrink-0">

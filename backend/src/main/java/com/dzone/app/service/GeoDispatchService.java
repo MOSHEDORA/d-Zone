@@ -305,14 +305,46 @@ public class GeoDispatchService {
         loc.setLat(lat);
         loc.setLng(lng);
         loc.setHasCoords(hasCoords);
-        loc.setBaseRadiusKm(Math.max(5, Math.min(120, intVal(body.get("baseRadiusKm"), 15))));
-        if (body.containsKey("isOnline")) loc.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
+        int requestedRadius = Math.max(5, Math.min(120, intVal(body.get("baseRadiusKm"), 15)));
         if (body.get("categories") instanceof List<?> cats) {
-            loc.setCategories(new ArrayList<>(cats.stream().map(String::valueOf).toList()));
+            List<String> catList = new ArrayList<>(cats.stream().map(String::valueOf).toList());
+            loc.setCategories(catList);
+            boolean allHyperlocal = "seller".equals(vendorType)
+                    && !catList.isEmpty()
+                    && catList.stream().allMatch(c -> isHyperlocalCategoryOrRef(c, ""));
+            if (allHyperlocal) {
+                requestedRadius = Math.min(20, requestedRadius);
+            }
         }
+        loc.setBaseRadiusKm(requestedRadius);
+        if (body.containsKey("isOnline")) loc.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
         VendorLocationEntity saved = locationRepo.save(loc);
         sse.publish("geo", null);
         return saved;
+    }
+
+    public static boolean isHyperlocalCategoryOrRef(String category, String refNumber) {
+        String ref = refNumber == null ? "" : refNumber.trim().toUpperCase();
+        if (ref.startsWith("KRN-") || ref.startsWith("FOD-") || ref.startsWith("MED-")) {
+            return true;
+        }
+        String c = category == null ? "" : category.trim().toLowerCase();
+        return c.equals("groceries & essentials")
+                || c.equals("food & restaurants")
+                || c.equals("health & wellness")
+                || c.contains("kirana")
+                || c.contains("grocer")
+                || c.contains("food")
+                || c.contains("restaurant")
+                || c.contains("medicine")
+                || c.contains("pharmacy");
+    }
+
+    private List<Integer> resolveRingsFor(String category, String refNumber) {
+        if (isHyperlocalCategoryOrRef(category, refNumber)) {
+            return List.of(5, 10, 15, 20);
+        }
+        return properties.getGeo().getRingsList();
     }
 
     public Map<String, Object> nearbyPreview(String type, String category, String city, String postalCode, Double lat, Double lng) {
@@ -320,8 +352,9 @@ public class GeoDispatchService {
         double rLng = lng != null && Math.abs(lng) > 0.001 ? lng : ((Number) locate(city, postalCode, "").get("lng")).doubleValue();
         String vendorType = "order".equalsIgnoreCase(type) ? "seller" : "service_provider";
 
+        boolean hyperlocalOnly = isHyperlocalCategoryOrRef(category, "");
         List<VendorLocationEntity> online = locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
-        List<Integer> rings = properties.getGeo().getRingsList();
+        List<Integer> rings = resolveRingsFor(category, "");
         List<Map<String, Object>> buckets = new ArrayList<>();
         Double nearest = null;
         int matchedTotal = 0;
@@ -333,6 +366,9 @@ public class GeoDispatchService {
                 continue;
             }
             double d = ServiceMarketplaceService.haversineKm(rLat, rLng, v.getLat(), v.getLng());
+            if (hyperlocalOnly && d > 20.0) {
+                continue;
+            }
             dists.add(d);
             if (nearest == null || d < nearest) nearest = d;
             matchedTotal++;
@@ -355,6 +391,9 @@ public class GeoDispatchService {
         out.put("coordsSource", lat != null ? "gps" : "city_lookup");
         out.put("totalOnlineVendors", matchedTotal);
         out.put("nearestDistanceKm", nearest);
+        if (hyperlocalOnly) {
+            out.put("maxRadiusKm", 20);
+        }
         out.put("rings", buckets);
         return out;
     }
@@ -363,7 +402,9 @@ public class GeoDispatchService {
         String refId = str(body.get("referenceId"));
         if (refId.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "referenceId is required.");
 
-        List<Integer> rings = properties.getGeo().getRingsList();
+        String category = strOr(body.get("category"), "Multi-Category");
+        String refNumber = strOr(body.get("referenceNumber"), refId);
+        List<Integer> rings = resolveRingsFor(category, refNumber);
         int firstRadius = rings.isEmpty() ? 5 : rings.get(0);
         int timeoutSecs = Math.max(10, Math.min(600, intVal(body.get("ringTimeoutSeconds"), properties.getGeo().getRingTimeoutSeconds())));
 
@@ -539,6 +580,9 @@ public class GeoDispatchService {
     }
 
     private void pingVendorsInRing(GeoBroadcastEntity gb, int ringIdx, int radiusKm, Instant now) {
+        int effectiveRadiusKm = isHyperlocalCategoryOrRef(gb.getCategory(), gb.getReferenceNumber())
+                ? Math.min(radiusKm, 20)
+                : radiusKm;
         String vendorType = "service".equals(gb.getBroadcastType()) ? "service_provider" : "seller";
         List<VendorLocationEntity> candidates = locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
         List<Map<String, Object>> pings = new ArrayList<>(gb.getPings());
@@ -549,7 +593,7 @@ public class GeoDispatchService {
         for (VendorLocationEntity v : candidates) {
             if (alreadyPinged.contains(v.getVendorId()) || v.getVendorId().equals(gb.getBuyerId())) continue;
             double dist = ServiceMarketplaceService.haversineKm(gb.getBuyerLat(), gb.getBuyerLng(), v.getLat(), v.getLng());
-            if (dist <= radiusKm) {
+            if (dist <= effectiveRadiusKm) {
                 Map<String, Object> ping = new LinkedHashMap<>();
                 ping.put("vendorId", v.getVendorId());
                 ping.put("vendorName", v.getBusinessName());
@@ -557,7 +601,7 @@ public class GeoDispatchService {
                 ping.put("vendorPostalCode", v.getPostalCode());
                 ping.put("distanceKm", dist);
                 ping.put("ringIndex", ringIdx);
-                ping.put("radiusKm", radiusKm);
+                ping.put("radiusKm", effectiveRadiusKm);
                 ping.put("notifiedAt", now.toString());
                 ping.put("respondedAt", null);
                 ping.put("status", "pending");
@@ -571,8 +615,8 @@ public class GeoDispatchService {
         List<Map<String, Object>> logs = new ArrayList<>(gb.getEscalationLog());
         logs.add(Map.of(
                 "ringIndex", ringIdx,
-                "radiusKm", radiusKm,
-                "radiusLabel", radiusKm >= 1000 ? "All India" : (radiusKm + " km"),
+                "radiusKm", effectiveRadiusKm,
+                "radiusLabel", effectiveRadiusKm >= 1000 ? "All India" : (effectiveRadiusKm + " km"),
                 "notifiedCount", newPings,
                 "reason", ringIdx == 0 ? "Initial nearby radar broadcast" : "Expanded search ring",
                 "at", now.toString()

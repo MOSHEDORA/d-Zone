@@ -1337,6 +1337,9 @@ export interface Product {
   status: 'active' | 'paused';
   soldCount: number;
   lastOrderId: string;
+  outOfStockSince?: Timestamp | string | null;
+  outOfStockDays?: number;
+  outOfStockAlertOver30Days?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

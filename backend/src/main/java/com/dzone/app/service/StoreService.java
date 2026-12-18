@@ -270,6 +270,14 @@ public class StoreService {
             p.setAttributes(new LinkedHashMap<>());
         }
 
+        if (p.getStock() <= 0) {
+            if (p.getOutOfStockSince() == null) {
+                p.setOutOfStockSince(java.time.Instant.now());
+            }
+        } else {
+            p.setOutOfStockSince(null);
+        }
+
         ProductEntity saved = productRepo.save(p);
         verticalRegistryService.syncProductToVerticalTable(saved);
         sse.publish("products", null);
@@ -442,6 +450,9 @@ public class StoreService {
                 prod.setSizeStock(ss);
             }
             prod.setStock(Math.max(0, prod.getStock() - ci.getQuantity()));
+            if (prod.getStock() <= 0 && prod.getOutOfStockSince() == null) {
+                prod.setOutOfStockSince(java.time.Instant.now());
+            }
             prod.setSoldCount(prod.getSoldCount() + ci.getQuantity());
 
             double unitPrice = prod.getPrice();
@@ -636,6 +647,9 @@ public class StoreService {
 
         productRepo.findById(order.getProductId()).ifPresent(prod -> {
             prod.setStock(prod.getStock() + order.getQuantity());
+            if (prod.getStock() > 0) {
+                prod.setOutOfStockSince(null);
+            }
             prod.setSoldCount(Math.max(0, prod.getSoldCount() - order.getQuantity()));
             Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
             if (ss.containsKey(order.getSize())) {

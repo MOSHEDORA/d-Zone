@@ -198,7 +198,7 @@ export const RoleSidebarLayout: React.FC<RoleSidebarLayoutProps> = ({
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-              className="relative z-10 w-72 sm:w-80 max-w-[86vw] h-dvh shadow-2xl"
+              className="relative z-10 w-[min(86vw,300px)] h-dvh shadow-2xl"
               aria-label="Left navigation pane"
             >
               {sidebarContent}
@@ -208,7 +208,7 @@ export const RoleSidebarLayout: React.FC<RoleSidebarLayoutProps> = ({
       </AnimatePresence>
 
       {/* Focused Workspace Content */}
-      <div className="flex-1 min-w-0 pb-16 md:pb-0">
+      <div className="flex-1 min-w-0 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
         {children}
       </div>
     </div>

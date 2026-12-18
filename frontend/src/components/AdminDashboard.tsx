@@ -12,6 +12,7 @@ import {
   Landmark,
   Layers,
   LogOut,
+  Package,
   Plus,
   RefreshCw,
   Search,
@@ -40,6 +41,11 @@ import { formatAuthError } from '../lib/firebase';
 import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib/format';
 import { subscribePendingKycCount } from '../lib/kycClient';
 import { VerticalTablesPanel } from './VerticalTablesPanel';
+import {
+  AdminSellerInventoryPanel,
+  isProductOverOneMonthOos,
+  resolveOutOfStockDays,
+} from './AdminSellerInventoryPanel';
 import {
   advancePayoutStatusByAdmin,
   createEmployee,
@@ -87,13 +93,14 @@ import {
   writePersistedWorkspaceTab,
 } from '../lib/sessionState';
 
-type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'kyc' | 'employees' | 'verticals' | 'pymodel';
+type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'verticals' | 'pymodel';
 
 const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'overview',
   'earnings',
   'ledger',
   'users',
+  'inventory',
   'kyc',
   'employees',
   'verticals',
@@ -281,6 +288,21 @@ export function AdminDashboard({
     for (const s of allSellers) map[s.sellerId] = s;
     return map;
   }, [allSellers]);
+
+  const oosStats = useMemo(() => {
+    const outOfStockProducts = allProducts.filter((p) => p.stock <= 0);
+    const overOneMonthProducts = outOfStockProducts
+      .filter((p) => isProductOverOneMonthOos(p))
+      .map((p) => ({
+        product: p,
+        days: resolveOutOfStockDays(p),
+        storeName: sellersById[p.sellerId]?.storeName || p.storeName || 'Seller',
+      }));
+    return {
+      outOfStockCount: outOfStockProducts.length,
+      overOneMonthProducts,
+    };
+  }, [allProducts, sellersById]);
 
   // Core Platform Financial Analytics (100% live Firestore records)
   const analytics = useMemo(() => {
@@ -935,6 +957,12 @@ export function AdminDashboard({
     },
     { id: 'users', label: 'Users & Sellers', icon: Users, count: allUsers.length },
     {
+      id: 'inventory',
+      label: 'Seller Products & OOS Alerts',
+      icon: Package,
+      count: oosStats.overOneMonthProducts.length || oosStats.outOfStockCount,
+    },
+    {
       id: 'kyc',
       label: 'Partner Approvals (KYC)',
       icon: ShieldCheck,
@@ -961,10 +989,10 @@ export function AdminDashboard({
   const activeTabLabel = navItems.find((i) => i.id === activeTab)?.label || 'Admin Console';
 
   return (
-    <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 lg:py-10">
-      <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-5 lg:gap-8 items-start">
+    <main className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 lg:py-10">
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 sm:gap-5 lg:gap-8 items-start">
         {/* Admin Navigation Rail (Desktop Sidebar / Mobile-Tablet Glossy Strip) */}
-        <aside className="bg-white border border-[#E7E3DC] p-4 sm:p-5 lg:sticky lg:top-24">
+        <aside className="bg-white border border-[#E7E3DC] p-3.5 sm:p-5 lg:sticky lg:top-20">
           <div className="pb-4 mb-4 border-b border-[#EFECE6]">
             <div className="flex items-center gap-2 text-[#9E1B32] mb-1">
               <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -1168,6 +1196,39 @@ export function AdminDashboard({
             {/* ==================== TAB 1: FINANCE & P&L ==================== */}
             {activeTab === 'overview' && (
               <GlossyViewTransition key="admin-overview" sweep={false} className="space-y-6">
+                {/* Critical > 30 Days Out-of-Stock Alert on Admin Overview */}
+                {oosStats.overOneMonthProducts.length > 0 && (
+                  <div className="bg-[#FFF1F2] border-2 border-[#E11D48] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="w-5 h-5 text-[#E11D48] shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#9E1B32]">
+                          Out-of-Stock Alert (&gt; 1 Month / 30+ Days)
+                        </p>
+                        <p className="text-sm font-semibold text-[#171514] mt-0.5">
+                          {oosStats.overOneMonthProducts.length}{' '}
+                          {oosStats.overOneMonthProducts.length === 1
+                            ? 'product has'
+                            : 'products have'}{' '}
+                          been out of stock for over 30 days (
+                          {oosStats.overOneMonthProducts
+                            .slice(0, 3)
+                            .map((x) => `${x.product.title} @ ${x.storeName} (${x.days}d)`)
+                            .join(', ')}
+                          {oosStats.overOneMonthProducts.length > 3 ? '...' : ''})
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('inventory')}
+                      className="min-h-[40px] px-4 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
+                    >
+                      Inspect Seller Inventory →
+                    </button>
+                  </div>
+                )}
+
                 {/* 4 Executive Financial KPI Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <GlossySurface lift className="bg-white border border-[#E7E3DC] p-5">
@@ -2704,6 +2765,17 @@ export function AdminDashboard({
                   allProducts={allProducts}
                   allOrders={allOrders}
                   onNotify={onNotify}
+                />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== TAB 4B: SELLER PRODUCTS & OOS ALERTS ==================== */}
+            {activeTab === 'inventory' && (
+              <GlossyViewTransition key="admin-inventory" sweep={false}>
+                <AdminSellerInventoryPanel
+                  sellers={allSellers}
+                  products={allProducts}
+                  usersById={usersById}
                 />
               </GlossyViewTransition>
             )}

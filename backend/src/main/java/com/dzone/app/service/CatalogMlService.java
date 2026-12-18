@@ -745,8 +745,9 @@ public class CatalogMlService {
             if (postalCode.isBlank()) postalCode = String.valueOf(loc.getOrDefault("postalCode", ""));
         }
 
-        // Rank nearby online vendors strictly scoped to vertical when provided
+        // Rank nearby online vendors strictly scoped to vertical & 20 km radius for Kirana, Food, and Medicines
         Set<String> hyperlocalOnlyCats = Set.of("Groceries & Essentials", "Food & Restaurants", "Health & Wellness");
+        final boolean enforceHyperlocal20Km = !forcedVertCat.isBlank() || hyperlocalOnlyCats.contains(primaryCategory);
 
         String vendorType = "service".equals(mode) ? "service_provider" : "seller";
         List<VendorLocationEntity> onlineVendors = vendorLocationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
@@ -755,6 +756,10 @@ public class CatalogMlService {
             final double fLat = lat, fLng = lng;
             nearbyMatches = onlineVendors.stream()
                     .filter(v -> {
+                        double dist = ServiceMarketplaceService.haversineKm(fLat, fLng, v.getLat(), v.getLng());
+                        if (enforceHyperlocal20Km && dist > 20.0) {
+                            return false;
+                        }
                         if (!forcedVertCat.isBlank()) {
                             return v.getCategories().stream().anyMatch(c -> c.equalsIgnoreCase(forcedVertCat));
                         }

@@ -104,9 +104,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E8E3DA] safe-top safe-x">
-      <div className="h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+      <div className="h-14 sm:h-16 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Three-Lines Left Navigation Pane Toggle + Clean Brand Mark */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
           {showSidebarToggle && !choosingRole && (
             <button
               type="button"
@@ -114,9 +114,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               aria-label="Toggle left navigation menu"
               aria-expanded={sidebarOpen}
               title="Open navigation menu (Buy Products, Services, Sale Products, Sale Services)"
-              className="h-10 w-10 rounded-md border border-[#E5E0D8] bg-[#FAF9F7] text-[#171514] hover:border-[#171514] hover:bg-white transition-colors inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="h-9 w-9 sm:h-10 sm:w-10 rounded-md border border-[#E5E0D8] bg-[#FAF9F7] text-[#171514] hover:border-[#171514] hover:bg-white transition-colors inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           )}
 
@@ -126,7 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             title="Go to Marketplace Home"
             className="flex items-center gap-2 text-left group min-w-0 cursor-pointer"
           >
-            <span className="font-serif text-xl sm:text-2xl tracking-[0.14em] font-semibold text-[#171514] group-hover:text-[#9E1B32] transition-colors">
+            <span className="font-serif text-base sm:text-xl lg:text-2xl tracking-[0.08em] sm:tracking-[0.14em] font-semibold text-[#171514] group-hover:text-[#9E1B32] transition-colors whitespace-nowrap">
               D-ZONE
             </span>
             {!choosingRole && (
@@ -140,43 +140,45 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </div>
 
-        {/* Center Top Bar Screen Switcher: Marketplace (All Others) | Groceries & Kirana | Health & Pharmacy */}
+        {/* Center Top Bar Screen Switcher (Desktop >=1024px) */}
         {!choosingRole && (
           <nav
             aria-label="Storefront screens"
-            className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#F5F2EC] border border-[#E6E0D6] max-w-full overflow-x-auto no-scrollbar"
+            className="hidden lg:flex flex-1 justify-center min-w-0 mx-2"
           >
-            {STOREFRONT_SECTION_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = isShopView && storefrontSection === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onSelectStorefrontSection(tab.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`h-8 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-                    isActive
-                      ? tab.activeClass
-                      : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden xl:inline">{tab.label}</span>
-                  <span className="xl:hidden">{tab.shortLabel}</span>
-                </button>
-              );
-            })}
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F5F2EC] border border-[#E6E0D6] max-w-full overflow-x-auto no-scrollbar">
+              {STOREFRONT_SECTION_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = isShopView && storefrontSection === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => onSelectStorefrontSection(tab.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`h-8 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? tab.activeClass
+                        : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden 2xl:inline">{tab.label}</span>
+                    <span className="2xl:hidden">{tab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
           </nav>
         )}
 
         {/* Right: Focused Contextual Controls Only */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {!choosingRole && (
             <button
               type="button"
               onClick={onOpenRolePicker}
-              className="h-10 px-3 rounded-md border border-[#E5E0D8] bg-[#FAF9F7] text-xs font-medium text-[#171514] hover:border-[#171514] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-md border border-[#E5E0D8] bg-[#FAF9F7] text-xs font-medium text-[#171514] hover:border-[#171514] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeftRight className="w-3.5 h-3.5 text-[#9E1B32]" />
               <span className="hidden sm:inline">Roles</span>
@@ -188,7 +190,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={onOpenBag}
               aria-label="Shopping Bag"
-              className="relative h-10 px-3 rounded-md border border-[#E5E0D8] bg-white text-xs font-medium text-[#171514] hover:border-[#171514] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              className="relative h-9 sm:h-10 px-2.5 sm:px-3 rounded-md border border-[#E5E0D8] bg-white text-xs font-medium text-[#171514] hover:border-[#171514] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
               <span className="hidden sm:inline">Bag</span>
@@ -204,7 +206,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="h-10 px-3.5 rounded-md bg-[#171514] text-white text-xs font-medium hover:bg-[#9E1B32] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-md bg-[#171514] text-white text-xs font-medium hover:bg-[#9E1B32] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Sign In</span>
@@ -213,9 +215,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Compact Mobile Top Bar Switcher for the 3 Storefront Screens */}
+      {/* Swipeable Mobile & Portrait-Tablet Screen Switcher (<1024px) */}
       {!choosingRole && (
-        <div className="md:hidden px-3 pb-2.5 pt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar border-t border-[#F2EFE9]">
+        <div className="lg:hidden px-2.5 sm:px-6 pb-2.5 pt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x snap-mandatory border-t border-[#F2EFE9]">
           {STOREFRONT_SECTION_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = isShopView && storefrontSection === tab.id;
@@ -224,7 +226,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 key={`mob-${tab.id}`}
                 type="button"
                 onClick={() => onSelectStorefrontSection(tab.id)}
-                className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap transition-all cursor-pointer ${
                   isActive
                     ? tab.activeClass
                     : 'bg-[#FAF9F7] border-[#E6E0D6] text-[#4A453F]'
