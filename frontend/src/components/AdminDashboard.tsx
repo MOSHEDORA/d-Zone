@@ -10,6 +10,7 @@ import {
   Download,
   Edit3,
   Landmark,
+  Layers,
   LogOut,
   Plus,
   RefreshCw,
@@ -38,6 +39,7 @@ import {
 import { formatAuthError } from '../lib/firebase';
 import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib/format';
 import { subscribePendingKycCount } from '../lib/kycClient';
+import { VerticalTablesPanel } from './VerticalTablesPanel';
 import {
   advancePayoutStatusByAdmin,
   createEmployee,
@@ -85,7 +87,7 @@ import {
   writePersistedWorkspaceTab,
 } from '../lib/sessionState';
 
-type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'kyc' | 'employees' | 'pymodel';
+type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'kyc' | 'employees' | 'verticals' | 'pymodel';
 
 const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'overview',
@@ -94,6 +96,7 @@ const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'users',
   'kyc',
   'employees',
+  'verticals',
   'pymodel',
 ];
 
@@ -942,6 +945,11 @@ export function AdminDashboard({
       label: 'Employees & Payroll',
       icon: Briefcase,
       count: analytics.activeEmployeesCount,
+    },
+    {
+      id: 'verticals',
+      label: 'Vertical Tables & Codes',
+      icon: Layers,
     },
     {
       id: 'pymodel',
@@ -2700,7 +2708,14 @@ export function AdminDashboard({
               </GlossyViewTransition>
             )}
 
-            {/* ==================== TAB 6: INTERNAL PYTHON AI ENGINE ==================== */}
+            {/* ==================== TAB 6: VERTICAL SQL TABLES & PREFIX CODES ==================== */}
+            {activeTab === 'verticals' && (
+              <GlossyViewTransition key="admin-verticals" sweep={false}>
+                <VerticalTablesPanel onNotify={onNotify} />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== TAB 7: INTERNAL PYTHON AI ENGINE ==================== */}
             {activeTab === 'pymodel' && (
               <GlossyViewTransition key="admin-pymodel" sweep={false}>
                 <InternalPythonModelPanel

@@ -18,6 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { appConfig } from '../config/appConfig';
 import type { ServiceCategory, ServiceProviderProfile } from '../types';
+import { GeoapifyMap } from './GeoapifyMap';
 
 export interface MapSupplierEntry {
   provider: ServiceProviderProfile;
@@ -450,16 +451,27 @@ export function ServiceProvidersRapidoMap({
                 </GoogleMap>
               </APIProvider>
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-[#57524C]">
-                <MapPin className="w-8 h-8 text-[#9E1B32] mb-2" />
-                <p className="text-sm font-semibold text-[#171514]">
-                  Interactive Map Awaiting Google Maps API Key
-                </p>
-                <p className="text-xs mt-1 max-w-md">
-                  All {visibleSuppliers.length} online service partners in your area are listed in
-                  the live radar panel beside this box.
-                </p>
-              </div>
+              <GeoapifyMap
+                centerLat={buyerLat}
+                centerLng={buyerLng}
+                hasBuyerCoords={buyerValid}
+                buyerLabel={buyerLabel || 'Pinned'}
+                selectedMarkerId={selectedId}
+                heightClassName="h-[380px] sm:h-[450px]"
+                markers={mappableSuppliers.map((entry) => ({
+                  id: entry.provider.providerId,
+                  label: entry.provider.businessName,
+                  subtitle: `${entry.provider.areaName || entry.provider.city} · ${entry.matchReason}`,
+                  lat: entry.provider.lat,
+                  lng: entry.provider.lng,
+                  distanceKm: entry.distanceKm,
+                  accentColor: entry.isNearbyMatch ? '#047857' : '#D97706',
+                }))}
+                onSelectMarker={(m) => {
+                  const found = mappableSuppliers.find((s) => s.provider.providerId === m.id);
+                  if (found) handleFocusSupplier(found);
+                }}
+              />
             )}
 
             {/* Compact Floating Legend */}

@@ -137,8 +137,13 @@ public class ProductEntity {
     public void setImageUrls(List<String> imageUrls) { this.imageUrls = imageUrls; }
     public Map<String, String> getAttributes() { return attributes; }
     public void setAttributes(Map<String, String> attributes) { this.attributes = attributes != null ? attributes : new LinkedHashMap<>(); }
+    @Column(length = 32)
+    private String verticalCode = "";
+
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getVerticalCode() { return verticalCode == null ? "" : verticalCode; }
+    public void setVerticalCode(String verticalCode) { this.verticalCode = verticalCode == null ? "" : verticalCode; }
     public int getSoldCount() { return soldCount; }
     public void setSoldCount(int soldCount) { this.soldCount = soldCount; }
     public String getLastOrderId() { return lastOrderId; }

@@ -77,6 +77,11 @@ public class OrderEntity {
     @Column(nullable = false, length = 40)
     private String trackingCode = "";
 
+    @Column(length = 48)
+    private String deliverySla = "";
+
+    private Boolean sameDayDelivery = false;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -139,6 +144,10 @@ public class OrderEntity {
     public void setStatus(String status) { this.status = status; }
     public String getTrackingCode() { return trackingCode; }
     public void setTrackingCode(String trackingCode) { this.trackingCode = trackingCode; }
+    public String getDeliverySla() { return deliverySla == null ? "" : deliverySla; }
+    public void setDeliverySla(String deliverySla) { this.deliverySla = deliverySla == null ? "" : deliverySla; }
+    public boolean isSameDayDelivery() { return Boolean.TRUE.equals(sameDayDelivery); }
+    public void setSameDayDelivery(Boolean sameDayDelivery) { this.sameDayDelivery = Boolean.TRUE.equals(sameDayDelivery); }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

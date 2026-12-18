@@ -28,6 +28,7 @@ export interface SmartDetectedLocation {
   formattedAddress: string;
   source:
     | 'gps'
+    | 'geoapify'
     | 'google_maps'
     | 'nominatim'
     | 'network_ip'
@@ -195,11 +196,13 @@ export async function detectLocationSmart(hint?: {
 
   const source = data.source || 'city_lookup';
   const message =
-    source === 'google_maps'
-      ? `Location pinned via Google Maps: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`
-      : source === 'network_ip'
-        ? `Location detected via network: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`
-        : `Location locked: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`;
+    source === 'geoapify'
+      ? `Location pinned via Geoapify: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`
+      : source === 'google_maps'
+        ? `Location pinned via Google Maps: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`
+        : source === 'network_ip'
+          ? `Location detected via network: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`
+          : `Location locked: ${placeLabel} (${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}).`;
 
   return {
     lat: data.lat,

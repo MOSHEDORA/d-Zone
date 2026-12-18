@@ -45,6 +45,10 @@ export const appConfig = {
   },
   maps: {
     apiKey: readViteEnv(import.meta.env.VITE_GOOGLE_MAPS_API_KEY, ''),
+    geoapifyApiKey: readViteEnv(
+      import.meta.env.VITE_GEOAPIFY_API_KEY,
+      'a401864d40294d4282b9cdf2346ca397'
+    ),
     mapId: readViteEnv(import.meta.env.VITE_GOOGLE_MAPS_MAP_ID, 'DEMO_MAP_ID'),
     region: readViteEnv(import.meta.env.VITE_GOOGLE_MAPS_REGION, 'IN'),
     language: readViteEnv(import.meta.env.VITE_GOOGLE_MAPS_LANGUAGE, 'en'),

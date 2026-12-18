@@ -29,6 +29,7 @@ public class ServiceMarketplaceService {
     private final VendorLocationRepository vendorLocationRepo;
     private final RealtimeEventService sse;
     private final AppProperties properties;
+    private final VerticalRegistryService verticalRegistryService;
 
     public ServiceMarketplaceService(
             ServiceProviderRepository providerRepo,
@@ -37,7 +38,8 @@ public class ServiceMarketplaceService {
             ServiceAlertRepository alertRepo,
             VendorLocationRepository vendorLocationRepo,
             RealtimeEventService sse,
-            AppProperties properties
+            AppProperties properties,
+            VerticalRegistryService verticalRegistryService
     ) {
         this.providerRepo = providerRepo;
         this.offeringRepo = offeringRepo;
@@ -46,6 +48,7 @@ public class ServiceMarketplaceService {
         this.vendorLocationRepo = vendorLocationRepo;
         this.sse = sse;
         this.properties = properties;
+        this.verticalRegistryService = verticalRegistryService;
     }
 
     public ServiceProviderEntity saveProviderProfile(AuthUserPrincipal principal, Map<String, Object> body) {
@@ -187,6 +190,7 @@ public class ServiceMarketplaceService {
         if (body.containsKey("status")) off.setStatus("paused".equalsIgnoreCase(str(body.get("status"))) ? "paused" : "active");
 
         ServiceOfferingEntity saved = offeringRepo.save(off);
+        verticalRegistryService.syncServiceCode(saved);
         sse.publish("services", null);
         return saved;
     }

@@ -347,6 +347,20 @@ export function EmployeeDeliveryDesk({
                     <span className="font-mono text-[#171514]">Ref: {item.trackingCode}</span>
                     <span aria-hidden="true">·</span>
                     <span>Packed {formatTimeShort(item.packedAt)}</span>
+                    {item.deliverySla && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-semibold border ${
+                            item.sameDayDelivery
+                              ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                              : 'bg-[#F5F2EC] text-[#4A453F] border-[#E4DDD2]'
+                          }`}
+                        >
+                          {item.deliverySla}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <AnimatedStatusBadge

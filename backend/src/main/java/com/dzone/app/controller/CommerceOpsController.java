@@ -98,6 +98,18 @@ public class CommerceOpsController {
         d.setTotalAmount(num(body.get("totalAmount"), 0));
         d.setStage("ready_for_pickup");
         d.setTrackingCode(clamp(strOr(body.get("trackingCode"), "TRK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase()), 48));
+        if ("assisted".equalsIgnoreCase(sourceType)) {
+            d.setSameDayDelivery(true);
+            d.setDeliverySla("Same-Day · 30–90 mins");
+        } else {
+            orderRepo.findById(orderId).ifPresentOrElse(ord -> {
+                d.setSameDayDelivery(ord.isSameDayDelivery());
+                d.setDeliverySla(ord.getDeliverySla().isBlank() ? "Delivery in 2–5 Days" : ord.getDeliverySla());
+            }, () -> {
+                d.setSameDayDelivery(false);
+                d.setDeliverySla("Delivery in 2–5 Days");
+            });
+        }
         d.setPackedAt(Instant.now());
 
         DeliveryDispatchEntity saved = dispatchRepo.save(d);

@@ -517,6 +517,8 @@ class DzoneApplicationTests {
                                 "paymentMethod", "UPI"
                         ))))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].sameDayDelivery").value(false))
+                .andExpect(jsonPath("$.orders[0].deliverySla").value("Delivery in 2–5 Days"))
                 .andReturn();
         String orderId1 = mapper.readTree(co1.getResponse().getContentAsString()).get("orderIds").get(0).asText();
 
@@ -540,6 +542,7 @@ class DzoneApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dispatches[0].orderId").value(orderId1))
                 .andExpect(jsonPath("$.dispatches[0].stage").value("ready_for_pickup"))
+                .andExpect(jsonPath("$.dispatches[0].sameDayDelivery").value(false))
                 .andReturn();
         String dispatchId1 = mapper.readTree(sellerDispRes.getResponse().getContentAsString())
                 .get("dispatches").get(0).get("dispatchId").asText();
@@ -751,10 +754,47 @@ class DzoneApplicationTests {
     void foodCategoryAndServiceEstimationFlowEndToEnd() throws Exception {
         long ts = System.currentTimeMillis();
 
-        // 1. Verify Food & Restaurants seeded items & Demo AC offering estimation exist in SQL
+        // 1. Verify Food & Restaurants seeded items & Same-Day delivery SLA on Food checkout
         mockMvc.perform(get("/api/store/products"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.category=='Food & Restaurants')]").exists());
+
+        MvcResult foodCustReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "foodie_" + ts + "@dzone.in",
+                                "password", "Food@1234",
+                                "displayName", "Riya Eats",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String foodCustToken = mapper.readTree(foodCustReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/store/cart")
+                        .header("Authorization", "Bearer " + foodCustToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "productId", "prod_food_biryani_01",
+                                "size", "Regular",
+                                "quantity", 1
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + foodCustToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Riya Eats",
+                                "buyerPhone", "9876501234",
+                                "shippingAddress", "42 Indiranagar",
+                                "shippingCity", "Bengaluru",
+                                "shippingPostalCode", "560038",
+                                "paymentMethod", "UPI"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].sameDayDelivery").value(true))
+                .andExpect(jsonPath("$.orders[0].deliverySla").value("Same-Day · 20–45 mins"));
 
         mockMvc.perform(get("/api/services/offerings"))
                 .andExpect(status().isOk())
@@ -897,5 +937,188 @@ class DzoneApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.estimateStatus").value("approved"))
                 .andExpect(jsonPath("$.price").value(1199.0));
+    }
+
+    @Test
+    void geoapifyConfigAndSeparateVerticalTablesWithCodesWorkEndToEnd() throws Exception {
+        // 1. Geoapify public map config & fallback-safe locate endpoint
+        mockMvc.perform(get("/api/geo-dispatch/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.provider").value("geoapify"))
+                .andExpect(jsonPath("$.geoapifyApiKey").isNotEmpty())
+                .andExpect(jsonPath("$.geoapifyTileTemplate").exists());
+
+        mockMvc.perform(get("/api/geo-dispatch/locate")
+                        .param("city", "Bengaluru")
+                        .param("postalCode", "560001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").isNotEmpty())
+                .andExpect(jsonPath("$.lat").isNumber())
+                .andExpect(jsonPath("$.lng").isNumber());
+
+        // 2. Separate vertical SQL tables endpoint returns all 5 verticals & codes
+        mockMvc.perform(get("/api/verticals/tables"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables.length()").value(5))
+                .andExpect(jsonPath("$.tables[0].tableName").value("kirana_items"))
+                .andExpect(jsonPath("$.tables[0].codePrefix").value("KRN-"))
+                .andExpect(jsonPath("$.tables[1].tableName").value("food_items"))
+                .andExpect(jsonPath("$.tables[1].codePrefix").value("FOD-"))
+                .andExpect(jsonPath("$.tables[2].tableName").value("medicine_items"))
+                .andExpect(jsonPath("$.tables[2].codePrefix").value("MED-"))
+                .andExpect(jsonPath("$.tables[3].tableName").value("service_offerings"))
+                .andExpect(jsonPath("$.tables[3].codePrefix").value("SRV-"))
+                .andExpect(jsonPath("$.tables[4].tableName").value("marketplace_other_items"))
+                .andExpect(jsonPath("$.tables[4].codePrefix").value("MKT-"));
+
+        // 3. Individual vertical endpoints work cleanly
+        mockMvc.perform(get("/api/verticals/kirana"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.codePrefix").value("KRN-"))
+                .andExpect(jsonPath("$.tableName").value("kirana_items"));
+
+        mockMvc.perform(get("/api/verticals/food"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.codePrefix").value("FOD-"))
+                .andExpect(jsonPath("$.tableName").value("food_items"));
+
+        mockMvc.perform(get("/api/verticals/medicines"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.codePrefix").value("MED-"))
+                .andExpect(jsonPath("$.tableName").value("medicine_items"));
+
+        mockMvc.perform(get("/api/verticals/services"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.codePrefix").value("SRV-"))
+                .andExpect(jsonPath("$.tableName").value("service_offerings"));
+
+        mockMvc.perform(get("/api/verticals/others"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.codePrefix").value("MKT-"))
+                .andExpect(jsonPath("$.tableName").value("marketplace_other_items"));
+
+        // 4. Verify Food vertical code (FOD-), create Kirana (KRN-) & Medicine (MED-) items, and verify KRN- order prefix
+        MvcResult foodListRes = mockMvc.perform(get("/api/verticals/food"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode foodItems = mapper.readTree(foodListRes.getResponse().getContentAsString()).get("items");
+        assertEquals(true, foodItems.size() > 0);
+        assertEquals(true, foodItems.get(0).get("itemCode").asText().startsWith("FOD-"));
+
+        MvcResult sellerLoginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "seller@dzone.in",
+                                "password", "Demo@123"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sellerToken = mapper.readTree(sellerLoginRes.getResponse().getContentAsString()).get("token").asText();
+
+        MvcResult krnProdRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Aashirvaad Shudh Chakki Atta 5kg",
+                                "brand", "Aashirvaad",
+                                "category", "Groceries & Essentials",
+                                "subCategory", "Atta, Rice & Dal",
+                                "description", "Freshly milled whole wheat atta",
+                                "price", 249,
+                                "mrp", 285,
+                                "attributes", Map.of("expiryDate", "2027-06-30", "fssaiLicense", "FSSAI-10019011005"),
+                                "sizeStock", Map.of("Standard", 20),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verticalCode").exists())
+                .andReturn();
+        JsonNode krnProd = mapper.readTree(krnProdRes.getResponse().getContentAsString());
+        String kiranaProductId = krnProd.get("productId").asText();
+
+        mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Dolo 650mg Strip of 15",
+                                "brand", "Micro Labs",
+                                "category", "Health & Wellness",
+                                "subCategory", "Fever & Pain Relief",
+                                "description", "Paracetamol 650mg tablets",
+                                "price", 34,
+                                "mrp", 38,
+                                "attributes", Map.of("batchNumber", "DL650-B9", "expiryDate", "2027-12-31", "prescriptionType", "OTC (No Prescription)"),
+                                "sizeStock", Map.of("Standard", 40),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verticalCode").exists());
+
+        MvcResult krnListRes = mockMvc.perform(get("/api/verticals/kirana"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode krnItems = mapper.readTree(krnListRes.getResponse().getContentAsString()).get("items");
+        assertEquals(true, krnItems.size() > 0);
+        assertEquals(true, krnItems.get(0).get("itemCode").asText().startsWith("KRN-"));
+
+        MvcResult medListRes = mockMvc.perform(get("/api/verticals/medicines"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode medItems = mapper.readTree(medListRes.getResponse().getContentAsString()).get("items");
+        assertEquals(true, medItems.size() > 0);
+        assertEquals(true, medItems.get(0).get("itemCode").asText().startsWith("MED-"));
+
+        String email = "verttest_" + System.currentTimeMillis() + "@gmail.com";
+        MvcResult regRes = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", email,
+                                "password", "VertPass@123",
+                                "displayName", "Vertical Tester",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String buyerToken = mapper.readTree(regRes.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/store/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "productId", kiranaProductId,
+                                "size", "Standard",
+                                "quantity", 1
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult checkoutRes = mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Vertical Tester",
+                                "buyerPhone", "9876543210",
+                                "shippingAddress", "50 Indiranagar 100ft Rd",
+                                "shippingCity", "Bengaluru",
+                                "shippingPostalCode", "560038",
+                                "paymentMethod", "COD"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderIds[0]").exists())
+                .andReturn();
+        String placedOrderId = mapper.readTree(checkoutRes.getResponse().getContentAsString())
+                .get("orderIds").get(0).asText();
+
+        MvcResult myOrdersRes = mockMvc.perform(get("/api/store/orders")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String placedOrderNumber = "";
+        for (JsonNode ord : mapper.readTree(myOrdersRes.getResponse().getContentAsString())) {
+            if (placedOrderId.equals(ord.get("orderId").asText())) {
+                placedOrderNumber = ord.get("orderNumber").asText();
+                break;
+            }
+        }
+        assertEquals(true, placedOrderNumber.startsWith("KRN-"));
     }
 }

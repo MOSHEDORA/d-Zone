@@ -179,7 +179,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Groceries & Essentials',
     shortTitle: 'Groceries & Kirana',
     subtitle: 'Staples, Dairy & Fresh Mart',
-    deliveryNote: '10-Min Instant Mart',
+    deliveryNote: 'Same-Day · 15–45 mins',
     variantLabel: 'Pack / Weight',
     specLabel: 'Shelf Life / Origin',
     specPlaceholder: '6 Months, Cold-Pressed, Farm Fresh...',
@@ -197,7 +197,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Food & Restaurants',
     shortTitle: 'Food & Dining',
     subtitle: 'Biryani, Pizza, Tiffins & Bowls',
-    deliveryNote: '25-Min Hot Delivery',
+    deliveryNote: 'Same-Day · 20–45 mins',
     variantLabel: 'Portion / Meal Size',
     specLabel: 'Cuisine / Kitchen Style',
     specPlaceholder: 'Hyderabadi Dum, Pure Veg, Wood-Fired...',
@@ -215,7 +215,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Mobiles & Tablets',
     shortTitle: 'Mobiles & Tablets',
     subtitle: '5G Phones, iPads & Cases',
-    deliveryNote: 'Exchange & Warranty',
+    deliveryNote: 'Delivery in 2–4 Days',
     variantLabel: 'Storage / Model',
     specLabel: 'Processor / Warranty',
     specPlaceholder: '1 Yr Brand Warranty, 5G, AMOLED...',
@@ -233,7 +233,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Apparel & Fashion',
     shortTitle: 'Apparel & Fashion',
     subtitle: 'Ethnic, Western & Footwear',
-    deliveryNote: 'Express Delivery',
+    deliveryNote: 'Delivery in 2–5 Days',
     variantLabel: 'Size',
     specLabel: 'Fabric / Material',
     specPlaceholder: 'Pure Silk, Cotton, Linen, Denim...',
@@ -251,7 +251,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Electronics & Audio',
     shortTitle: 'Electronics & Audio',
     subtitle: 'Laptops, Audio & Cameras',
-    deliveryNote: 'Brand Warranty',
+    deliveryNote: 'Delivery in 2–4 Days',
     variantLabel: 'Edition / Storage',
     specLabel: 'Key Specs & Warranty',
     specPlaceholder: '1 Yr Warranty, USB-C, 16GB RAM / 512GB SSD...',
@@ -269,7 +269,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'TVs & Appliances',
     shortTitle: 'TVs & Appliances',
     subtitle: 'Smart TVs, ACs & Fridges',
-    deliveryNote: 'Free Installation',
+    deliveryNote: 'Delivery in 4–7 Days',
     variantLabel: 'Model / Pack',
     specLabel: 'Energy Rating & Warranty',
     specPlaceholder: '5 Star Inverter, 4K QLED, 2 Yr Warranty...',
@@ -287,7 +287,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Home & Kitchen',
     shortTitle: 'Home & Kitchen',
     subtitle: 'Cookware, Appliances & Lighting',
-    deliveryNote: 'Same-Day Dispatch',
+    deliveryNote: 'Delivery in 2–5 Days',
     variantLabel: 'Option / Pack',
     specLabel: 'Material / Capacity',
     specPlaceholder: 'Tri-Ply Steel, 1.5L, Borosilicate...',
@@ -305,7 +305,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Beauty & Personal Care',
     shortTitle: 'Beauty & Care',
     subtitle: 'Skincare, Grooming & Perfumes',
-    deliveryNote: '100% Authentic',
+    deliveryNote: 'Delivery in 2–4 Days',
     variantLabel: 'Pack / Volume',
     specLabel: 'Key Ingredients / Skin Type',
     specPlaceholder: 'Paraben-Free, SPF 50, Dermat-Tested...',
@@ -323,7 +323,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Furniture & Decor',
     shortTitle: 'Furniture & Decor',
     subtitle: 'Sofas, Desks & Mattresses',
-    deliveryNote: 'Scheduled Delivery',
+    deliveryNote: 'Delivery in 4–7 Days',
     variantLabel: 'Edition / Pack',
     specLabel: 'Wood / Build Material',
     specPlaceholder: 'Solid Sheesham, Memory Foam, Engineered Wood...',
@@ -341,7 +341,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Sports & Mobility',
     shortTitle: 'Sports & Fitness',
     subtitle: 'Gym Gear, Activewear & Cycles',
-    deliveryNote: 'Verified Sellers',
+    deliveryNote: 'Delivery in 3–5 Days',
     variantLabel: 'Size / Option',
     specLabel: 'Build / Grade',
     specPlaceholder: 'Anti-Slip TPE, Alloy Frame, Pro Grade...',
@@ -359,7 +359,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Toys & Baby Care',
     shortTitle: 'Toys, Kids & Baby',
     subtitle: 'Baby Care, Toys & School Gear',
-    deliveryNote: 'Parent Trusted',
+    deliveryNote: 'Delivery in 2–4 Days',
     variantLabel: 'Size / Pack',
     specLabel: 'Age Group / Safety Spec',
     specPlaceholder: 'BPA-Free, 3+ Years, Soft Cotton...',
@@ -377,7 +377,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Health & Wellness',
     shortTitle: 'Health & Pharmacy',
     subtitle: 'Nutrition, Devices & Wellness',
-    deliveryNote: 'Certified Stock',
+    deliveryNote: 'Same-Day · Within 1–2 hrs',
     variantLabel: 'Pack / Weight',
     specLabel: 'Composition / Certification',
     specPlaceholder: 'FSSAI Certified, Sugar-Free, Clinically Tested...',
@@ -395,7 +395,7 @@ export const CATEGORY_TILES: readonly CategoryTileMeta[] = [
     id: 'Books, Stationery & Auto',
     shortTitle: 'Books, Office & Auto',
     subtitle: 'Books, Office & Car Care',
-    deliveryNote: 'All-India Dispatch',
+    deliveryNote: 'Delivery in 3–5 Days',
     variantLabel: 'Edition / Pack',
     specLabel: 'Format / Compatibility',
     specPlaceholder: 'Hardcover, Universal Fit, Archival Ink...',
@@ -423,6 +423,73 @@ export function normalizeCategory(category?: string | null): ProductCategory {
 export function getCategoryMeta(category?: string | null): CategoryTileMeta {
   const normalized = normalizeCategory(category);
   return CATEGORY_TILES.find((c) => c.id === normalized) || CATEGORY_TILES[0];
+}
+
+export interface CategoryDeliveryPromise {
+  isSameDay: boolean;
+  etaWindow: string;
+  badgeText: string;
+  subText: string;
+  sortMinutes: number;
+}
+
+/**
+ * Unifies platform delivery SLAs:
+ * - Kirana (Groceries), Food & Medicines -> Same-Day delivery within minutes/hours
+ * - All other categories -> Multi-day scheduled delivery (2–7 days)
+ */
+export function getDeliveryPromise(
+  category?: string | null,
+  customPrepTime?: string | null
+): CategoryDeliveryPromise {
+  const cat = normalizeCategory(category);
+  if (cat === 'Groceries & Essentials') {
+    return {
+      isSameDay: true,
+      etaWindow: '15–45 mins',
+      badgeText: 'Same-Day · 15–45 mins',
+      subText: 'Instant Kirana rider dispatch today',
+      sortMinutes: 30,
+    };
+  }
+  if (cat === 'Food & Restaurants') {
+    const cleanPrep = customPrepTime?.trim();
+    const eta = cleanPrep || '20–45 mins';
+    return {
+      isSameDay: true,
+      etaWindow: eta,
+      badgeText: `Same-Day · ${eta}`,
+      subText: 'Fresh hot kitchen delivery today',
+      sortMinutes: 25,
+    };
+  }
+  if (cat === 'Health & Wellness') {
+    return {
+      isSameDay: true,
+      etaWindow: '30–90 mins (1–2 hrs)',
+      badgeText: 'Same-Day · Within 1–2 hrs',
+      subText: 'Urgent same-day pharmacy dispatch today',
+      sortMinutes: 75,
+    };
+  }
+  if (cat === 'TVs & Appliances' || cat === 'Furniture & Decor') {
+    return {
+      isSameDay: false,
+      etaWindow: '4–7 Days',
+      badgeText: 'Delivery in 4–7 Days',
+      subText: 'Scheduled carrier delivery across 4–7 days',
+      sortMinutes: 5760,
+    };
+  }
+  const meta = getCategoryMeta(cat);
+  const window = meta.deliveryNote.replace(/^Delivery in\s*/i, '') || '2–5 Days';
+  return {
+    isSameDay: false,
+    etaWindow: window,
+    badgeText: `Delivery in ${window}`,
+    subText: `Standard courier delivery in ${window.toLowerCase()}`,
+    sortMinutes: 2880,
+  };
 }
 
 export interface CategoryAttributeField {
@@ -1249,6 +1316,7 @@ export interface SellerPayoutAccount {
 
 export interface Product {
   productId: string;
+  verticalCode?: string;
   sellerId: string;
   storeName: string;
   title: string;
@@ -1327,6 +1395,8 @@ export interface Order {
   paymentMethod: PaymentMethod;
   status: OrderStatus;
   trackingCode: string;
+  deliverySla?: string;
+  sameDayDelivery?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -1797,6 +1867,7 @@ export interface ServiceCostItem {
 
 export interface ServiceOffering {
   offeringId: string;
+  serviceCode?: string;
   providerId: string;
   businessName: string;
   category: ServiceCategory;
@@ -2453,6 +2524,8 @@ export interface DeliveryDispatchRecord {
   trackingCode: string;
   deliveryBoyEmail: string;
   deliveryBoyName: string;
+  deliverySla?: string;
+  sameDayDelivery?: boolean;
   packedAt: string;
   pickedAt: string | null;
   takenAt: string | null;

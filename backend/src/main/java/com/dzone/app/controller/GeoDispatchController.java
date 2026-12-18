@@ -37,9 +37,15 @@ public class GeoDispatchController {
     public Map<String, Object> locate(
             @RequestParam(required = false) String city,
             @RequestParam(required = false) String postalCode,
-            @RequestParam(required = false) String areaName
+            @RequestParam(required = false) String areaName,
+            @RequestParam(required = false) String text
     ) {
-        return geoService.locate(city, postalCode, areaName);
+        return geoService.locate(city, postalCode, areaName, text);
+    }
+
+    @GetMapping("/config")
+    public Map<String, Object> geoConfig() {
+        return geoService.getPublicMapConfig();
     }
 
     @PostMapping("/vendor-location")

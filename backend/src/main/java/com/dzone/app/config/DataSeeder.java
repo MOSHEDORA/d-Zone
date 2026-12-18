@@ -2,6 +2,7 @@ package com.dzone.app.config;
 
 import com.dzone.app.model.*;
 import com.dzone.app.repository.*;
+import com.dzone.app.service.VerticalRegistryService;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -23,6 +24,7 @@ public class DataSeeder implements CommandLineRunner {
     private final ServiceOfferingRepository soRepo;
     private final VendorLocationRepository vendorLocationRepo;
     private final PasswordEncoder passwordEncoder;
+    private final VerticalRegistryService verticalRegistryService;
 
     public DataSeeder(
             AppProperties properties,
@@ -35,7 +37,8 @@ public class DataSeeder implements CommandLineRunner {
             ServiceProviderRepository spRepo,
             ServiceOfferingRepository soRepo,
             VendorLocationRepository vendorLocationRepo,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            VerticalRegistryService verticalRegistryService
     ) {
         this.properties = properties;
         this.userRepo = userRepo;
@@ -48,6 +51,7 @@ public class DataSeeder implements CommandLineRunner {
         this.soRepo = soRepo;
         this.vendorLocationRepo = vendorLocationRepo;
         this.passwordEncoder = passwordEncoder;
+        this.verticalRegistryService = verticalRegistryService;
     }
 
     @Override
@@ -353,6 +357,8 @@ public class DataSeeder implements CommandLineRunner {
             sLoc.setIsOnline(true);
             vendorLocationRepo.save(sLoc);
         }
+
+        verticalRegistryService.syncAllCatalogToVerticalTables();
     }
 
     private void seedUserIfAbsent(String uid, String email, String name, String mode, String rawPass) {

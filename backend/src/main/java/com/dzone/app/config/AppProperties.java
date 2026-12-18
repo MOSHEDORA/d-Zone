@@ -92,6 +92,7 @@ public class AppProperties {
         private int ringTimeoutSeconds = 45;
         private int appTeamTimeoutSeconds = 120;
         private String googleMapsApiKey = "";
+        private String geoapifyApiKey = "a401864d40294d4282b9cdf2346ca397";
 
         public String getRingsKm() { return ringsKm; }
         public void setRingsKm(String ringsKm) { this.ringsKm = ringsKm; }
@@ -101,6 +102,8 @@ public class AppProperties {
         public void setAppTeamTimeoutSeconds(int appTeamTimeoutSeconds) { this.appTeamTimeoutSeconds = appTeamTimeoutSeconds; }
         public String getGoogleMapsApiKey() { return googleMapsApiKey; }
         public void setGoogleMapsApiKey(String googleMapsApiKey) { this.googleMapsApiKey = googleMapsApiKey; }
+        public String getGeoapifyApiKey() { return geoapifyApiKey; }
+        public void setGeoapifyApiKey(String geoapifyApiKey) { this.geoapifyApiKey = geoapifyApiKey; }
 
         public List<Integer> getRingsList() {
             return Arrays.stream(ringsKm.split(","))

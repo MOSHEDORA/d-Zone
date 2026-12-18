@@ -132,8 +132,13 @@ public class ServiceOfferingEntity {
     public void setStock(int stock) { this.stock = stock; }
     public String getLastBookingId() { return lastBookingId; }
     public void setLastBookingId(String lastBookingId) { this.lastBookingId = lastBookingId; }
+    @Column(length = 32)
+    private String serviceCode = "";
+
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getServiceCode() { return serviceCode == null ? "" : serviceCode; }
+    public void setServiceCode(String serviceCode) { this.serviceCode = serviceCode == null ? "" : serviceCode; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

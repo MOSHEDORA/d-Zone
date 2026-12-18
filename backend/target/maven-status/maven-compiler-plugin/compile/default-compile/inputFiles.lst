@@ -14,10 +14,12 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\controller\SpaController.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\controller\StoreController.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\controller\SupportController.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\controller\VerticalTablesController.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\DzoneApplication.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\AdminRecordEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\AppUserEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\AssistedOrderEntity.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\BaseVerticalItemEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\CartItemEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\CatalogItemEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\converter\JsonConverters.java
@@ -25,7 +27,11 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\DeliveryDispatchEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\EmployeeEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\FinanceEntryEntity.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\FoodItemEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\GeoBroadcastEntity.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\KiranaItemEntity.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\MarketplaceItemEntity.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\MedicineItemEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\MlEventEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\MlRuleEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\OrderCancellationEntity.java
@@ -57,7 +63,11 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\DeliveryDispatchRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\EmployeeRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\FinanceEntryRepository.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\FoodItemRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\GeoBroadcastRepository.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\KiranaItemRepository.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\MarketplaceItemRepository.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\MedicineItemRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\MlEventRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\MlRuleRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\OrderCancellationRepository.java
@@ -93,3 +103,4 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\ServiceMarketplaceService.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\StoreService.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\SupportService.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\VerticalRegistryService.java

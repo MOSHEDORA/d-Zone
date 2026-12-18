@@ -28,6 +28,7 @@ import {
   type CreatedOrderSummary,
 } from '../lib/storeService';
 import {
+  getDeliveryPromise,
   getSizeAvailableStock,
   SCHEMA_LIMITS,
   type CartItem,
@@ -394,6 +395,21 @@ export function CartDrawer({
                                   <h4 className="text-sm font-semibold text-[#171514] truncate">
                                     {item.title}
                                   </h4>
+                                  {(() => {
+                                    const sla = getDeliveryPromise(
+                                      liveProd?.category,
+                                      liveProd?.attributes?.prepTimeMins
+                                    );
+                                    return (
+                                      <p
+                                        className={`text-[11px] font-semibold mt-0.5 ${
+                                          sla.isSameDay ? 'text-[#047857]' : 'text-[#57524C]'
+                                        }`}
+                                      >
+                                        {sla.badgeText}
+                                      </p>
+                                    );
+                                  })()}
                                   <p className="text-xs text-[#6A625A] mt-0.5 tabular-nums">
                                     {item.size === 'Standard'
                                       ? `${item.color} · `
@@ -475,6 +491,23 @@ export function CartDrawer({
                     onSubmit={handleCheckoutSubmit}
                     className="space-y-4"
                   >
+                    <div className="p-3 bg-[#FAF9F7] border border-[#E7E3DC] space-y-1 text-xs">
+                      <p className="font-semibold text-[#171514]">Delivery Schedule by Category</p>
+                      {cartItems.some((ci) =>
+                        getDeliveryPromise(productsById[ci.productId]?.category).isSameDay
+                      ) && (
+                        <p className="text-[#047857] font-medium">
+                          • Same-Day Today (15 mins – 2 hrs): Kirana, Food &amp; Medicines
+                        </p>
+                      )}
+                      {cartItems.some(
+                        (ci) => !getDeliveryPromise(productsById[ci.productId]?.category).isSameDay
+                      ) && (
+                        <p className="text-[#57524C]">
+                          • Standard Delivery (2–7 Days): Marketplace Products
+                        </p>
+                      )}
+                    </div>
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A]">
                         1. Delivery Destination

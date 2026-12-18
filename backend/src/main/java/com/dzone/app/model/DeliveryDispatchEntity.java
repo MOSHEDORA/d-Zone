@@ -83,6 +83,11 @@ public class DeliveryDispatchEntity {
     @Column(nullable = false, length = 80)
     private String deliveryBoyName = "";
 
+    @Column(length = 48)
+    private String deliverySla = "";
+
+    private Boolean sameDayDelivery = false;
+
     @Column(nullable = false)
     private Instant packedAt;
 
@@ -160,6 +165,10 @@ public class DeliveryDispatchEntity {
     public void setDeliveryBoyEmail(String deliveryBoyEmail) { this.deliveryBoyEmail = deliveryBoyEmail; }
     public String getDeliveryBoyName() { return deliveryBoyName; }
     public void setDeliveryBoyName(String deliveryBoyName) { this.deliveryBoyName = deliveryBoyName; }
+    public String getDeliverySla() { return deliverySla == null ? "" : deliverySla; }
+    public void setDeliverySla(String deliverySla) { this.deliverySla = deliverySla == null ? "" : deliverySla; }
+    public boolean isSameDayDelivery() { return Boolean.TRUE.equals(sameDayDelivery); }
+    public void setSameDayDelivery(Boolean sameDayDelivery) { this.sameDayDelivery = Boolean.TRUE.equals(sameDayDelivery); }
     public Instant getPackedAt() { return packedAt; }
     public void setPackedAt(Instant packedAt) { this.packedAt = packedAt; }
     public Instant getPickedAt() { return pickedAt; }

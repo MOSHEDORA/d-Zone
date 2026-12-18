@@ -1585,9 +1585,16 @@ export function ServiceBuyerView({
                         >
                           <div>
                             <div className="flex items-center justify-between gap-2 text-xs text-[#6E675F] mb-2">
-                              <span className="font-medium text-[#9E1B32] truncate">
-                                {svc.category}
-                              </span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-medium text-[#9E1B32] truncate">
+                                  {svc.category}
+                                </span>
+                                {svc.serviceCode && (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] shrink-0">
+                                    {svc.serviceCode}
+                                  </span>
+                                )}
+                              </div>
                               <span className="inline-flex items-center gap-2 shrink-0 tabular-nums">
                                 {dist >= 0 && (
                                   <span className="font-mono font-medium text-emerald-700">
@@ -1953,6 +1960,7 @@ export function ServiceBuyerView({
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
                     {selectedOffering.category}
+                    {selectedOffering.serviceCode ? ` · ${selectedOffering.serviceCode}` : ''}
                   </p>
                   <h3 className="text-lg sm:text-xl font-semibold text-[#171514] mt-0.5">
                     {selectedOffering.title}

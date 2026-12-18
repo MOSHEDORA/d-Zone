@@ -807,6 +807,17 @@ export function BuyerAccountView({
                                   Deliver to: {order.buyerName}, {order.shippingAddress},{' '}
                                   {order.shippingCity} {order.shippingPostalCode}
                                 </p>
+                                {(order.deliverySla || dispatch?.deliverySla) && (
+                                  <p
+                                    className={`mt-1.5 inline-block px-2 py-0.5 text-[11px] font-semibold border ${
+                                      order.sameDayDelivery || dispatch?.sameDayDelivery
+                                        ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                        : 'bg-[#F5F2EC] text-[#4A453F] border-[#E4DDD2]'
+                                    }`}
+                                  >
+                                    {dispatch?.deliverySla || order.deliverySla}
+                                  </p>
+                                )}
 
                                 {/* Live Animated Delivery Boy Handover Updates */}
                                 {dispatch && (

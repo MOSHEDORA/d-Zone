@@ -16,6 +16,7 @@ import { formatINR, getDiscountPercent } from '../lib/format';
 import {
   CATEGORY_ATTRIBUTE_SCHEMAS,
   getCategoryMeta,
+  getDeliveryPromise,
   getFirstInStockSize,
   getProductImages,
   getProductSizeStock,
@@ -221,6 +222,14 @@ export function ProductDetailModal({
                   <span>{normalizeCategory(product.category)}</span>
                   <span aria-hidden="true">·</span>
                   <span>{product.subCategory}</span>
+                  {product.verticalCode && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#FAF9F7] text-[#171514] border border-[#E7E3DC]">
+                        {product.verticalCode}
+                      </span>
+                    </>
+                  )}
                 </div>
 
                 <h2 className="text-2xl sm:text-3xl font-semibold text-[#171514] leading-tight mb-2">
@@ -365,32 +374,31 @@ export function ProductDetailModal({
                 )}
 
                 {/* Delivery Promise & Superstore Highlights */}
-                <div className="mb-4 p-3 bg-[#FAF9F7] border border-[#E7E3DC] grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4A453F]">
-                  <div>
-                    <p className="font-semibold text-[#171514]">
-                      {normalizeCategory(product.category) === 'Groceries & Essentials'
-                        ? '10-Min Blinkit Mart'
-                        : normalizeCategory(product.category) === 'Food & Restaurants'
-                          ? `${product.attributes?.prepTimeMins || '20-25 mins'} Hot Dispatch`
-                          : normalizeCategory(product.category) === 'Health & Wellness'
-                            ? '1mg Certified Batch Dispatch'
-                            : 'Express Same/Next-Day'}
-                    </p>
-                    <p className="text-[#6A625A]">Tracked live by Delivery Boy</p>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-[#171514]">
-                      {normalizeCategory(product.category) === 'Food & Restaurants'
-                        ? 'Freshly Prepared Kitchen Order'
-                        : '7-Day Easy Return & Replace'}
-                    </p>
-                    <p className="text-[#6A625A]">Direct SQL store guarantee</p>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-[#171514]">UPI, Card &amp; Cash (COD)</p>
-                    <p className="text-[#6A625A]">Zero hidden markup</p>
-                  </div>
-                </div>
+                {(() => {
+                  const sla = getDeliveryPromise(product.category, product.attributes?.prepTimeMins);
+                  return (
+                    <div className="mb-4 p-3 bg-[#FAF9F7] border border-[#E7E3DC] grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#4A453F]">
+                      <div>
+                        <p className={`font-semibold ${sla.isSameDay ? 'text-[#047857]' : 'text-[#171514]'}`}>
+                          {sla.badgeText}
+                        </p>
+                        <p className="text-[#6A625A]">{sla.subText}</p>
+                      </div>
+                      <div>
+                        <p className="font-semibold text-[#171514]">
+                          {normalizeCategory(product.category) === 'Food & Restaurants'
+                            ? 'Freshly Prepared Kitchen Order'
+                            : '7-Day Easy Return & Replace'}
+                        </p>
+                        <p className="text-[#6A625A]">Direct SQL store guarantee</p>
+                      </div>
+                      <div>
+                        <p className="font-semibold text-[#171514]">UPI, Card &amp; Cash (COD)</p>
+                        <p className="text-[#6A625A]">Tracked live by Delivery Boy</p>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="grid grid-cols-2 gap-y-2.5 text-xs border-t border-[#EFECE6] pt-4 mb-6">
                   <div>
@@ -489,7 +497,7 @@ export function ProductDetailModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-[#6A625A] pt-1">
                   <span className="inline-flex items-center gap-1.5">
                     <Truck className="w-3.5 h-3.5 text-[#171514] shrink-0" />
-                    {catMeta?.deliveryNote || 'Express Delivery'} · Free above ₹1,999
+                    {getDeliveryPromise(product.category, product.attributes?.prepTimeMins).badgeText} · Free above ₹1,999
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-[#171514] shrink-0" />

@@ -1193,7 +1193,7 @@ export function SellerDashboard({
       const defaultTracking =
         nextStatus === 'shipped' || nextStatus === 'packed'
           ? trackingDrafts[order.orderId] ||
-            `DZX${order.orderNumber.replace(/^(DZ|DF)-/, '')}`
+            `DZX${order.orderNumber.replace(/^(DZ|DF|KRN|FOD|MED|SRV|MKT)-/, '')}`
           : trackingDrafts[order.orderId];
       await advanceOrderStatusBySeller(order, nextStatus, defaultTracking);
 

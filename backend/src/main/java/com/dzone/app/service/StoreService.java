@@ -30,6 +30,7 @@ public class StoreService {
     private final DeliveryDispatchRepository dispatchRepo;
     private final RealtimeEventService sse;
     private final AppProperties properties;
+    private final VerticalRegistryService verticalRegistryService;
 
     public StoreService(
             AppUserRepository userRepo,
@@ -45,7 +46,8 @@ public class StoreService {
             FinanceEntryRepository financeRepo,
             DeliveryDispatchRepository dispatchRepo,
             RealtimeEventService sse,
-            AppProperties properties
+            AppProperties properties,
+            VerticalRegistryService verticalRegistryService
     ) {
         this.userRepo = userRepo;
         this.cartRepo = cartRepo;
@@ -61,6 +63,7 @@ public class StoreService {
         this.dispatchRepo = dispatchRepo;
         this.sse = sse;
         this.properties = properties;
+        this.verticalRegistryService = verticalRegistryService;
     }
 
     public AppUserEntity getProfile(String uid) {
@@ -268,6 +271,7 @@ public class StoreService {
         }
 
         ProductEntity saved = productRepo.save(p);
+        verticalRegistryService.syncProductToVerticalTable(saved);
         sse.publish("products", null);
         return saved;
     }
@@ -406,9 +410,11 @@ public class StoreService {
             double sellerNet = Math.round((totalAmount - platformFee) * 100.0) / 100.0;
 
             String orderId = genId("ord");
-            String orderNumber = "DZ-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+            String verticalPrefix = verticalRegistryService.prefixForCategory(prod.getCategory());
+            String orderNumber = verticalPrefix + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
             prod.setLastOrderId(orderId);
             productRepo.save(prod);
+            verticalRegistryService.syncProductToVerticalTable(prod);
 
             OrderEntity order = new OrderEntity();
             order.setOrderId(orderId);
@@ -433,6 +439,9 @@ public class StoreService {
             order.setPaymentMethod(paymentMethod);
             order.setStatus("placed");
             order.setTrackingCode("");
+            String[] sla = resolveDeliverySla(prod.getCategory());
+            order.setSameDayDelivery(Boolean.parseBoolean(sla[0]));
+            order.setDeliverySla(sla[1]);
             orderRepo.save(order);
 
             Map<String, Object> summary = new LinkedHashMap<>();
@@ -445,6 +454,8 @@ public class StoreService {
             summary.put("size", ci.getSize());
             summary.put("quantity", ci.getQuantity());
             summary.put("totalAmount", totalAmount);
+            summary.put("deliverySla", sla[1]);
+            summary.put("sameDayDelivery", Boolean.parseBoolean(sla[0]));
             createdSummaries.add(summary);
         }
 
@@ -523,6 +534,8 @@ public class StoreService {
                     created.setItemSummary(clamp(order.getProductTitle() + " (" + order.getSize() + " × " + order.getQuantity() + ")", 240));
                     created.setPaymentMethod(order.getPaymentMethod());
                     created.setTotalAmount(order.getTotalAmount());
+                    created.setDeliverySla(order.getDeliverySla().isBlank() ? "Delivery in 2–5 Days" : order.getDeliverySla());
+                    created.setSameDayDelivery(order.isSameDayDelivery());
                     created.setPackedAt(now);
                     return created;
                 });
@@ -589,6 +602,7 @@ public class StoreService {
                 prod.setSizeStock(ss);
             }
             productRepo.save(prod);
+            verticalRegistryService.syncProductToVerticalTable(prod);
         });
 
         sse.publish("orders", null);
@@ -661,6 +675,23 @@ public class StoreService {
         FinanceEntryEntity saved = financeRepo.save(f);
         sse.publish("admin", null);
         return saved;
+    }
+
+    private String[] resolveDeliverySla(String category) {
+        String cat = category == null ? "" : category.trim();
+        if ("Groceries & Essentials".equalsIgnoreCase(cat)) {
+            return new String[]{"true", "Same-Day · 15–45 mins"};
+        }
+        if ("Food & Restaurants".equalsIgnoreCase(cat)) {
+            return new String[]{"true", "Same-Day · 20–45 mins"};
+        }
+        if ("Health & Wellness".equalsIgnoreCase(cat)) {
+            return new String[]{"true", "Same-Day · Within 1–2 hrs"};
+        }
+        if ("TVs & Appliances".equalsIgnoreCase(cat) || "Furniture & Decor".equalsIgnoreCase(cat)) {
+            return new String[]{"false", "Delivery in 4–7 Days"};
+        }
+        return new String[]{"false", "Delivery in 2–5 Days"};
     }
 
     private String genId(String prefix) {

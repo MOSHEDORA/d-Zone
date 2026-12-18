@@ -40,8 +40,14 @@ import {
   type PythonSmartSearchResponse,
 } from '../lib/pyModelClient';
 import {
+  detectLocationSmart,
+  fetchOnlineGeoVendors,
+} from '../lib/geoDispatchClient';
+import { haversineKm } from '../lib/serviceEngine';
+import {
   CATEGORY_TILES,
   getCategoryMeta,
+  getDeliveryPromise,
   getFirstInStockSize,
   getProductImages,
   getProductSizeStock,
@@ -54,6 +60,7 @@ import {
   type SellerScoreSummary,
   type StorefrontSection,
   type UserProfile,
+  type VendorLocationProfile,
   type WishlistItem,
 } from '../types';
 import {
@@ -62,6 +69,7 @@ import {
 } from '../lib/suggestionCatalog';
 import { AutocompleteInput, type SuggestionOption } from './AutocompleteInput';
 import { AnimatedStatusBadge } from './DeliveryStatusMotion';
+import { GeoapifyMap } from './GeoapifyMap';
 import { GlossySurface } from './GlossySurface';
 import { SmartImage } from './SmartImage';
 
@@ -274,7 +282,7 @@ export function BuyerStorefront({
     useState<PythonSmartSearchResponse | null>(null);
   const [visibleCount, setVisibleCount] = useState(36);
   const [sortBy, setSortBy] = useState<SortKey>('featured');
-  const [dealFilter, setDealFilter] = useState<'all' | 'under499' | 'deals20' | 'veg'>('all');
+  const [dealFilter, setDealFilter] = useState<'all' | 'sameday' | 'under499' | 'deals20' | 'veg'>('all');
   const [foodCuisineFilter, setFoodCuisineFilter] = useState<string>('All');
   const [addingId, setAddingId] = useState<string | null>(null);
   const [cardImageIndex, setCardImageIndex] = useState<Record<string, number>>({});
@@ -284,7 +292,25 @@ export function BuyerStorefront({
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [sellerScores, setSellerScores] = useState<Record<string, SellerScoreSummary>>({});
+  const [onlineSellers, setOnlineSellers] = useState<VendorLocationProfile[]>([]);
+  const [buyerGeo, setBuyerGeo] = useState<{
+    lat: number;
+    lng: number;
+    label: string;
+    hasCoords: boolean;
+  }>({ lat: 12.9716, lng: 77.5946, label: userProfile?.city || 'Bengaluru', hasCoords: false });
+  const [showVerticalGeoMap, setShowVerticalGeoMap] = useState(true);
+  const [selectedMapSellerId, setSelectedMapSellerId] = useState<string | null>(null);
+  const [pinningGeo, setPinningGeo] = useState(false);
   const heroRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (storefrontSection === 'groceries' || storefrontSection === 'food' || storefrontSection === 'pharmacy') {
+      void fetchOnlineGeoVendors('seller')
+        .then((list) => setOnlineSellers(list))
+        .catch(() => {});
+    }
+  }, [storefrontSection]);
 
   useEffect(() => {
     setSearchQuery('');
@@ -512,6 +538,9 @@ export function BuyerStorefront({
       }
       if (pyMaxPrice !== null && p.price > pyMaxPrice) return false;
 
+      if (dealFilter === 'sameday') {
+        if (!getDeliveryPromise(normalized, p.attributes?.prepTimeMins).isSameDay) return false;
+      }
       if (dealFilter === 'under499' && p.price > 499) return false;
       if (dealFilter === 'deals20' && getDiscountPercent(p.price, p.mrp) < 20) return false;
       if (dealFilter === 'veg') {
@@ -548,14 +577,9 @@ export function BuyerStorefront({
         return getDiscountPercent(b.price, b.mrp) - getDiscountPercent(a.price, a.mrp);
       }
       if (sortBy === 'fastest') {
-        const etaScore = (p: Product) => {
-          const nc = normalizeCategory(p.category);
-          if (nc === GROCERIES_CATEGORY) return 10;
-          if (nc === FOOD_CATEGORY) return 22;
-          if (nc === PHARMACY_CATEGORY) return 35;
-          return 120;
-        };
-        const diff = etaScore(a) - etaScore(b);
+        const diff =
+          getDeliveryPromise(a.category, a.attributes?.prepTimeMins).sortMinutes -
+          getDeliveryPromise(b.category, b.attributes?.prepTimeMins).sortMinutes;
         if (diff !== 0) return diff;
       }
 
@@ -632,10 +656,10 @@ export function BuyerStorefront({
           bgClass: 'bg-gradient-to-br from-[#062E22] via-[#064E3B] to-[#047857] border-[#065F46]',
           glowStyle:
             'radial-gradient(circle at 78% 22%, rgba(52, 211, 153, 0.28), transparent 52%), radial-gradient(circle at 14% 85%, rgba(254, 243, 199, 0.14), transparent 45%)',
-          kicker: 'D-Zone · Groceries & Kirana Mart (Blinkit Express)',
-          heading: '10-Min Groceries & Kirana Staples — Direct from Database Stock.',
+          kicker: 'D-Zone · Groceries & Kirana (Same-Day 15–45 Mins)',
+          heading: 'Same-Day Kirana & Fresh Staples Delivered in Minutes.',
           subcopy:
-            'Dedicated daily groceries, organic staples, snacks & household kirana essentials stocked by local verified stores, plus instant Kirana list ordering.',
+            'Dedicated daily groceries, organic staples, snacks & household kirana essentials stocked by local verified stores — same-day delivery within 15–45 mins.',
           ctaLabel: 'Browse Groceries Stock',
           ctaClass: 'bg-[#10B981] hover:bg-[#059669] text-[#052E22] font-semibold',
         }
@@ -644,10 +668,10 @@ export function BuyerStorefront({
             bgClass: 'bg-gradient-to-br from-[#2B0A13] via-[#591122] to-[#881337] border-[#6F162B]',
             glowStyle:
               'radial-gradient(circle at 78% 22%, rgba(251, 113, 133, 0.30), transparent 52%), radial-gradient(circle at 14% 85%, rgba(232, 213, 176, 0.16), transparent 45%)',
-            kicker: 'D-Zone · Health & Pharmacy Care (1mg Style)',
-            heading: 'Medicines, Composition & Wellness — Verified Batch Stock.',
+            kicker: 'D-Zone · Health & Pharmacy (Same-Day 1–2 Hrs)',
+            heading: 'Same-Day Medicines & Wellness — Within Hours.',
             subcopy:
-              'Dedicated pharmacy & healthcare screen showing real stocked items with batch, expiry, Rx/OTC tags, and one-tap doctor prescription upload.',
+              'Dedicated pharmacy & healthcare screen showing verified batch & expiry stock with urgent same-day delivery (30–90 mins) and one-tap Rx upload.',
             ctaLabel: 'Browse Pharmacy Stock',
             ctaClass: 'bg-white text-[#881337] hover:bg-[#FAF9F7] font-semibold',
           }
@@ -656,10 +680,10 @@ export function BuyerStorefront({
               bgClass: 'bg-gradient-to-br from-[#431407] via-[#7C2D12] to-[#C2410C] border-[#9A3412]',
               glowStyle:
                 'radial-gradient(circle at 78% 22%, rgba(251, 146, 60, 0.34), transparent 52%), radial-gradient(circle at 14% 85%, rgba(254, 215, 170, 0.16), transparent 45%)',
-              kicker: 'D-Zone · Hot Food & Restaurants (Swiggy & Zomato Style)',
-              heading: 'Fresh Kitchen Meals & Local Cravings Delivered in 25 Mins.',
+              kicker: 'D-Zone · Hot Food & Restaurants (Same-Day 20–45 Mins)',
+              heading: 'Fresh Kitchen Meals Delivered Hot Within Minutes.',
               subcopy:
-                'Explore verified restaurant kitchens in our database — Biryani, North Indian Thalis, South Indian Tiffins, Pure Veg filters & live rider tracking.',
+                'Explore verified restaurant kitchens in our database — Biryani, North Indian Thalis, South Indian Tiffins, Pure Veg filters & same-day hot delivery.',
               ctaLabel: 'Explore Food Menu',
               ctaClass: 'bg-[#FDBA74] hover:bg-[#FB923C] text-[#431407] font-semibold',
             }
@@ -669,13 +693,13 @@ export function BuyerStorefront({
                 'radial-gradient(circle at 78% 22%, rgba(158, 27, 50, 0.36), transparent 50%), radial-gradient(circle at 16% 85%, rgba(232, 213, 176, 0.16), transparent 44%)',
               kicker: activeDepartmentMeta
                 ? `D-Zone Marketplace · ${activeDepartmentMeta.shortTitle}`
-                : 'D-Zone Superstore · Flipkart, Amazon & Meesho Style',
+                : 'D-Zone Superstore · Standard Multi-Day & Express',
               heading: activeDepartmentMeta
-                ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.subtitle}.`
-                : 'Mobiles, electronics, fashion & budget deals — stocked live in SQL.',
+                ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.deliveryNote}.`
+                : 'Mobiles, electronics, fashion & home — delivered in 2–7 days.',
               subcopy: activeDepartmentMeta
-                ? `Browsing live stocked ${activeDepartmentMeta.shortTitle} listings from database sellers with transparent stock counts and order tracking.`
-                : 'Browse 10 flagship departments with Big-Savings Deals, Under-₹499 picks, and separate top-bar screens for Kirana, Pharmacy & Hot Food.',
+                ? `Browsing live stocked ${activeDepartmentMeta.shortTitle} listings from database sellers (${activeDepartmentMeta.deliveryNote}).`
+                : 'Kirana, Food & Medicines ship Same-Day within minutes/hours; Marketplace departments deliver reliably in 2–7 days.',
               ctaLabel: activeDepartmentMeta
                 ? `Explore ${activeDepartmentMeta.shortTitle}`
                 : 'Browse Stocked Inventory',
@@ -835,7 +859,7 @@ export function BuyerStorefront({
             {
               id: 'marketplace' as const,
               title: 'Marketplace (All Others)',
-              subtitle: '10 Superstore Depts & Deals',
+              subtitle: 'Delivered in 2–7 Days · 10 Depts',
               count: sectionCounts.marketplace,
               icon: LayoutGrid,
               activeRing: 'border-[#171514] bg-[#171514] text-white',
@@ -844,7 +868,7 @@ export function BuyerStorefront({
             {
               id: 'groceries' as const,
               title: 'Groceries & Kirana',
-              subtitle: '10-Min Blinkit Express Mart',
+              subtitle: 'Same-Day · 15–45 Mins',
               count: sectionCounts.groceries,
               icon: ShoppingBasket,
               activeRing: 'border-[#047857] bg-[#047857] text-white',
@@ -853,7 +877,7 @@ export function BuyerStorefront({
             {
               id: 'pharmacy' as const,
               title: 'Health & Pharmacy',
-              subtitle: '1mg Rx / OTC & Batch Care',
+              subtitle: 'Same-Day · Within 1–2 Hrs',
               count: sectionCounts.pharmacy,
               icon: HeartPulse,
               activeRing: 'border-[#9E1B32] bg-[#9E1B32] text-white',
@@ -862,7 +886,7 @@ export function BuyerStorefront({
             {
               id: 'food' as const,
               title: 'Food & Dining',
-              subtitle: 'Swiggy/Zomato Kitchen Meals',
+              subtitle: 'Same-Day · 20–45 Mins Hot',
               count: sectionCounts.food,
               icon: UtensilsCrossed,
               activeRing: 'border-[#EA580C] bg-[#EA580C] text-white',
@@ -1126,6 +1150,113 @@ export function BuyerStorefront({
         </section>
       )}
 
+      {/* Section 3B: Geoapify Live Nearby Map for Kirana, Food, and Medicines */}
+      {(storefrontSection === 'groceries' ||
+        storefrontSection === 'food' ||
+        storefrontSection === 'pharmacy') && (
+        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+          <div className="bg-white border border-[#E7E3DC] rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#EFECE6] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
+                  Geoapify Nearby Store &amp; Rider Map · Same-Day Delivery
+                </p>
+                <p className="text-xs text-[#57524C] mt-0.5">
+                  Showing verified{' '}
+                  {storefrontSection === 'groceries'
+                    ? 'Kirana Stores'
+                    : storefrontSection === 'food'
+                      ? 'Food Kitchens'
+                      : 'Pharmacies'}{' '}
+                  near {buyerGeo.label || searchLocation || 'your area'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pinningGeo}
+                  onClick={async () => {
+                    setPinningGeo(true);
+                    try {
+                      const loc = await detectLocationSmart({
+                        city: searchLocation || userProfile?.city,
+                        postalCode: userProfile?.postalCode,
+                      });
+                      setBuyerGeo({
+                        lat: loc.lat,
+                        lng: loc.lng,
+                        label: loc.city || loc.postalCode || 'Pinned',
+                        hasCoords: true,
+                      });
+                      if (loc.city && !searchLocation) setSearchLocation(loc.city);
+                    } finally {
+                      setPinningGeo(false);
+                    }
+                  }}
+                  className="min-h-[34px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>{pinningGeo ? 'Pinning...' : 'Pin via Geoapify'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowVerticalGeoMap((v) => !v)}
+                  className="min-h-[34px] px-3 border border-[#DCD5CA] bg-[#FAF9F7] text-xs font-medium text-[#171514] cursor-pointer"
+                >
+                  {showVerticalGeoMap ? 'Hide Map' : 'Show Map'}
+                </button>
+              </div>
+            </div>
+
+            {showVerticalGeoMap && (() => {
+              const targetCategory =
+                storefrontSection === 'groceries'
+                  ? GROCERIES_CATEGORY
+                  : storefrontSection === 'food'
+                    ? FOOD_CATEGORY
+                    : PHARMACY_CATEGORY;
+              const matchedSellers = onlineSellers.filter(
+                (v) =>
+                  (v.categories.length === 0 || v.categories.includes(targetCategory)) &&
+                  (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001)
+              );
+              const fallbackMarkers = matchedSellers.length > 0 ? matchedSellers : onlineSellers;
+              return (
+                <GeoapifyMap
+                  centerLat={buyerGeo.lat}
+                  centerLng={buyerGeo.lng}
+                  hasBuyerCoords={buyerGeo.hasCoords}
+                  buyerLabel={buyerGeo.label}
+                  selectedMarkerId={selectedMapSellerId}
+                  heightClassName="h-[260px] sm:h-[310px]"
+                  markers={fallbackMarkers.map((v) => ({
+                    id: v.vendorId,
+                    label: v.businessName,
+                    subtitle: `${v.areaName || v.city}`,
+                    lat: v.lat,
+                    lng: v.lng,
+                    distanceKm: buyerGeo.hasCoords
+                      ? haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng)
+                      : undefined,
+                    accentColor:
+                      storefrontSection === 'groceries'
+                        ? '#047857'
+                        : storefrontSection === 'food'
+                          ? '#EA580C'
+                          : '#9E1B32',
+                  }))}
+                  onSelectMarker={(m) => {
+                    setSelectedMapSellerId(m.id);
+                    setSearchQuery(m.label);
+                    scrollToCatalog();
+                  }}
+                />
+              );
+            })()}
+          </div>
+        </section>
+      )}
+
       {/* Section 4: Live Database Inventory Grid */}
       <section
         id="dzone-catalog"
@@ -1152,14 +1283,14 @@ export function BuyerStorefront({
                 {isGlobalSearchActive
                   ? `Results for "${searchQuery.trim()}"`
                   : storefrontSection === 'groceries'
-                    ? 'Groceries & Kirana — 10-Min Express Stock'
+                    ? 'Groceries & Kirana — Same-Day (15–45 Mins)'
                     : storefrontSection === 'pharmacy'
-                      ? 'Health & Pharmacy — Verified Database Stock'
+                      ? 'Health & Pharmacy — Same-Day (1–2 Hrs)'
                       : storefrontSection === 'food'
-                        ? 'Food & Dining — Hot Kitchens Nearby'
+                        ? 'Food & Dining — Same-Day (20–45 Mins)'
                         : activeDepartmentMeta
-                          ? `${activeDepartmentMeta.shortTitle} — Available Stock`
-                          : 'Marketplace — Available Stock'}
+                          ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.deliveryNote}`
+                          : 'Marketplace — Standard Delivery (2–7 Days)'}
               </h2>
             </div>
           </div>
@@ -1195,6 +1326,7 @@ export function BuyerStorefront({
         <div className="mb-6 flex flex-wrap items-center gap-2 text-xs">
           {[
             { id: 'all' as const, label: 'All Stock', icon: Sparkles },
+            { id: 'sameday' as const, label: 'Same-Day (Mins / Hrs)', icon: Zap },
             { id: 'under499' as const, label: 'Under ₹499 · Value Picks', icon: Tag },
             { id: 'deals20' as const, label: '20%+ Off · Super Deals', icon: Zap },
             ...(storefrontSection === 'food'
@@ -1527,32 +1659,43 @@ export function BuyerStorefront({
                               />
                             </div>
 
-                            {/* Super-App Platform Pill Row (Swiggy ETA / Blinkit 10m / 1mg Rx / Flipkart Deal) */}
-                            <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                              {normalizedCat === FOOD_CATEGORY && (
-                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FFF7ED] text-[#C2410C] border border-[#FED7AA]">
-                                  {product.attributes?.prepTimeMins || '20-25 mins'} Hot Delivery
-                                </span>
-                              )}
-                              {normalizedCat === GROCERIES_CATEGORY && (
-                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
-                                  10-Min Blinkit Mart
-                                </span>
-                              )}
-                              {normalizedCat === PHARMACY_CATEGORY && (
-                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FFF1F2] text-[#9E1B32] border border-[#FECDD3]">
-                                  {product.attributes?.prescriptionType || 'Verified Pharma'}
-                                </span>
-                              )}
-                              {normalizedCat !== FOOD_CATEGORY &&
-                                normalizedCat !== GROCERIES_CATEGORY &&
-                                normalizedCat !== PHARMACY_CATEGORY &&
-                                discount >= 20 && (
-                                  <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
-                                    Super Deal · {discount}% Off
+                            {/* Unified Same-Day (Mins/Hrs) vs Multi-Day Delivery SLA + Platform Pill */}
+                            {(() => {
+                              const sla = getDeliveryPromise(normalizedCat, product.attributes?.prepTimeMins);
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 text-[10px] font-semibold border ${
+                                      normalizedCat === FOOD_CATEGORY
+                                        ? 'bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]'
+                                        : normalizedCat === GROCERIES_CATEGORY
+                                          ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                          : normalizedCat === PHARMACY_CATEGORY
+                                            ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
+                                            : 'bg-[#F5F2EC] text-[#4A453F] border-[#E4DDD2]'
+                                    }`}
+                                  >
+                                    {sla.badgeText}
                                   </span>
-                                )}
-                            </div>
+                                  {product.verticalCode && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#FAF9F7] text-[#5C564E] border border-[#E7E3DC]">
+                                      {product.verticalCode}
+                                    </span>
+                                  )}
+                                  {normalizedCat === PHARMACY_CATEGORY &&
+                                    product.attributes?.prescriptionType && (
+                                      <span className="px-2 py-0.5 text-[10px] font-semibold bg-white text-[#9E1B32] border border-[#FECDD3]">
+                                        {product.attributes.prescriptionType}
+                                      </span>
+                                    )}
+                                  {!sla.isSameDay && discount >= 20 && (
+                                    <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
+                                      Super Deal · {discount}% Off
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
 
                             <button
                               type="button"
