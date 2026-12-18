@@ -8,6 +8,7 @@ import {
   ShoppingBag,
   ShoppingBasket,
   UtensilsCrossed,
+  Wrench,
 } from 'lucide-react';
 import type { AppView, StorefrontSection, UserRole } from '../types';
 import { GlossyScrollSheen } from './GlossySurface';
@@ -23,6 +24,7 @@ interface NavbarProps {
   sidebarOpen?: boolean;
   onToggleSidebar: () => void;
   onSelectStorefrontSection: (section: StorefrontSection) => void;
+  onSelectServices: () => void;
   onOpenBag: () => void;
   onOpenAuth: () => void;
   onGoHome: () => void;
@@ -47,7 +49,7 @@ const STOREFRONT_SECTION_TABS: readonly {
 }[] = [
   {
     id: 'marketplace',
-    label: 'Marketplace (All Others)',
+    label: 'Marketplace',
     shortLabel: 'Marketplace',
     icon: LayoutGrid,
     activeClass: 'bg-[#171514] text-white border-[#171514] shadow-xs',
@@ -55,21 +57,21 @@ const STOREFRONT_SECTION_TABS: readonly {
   {
     id: 'groceries',
     label: 'Groceries & Kirana',
-    shortLabel: 'Groceries & Kirana',
+    shortLabel: 'Kirana',
     icon: ShoppingBasket,
     activeClass: 'bg-[#047857] text-white border-[#047857] shadow-xs',
   },
   {
     id: 'pharmacy',
     label: 'Health & Pharmacy',
-    shortLabel: 'Health & Pharmacy',
+    shortLabel: 'Pharmacy',
     icon: HeartPulse,
     activeClass: 'bg-[#9E1B32] text-white border-[#9E1B32] shadow-xs',
   },
   {
     id: 'food',
     label: 'Food & Dining',
-    shortLabel: 'Food & Dining',
+    shortLabel: 'Food',
     icon: UtensilsCrossed,
     activeClass: 'bg-[#EA580C] text-white border-[#EA580C] shadow-xs',
   },
@@ -86,14 +88,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   sidebarOpen = false,
   onToggleSidebar,
   onSelectStorefrontSection,
+  onSelectServices,
   onOpenBag,
   onOpenAuth,
   onGoHome,
   onOpenRolePicker,
 }) => {
+  const isServicesHome =
+    !choosingRole && (userRole === 'service_buyer' || activeView === 'services');
   const isShopView =
-    !choosingRole && userRole === 'buyer' && (activeView === 'shop' || activeView === 'orders');
-  const activeHeaderLabel = isShopView
+    !choosingRole && userRole === 'buyer' && activeView === 'shop';
+  const activeHeaderLabel = isServicesHome
+    ? 'Services'
+    : isShopView || activeView === 'orders'
     ? storefrontSection === 'groceries'
       ? 'Groceries & Kirana'
       : storefrontSection === 'pharmacy'
@@ -164,11 +171,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden 2xl:inline">{tab.label}</span>
-                    <span className="2xl:hidden">{tab.shortLabel}</span>
+                    <span className="hidden xl:inline">{tab.label}</span>
+                    <span className="xl:hidden">{tab.shortLabel}</span>
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={onSelectServices}
+                aria-current={isServicesHome ? 'page' : undefined}
+                className={`h-8 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                  isServicesHome
+                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                    : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5 shrink-0" />
+                <span>Services</span>
+              </button>
             </div>
           </nav>
         )}
@@ -234,10 +254,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.shortLabel}</span>
+                <span>{tab.label}</span>
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={onSelectServices}
+            aria-current={isServicesHome ? 'page' : undefined}
+            className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap transition-all cursor-pointer ${
+              isServicesHome
+                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                : 'bg-[#FAF9F7] border-[#E6E0D6] text-[#4A453F]'
+            }`}
+          >
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span>Services</span>
+          </button>
         </div>
       )}
       <GlossyScrollSheen />

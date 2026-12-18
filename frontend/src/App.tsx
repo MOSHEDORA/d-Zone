@@ -1195,6 +1195,9 @@ function DivineFashionsApp() {
   const handleSelectStorefrontSection = (section: StorefrontSection) => {
     setMobileSidebarOpen(false);
     setRolePickerOpen(false);
+    setCartOpen(false);
+    setWishlistOpen(false);
+    setSelectedProduct(null);
     setActiveCategory('All');
     setStorefrontSection(section);
     if (userRole !== 'buyer') {
@@ -1203,11 +1206,16 @@ function DivineFashionsApp() {
         writeSessionRole(firebaseUser.uid, 'buyer');
       }
       setSessionRole('buyer');
-      setActiveView('shop');
-    } else if (activeView !== 'orders') {
-      setActiveView('shop');
     }
+    setActiveView('shop');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenServicesHome = () => {
+    setCartOpen(false);
+    setWishlistOpen(false);
+    setSelectedProduct(null);
+    handleSelectRole('service_buyer');
   };
 
   const handleOpenRolePicker = () => {
@@ -1809,6 +1817,7 @@ function DivineFashionsApp() {
         sidebarOpen={mobileSidebarOpen}
         onToggleSidebar={() => setMobileSidebarOpen((v) => !v)}
         onSelectStorefrontSection={handleSelectStorefrontSection}
+        onSelectServices={handleOpenServicesHome}
         onOpenBag={() => setCartOpen(true)}
         onOpenAuth={() => openAuthForMode('buyer')}
         onGoHome={() => {
