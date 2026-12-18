@@ -650,6 +650,7 @@ export function BuyerStorefront({
     storefrontSection === 'food' ||
     storefrontSection === 'pharmacy';
   const HYPERLOCAL_MAX_RADIUS_KM = 20;
+  const [nearbyRadiusKm, setNearbyRadiusKm] = useState<3 | 5 | 10 | 20>(10);
 
   useEffect(() => {
     if (!isHyperlocalSection) return;
@@ -684,11 +685,17 @@ export function BuyerStorefront({
     };
   }, [isHyperlocalSection, searchLocation, userProfile?.city, userProfile?.postalCode]);
 
-  const onlineSellersById = useMemo(() => {
-    const map: Record<string, VendorLocationProfile> = {};
-    for (const v of onlineSellers) map[v.vendorId] = v;
+  const liveSellerDistanceMap = useMemo(() => {
+    const map: Record<string, number> = { ...nearbySellerDistanceMap };
+    if (buyerGeo.hasCoords) {
+      for (const v of onlineSellers) {
+        if (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001) {
+          map[v.vendorId] = haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng);
+        }
+      }
+    }
     return map;
-  }, [onlineSellers]);
+  }, [buyerGeo.hasCoords, buyerGeo.lat, buyerGeo.lng, onlineSellers, nearbySellerDistanceMap]);
 
   // Separate Seller Directory strictly scoped to the active vertical (Kirana, Food, Medicines, or Others)
   const sectionSellers = useMemo(() => {
@@ -733,7 +740,7 @@ export function BuyerStorefront({
     const qSeller = sellerSearchQuery.trim().toLowerCase();
     return Object.values(byId)
       .filter((s) => {
-        if (isHyperlocalSection && buyerGeo.hasCoords && typeof s.distanceKm === 'number' && s.distanceKm > HYPERLOCAL_MAX_RADIUS_KM) {
+        if (isHyperlocalSection && buyerGeo.hasCoords && typeof s.distanceKm === 'number' && s.distanceKm > nearbyRadiusKm) {
           return false;
         }
         if (!qSeller) return true;
@@ -745,7 +752,7 @@ export function BuyerStorefront({
         }
         return b.itemCount - a.itemCount;
       });
-  }, [sectionProducts, onlineSellers, buyerGeo, nearbySellerDistanceMap, sellerScores, sellerSearchQuery, isHyperlocalSection]);
+  }, [sectionProducts, onlineSellers, buyerGeo, nearbySellerDistanceMap, sellerScores, sellerSearchQuery, isHyperlocalSection, nearbyRadiusKm]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -757,12 +764,8 @@ export function BuyerStorefront({
     const list = sectionProducts.filter((p) => {
       if (selectedSellerFilterId && p.sellerId !== selectedSellerFilterId) return false;
       if (isHyperlocalSection && buyerGeo.hasCoords) {
-        const geo = onlineSellersById[p.sellerId];
-        const distKm =
-          geo && (Math.abs(geo.lat) > 0.001 || Math.abs(geo.lng) > 0.001)
-            ? haversineKm(buyerGeo.lat, buyerGeo.lng, geo.lat, geo.lng)
-            : nearbySellerDistanceMap[p.sellerId];
-        if (typeof distKm === 'number' && distKm > HYPERLOCAL_MAX_RADIUS_KM) {
+        const distKm = liveSellerDistanceMap[p.sellerId];
+        if (typeof distKm === 'number' && distKm > nearbyRadiusKm) {
           return false;
         }
       }
@@ -830,9 +833,9 @@ export function BuyerStorefront({
         if (diff !== 0) return diff;
       }
 
-      if (Object.keys(nearbySellerDistanceMap).length > 0) {
-        const da = nearbySellerDistanceMap[a.sellerId] ?? Number.MAX_SAFE_INTEGER;
-        const db = nearbySellerDistanceMap[b.sellerId] ?? Number.MAX_SAFE_INTEGER;
+      if (Object.keys(liveSellerDistanceMap).length > 0) {
+        const da = liveSellerDistanceMap[a.sellerId] ?? Number.MAX_SAFE_INTEGER;
+        const db = liveSellerDistanceMap[b.sellerId] ?? Number.MAX_SAFE_INTEGER;
         if (da !== db) return da - db;
       }
       return 0;
@@ -847,7 +850,8 @@ export function BuyerStorefront({
     dealFilter,
     foodCuisineFilter,
     pythonProductResult,
-    nearbySellerDistanceMap,
+    liveSellerDistanceMap,
+    nearbyRadiusKm,
   ]);
 
   useEffect(() => {
@@ -1338,14 +1342,32 @@ export function BuyerStorefront({
                   Geoapify Nearby Store &amp; Rider Map · Within 20 km Radius Only
                 </p>
                 <p className="text-xs text-[#57524C] mt-0.5">
-                  Showing verified{' '}
+                  Showing nearest{' '}
                   {storefrontSection === 'groceries'
                     ? 'Kirana Stores'
                     : storefrontSection === 'food'
                       ? 'Food Kitchens'
                       : 'Pharmacies'}{' '}
-                  within <strong>20 km</strong> of {buyerGeo.label || searchLocation || 'your area'}
+                  within <strong>{nearbyRadiusKm} km</strong> (20 km max) of{' '}
+                  {buyerGeo.label || searchLocation || 'your area'}
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[#6A625A]">Nearby radius:</span>
+                  {([3, 5, 10, 20] as const).map((rKm) => (
+                    <button
+                      key={rKm}
+                      type="button"
+                      onClick={() => setNearbyRadiusKm(rKm)}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-mono border cursor-pointer transition-colors ${
+                        nearbyRadiusKm === rKm
+                          ? 'bg-[#171514] border-[#171514] text-white font-semibold'
+                          : 'bg-[#FAF9F7] border-[#DCD5CA] text-[#4A453F] hover:border-[#171514]'
+                      }`}
+                    >
+                      ≤ {rKm} km
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {areaFuelQuote && (
@@ -1456,7 +1478,7 @@ export function BuyerStorefront({
                   (v.categories.includes(targetCategory) || sectionSellerIds.has(v.vendorId)) &&
                   (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001) &&
                   (!buyerGeo.hasCoords ||
-                    haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng) <= HYPERLOCAL_MAX_RADIUS_KM)
+                    haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng) <= nearbyRadiusKm)
               );
               const fallbackMarkers = matchedSellers;
               return (
@@ -2021,9 +2043,10 @@ export function BuyerStorefront({
                               />
                             </div>
 
-                            {/* Unified Same-Day (Mins/Hrs) vs Multi-Day Delivery SLA + Platform Pill */}
+                            {/* Unified Same-Day (Mins/Hrs) vs Multi-Day Delivery SLA + Distance + Platform Pill */}
                             {(() => {
                               const sla = getDeliveryPromise(normalizedCat, product.attributes?.prepTimeMins);
+                              const itemDistKm = liveSellerDistanceMap[product.sellerId];
                               return (
                                 <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                                   <span
@@ -2039,6 +2062,12 @@ export function BuyerStorefront({
                                   >
                                     {sla.badgeText}
                                   </span>
+                                  {isHyperlocalSection && typeof itemDistKm === 'number' && (
+                                    <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] inline-flex items-center gap-1">
+                                      <MapPin className="w-2.5 h-2.5" />
+                                      {itemDistKm.toFixed(1)} km away
+                                    </span>
+                                  )}
                                   {product.verticalCode && (
                                     <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#FAF9F7] text-[#5C564E] border border-[#E7E3DC]">
                                       {product.verticalCode}

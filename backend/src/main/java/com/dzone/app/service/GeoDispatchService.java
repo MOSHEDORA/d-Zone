@@ -351,9 +351,12 @@ public class GeoDispatchService {
                 || c.contains("pharmacy");
     }
 
-    private List<Integer> resolveRingsFor(String category, String refNumber) {
+    private List<Integer> resolveRingsFor(String category, String refNumber, String broadcastType) {
         if (isHyperlocalCategoryOrRef(category, refNumber)) {
-            return List.of(5, 10, 15, 20);
+            return List.of(2, 5, 10, 20);
+        }
+        if ("service".equalsIgnoreCase(broadcastType)) {
+            return List.of(3, 7, 12, 20);
         }
         return properties.getGeo().getRingsList();
     }
@@ -365,7 +368,7 @@ public class GeoDispatchService {
 
         boolean hyperlocalOnly = isHyperlocalCategoryOrRef(category, "");
         List<VendorLocationEntity> online = locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
-        List<Integer> rings = resolveRingsFor(category, "");
+        List<Integer> rings = resolveRingsFor(category, "", "order".equalsIgnoreCase(type) ? "order" : "service");
         List<Map<String, Object>> buckets = new ArrayList<>();
         Double nearest = null;
         int matchedTotal = 0;
@@ -415,8 +418,9 @@ public class GeoDispatchService {
 
         String category = strOr(body.get("category"), "Multi-Category");
         String refNumber = strOr(body.get("referenceNumber"), refId);
-        List<Integer> rings = resolveRingsFor(category, refNumber);
-        int firstRadius = rings.isEmpty() ? 5 : rings.get(0);
+        String broadcastType = "service".equals(str(body.get("broadcastType"))) ? "service" : "order";
+        List<Integer> rings = resolveRingsFor(category, refNumber, broadcastType);
+        int firstRadius = rings.isEmpty() ? 3 : rings.get(0);
         int timeoutSecs = Math.max(10, Math.min(600, intVal(body.get("ringTimeoutSeconds"), properties.getGeo().getRingTimeoutSeconds())));
 
         String city = strOr(body.get("buyerCity"), "Bengaluru");
@@ -433,7 +437,7 @@ public class GeoDispatchService {
         Instant now = Instant.now();
         GeoBroadcastEntity gb = new GeoBroadcastEntity();
         gb.setBroadcastId("geo_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
-        gb.setBroadcastType("service".equals(str(body.get("broadcastType"))) ? "service" : "order");
+        gb.setBroadcastType(broadcastType);
         gb.setReferenceId(refId);
         gb.setReferenceNumber(strOr(body.get("referenceNumber"), refId));
         gb.setCategory(strOr(body.get("category"), "Multi-Category"));
@@ -595,7 +599,9 @@ public class GeoDispatchService {
                 ? Math.min(radiusKm, 20)
                 : radiusKm;
         String vendorType = "service".equals(gb.getBroadcastType()) ? "service_provider" : "seller";
-        List<VendorLocationEntity> candidates = locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType);
+        List<VendorLocationEntity> candidates = new ArrayList<>(locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType));
+        candidates.sort(Comparator.comparingDouble(v ->
+                ServiceMarketplaceService.haversineKm(gb.getBuyerLat(), gb.getBuyerLng(), v.getLat(), v.getLng())));
         List<Map<String, Object>> pings = new ArrayList<>(gb.getPings());
         Set<String> alreadyPinged = new HashSet<>();
         for (Map<String, Object> p : pings) alreadyPinged.add(String.valueOf(p.get("vendorId")));

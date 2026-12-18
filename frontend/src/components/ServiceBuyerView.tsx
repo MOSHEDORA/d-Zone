@@ -250,6 +250,7 @@ export function ServiceBuyerView({
   const [approvingEstimateId, setApprovingEstimateId] = useState<string | null>(null);
   const [serviceBroadcasts, setServiceBroadcasts] = useState<GeoVendorBroadcast[]>([]);
   const [providerSearchQuery, setProviderSearchQuery] = useState('');
+  const [serviceMaxRadiusKm, setServiceMaxRadiusKm] = useState<5 | 10 | 20>(10);
 
   useEffect(() => {
     if (selectedOffering) {
@@ -743,14 +744,16 @@ export function ServiceBuyerView({
       };
     });
 
-    return entries.sort((a, b) => {
-      if (a.isNearbyMatch !== b.isNearbyMatch) return a.isNearbyMatch ? -1 : 1;
-      if (a.distanceKm >= 0 && b.distanceKm >= 0 && a.distanceKm !== b.distanceKm) {
-        return a.distanceKm - b.distanceKm;
-      }
-      return (b.provider.completedJobs || 0) - (a.provider.completedJobs || 0);
-    });
-  }, [mergedOnlineProviders, liveOfferings, effectiveMatchedCategories, city, postalCode, coords]);
+    return entries
+      .filter((entry) => entry.distanceKm < 0 || entry.distanceKm <= serviceMaxRadiusKm)
+      .sort((a, b) => {
+        if (a.distanceKm >= 0 && b.distanceKm >= 0 && a.distanceKm !== b.distanceKm) {
+          return a.distanceKm - b.distanceKm;
+        }
+        if (a.isNearbyMatch !== b.isNearbyMatch) return a.isNearbyMatch ? -1 : 1;
+        return (b.provider.completedJobs || 0) - (a.provider.completedJobs || 0);
+      });
+  }, [mergedOnlineProviders, liveOfferings, effectiveMatchedCategories, city, postalCode, coords, serviceMaxRadiusKm]);
 
   const distanceByProviderId = useMemo(() => {
     const map: Record<string, number> = {};
@@ -774,6 +777,10 @@ export function ServiceBuyerView({
 
     const scored = liveOfferings
       .filter((svc) => {
+        const provDist = distanceByProviderId[svc.providerId] ?? -1;
+        if (coords.hasCoords && provDist >= 0 && provDist > serviceMaxRadiusKm) {
+          return false;
+        }
         if (qProv) {
           const provHay = `${svc.businessName} ${svc.city} ${svc.category} ${svc.title}`.toLowerCase();
           if (!provHay.includes(qProv)) return false;
@@ -800,7 +807,7 @@ export function ServiceBuyerView({
     });
 
     return scored;
-  }, [liveOfferings, pythonResult, effectiveMatchedCategories, distanceByProviderId, city, providerSearchQuery]);
+  }, [liveOfferings, pythonResult, effectiveMatchedCategories, distanceByProviderId, city, providerSearchQuery, coords.hasCoords, serviceMaxRadiusKm]);
 
   const handleBookFromMapProvider = (entry: MapSupplierEntry) => {
     const { provider } = entry;
@@ -1528,10 +1535,27 @@ export function ServiceBuyerView({
                   </div>
                   <p className="text-sm font-medium text-[#171514]">
                     {pythonResult?.summary ||
-                      `Showing nearby specialists for ${
+                      `Showing nearest specialists within ${serviceMaxRadiusKm} km for ${
                         selectedCategory !== 'All' ? selectedCategory : 'your search'
                       }.`}
                   </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-[#6A625A]">Nearby radius:</span>
+                    {([5, 10, 20] as const).map((rKm) => (
+                      <button
+                        key={rKm}
+                        type="button"
+                        onClick={() => setServiceMaxRadiusKm(rKm)}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-mono border cursor-pointer transition-colors ${
+                          serviceMaxRadiusKm === rKm
+                            ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white font-semibold'
+                            : 'bg-[#FAF9F7] border-[#DCD5CA] text-[#4A453F] hover:border-[#1D4ED8]'
+                        }`}
+                      >
+                        ≤ {rKm} km
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
