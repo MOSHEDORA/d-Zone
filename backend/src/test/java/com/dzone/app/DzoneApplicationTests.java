@@ -3,6 +3,10 @@ package com.dzone.app;
 import com.dzone.app.config.RenderDatabaseUrlPostProcessor;
 import com.dzone.app.model.ProductEntity;
 import com.dzone.app.repository.ProductRepository;
+import com.dzone.app.verticals.food.FoodCartRepository;
+import com.dzone.app.verticals.food.FoodOrderRepository;
+import com.dzone.app.verticals.kirana.KiranaCartRepository;
+import com.dzone.app.verticals.kirana.KiranaOrderRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -36,6 +40,15 @@ class DzoneApplicationTests {
 
     @Autowired
     private ProductRepository productRepo;
+
+    @Autowired
+    private KiranaCartRepository kiranaCartRepo;
+
+    @Autowired
+    private KiranaOrderRepository kiranaOrderRepo;
+
+    @Autowired
+    private FoodCartRepository foodCartRepo;
 
     @Test
     void healthCatalogAndServicesWork() throws Exception {
@@ -1136,8 +1149,14 @@ class DzoneApplicationTests {
         MvcResult foodProdList = mockMvc.perform(get("/api/verticals/food"))
                 .andExpect(status().isOk())
                 .andReturn();
-        String foodProductId = mapper.readTree(foodProdList.getResponse().getContentAsString())
-                .get("items").get(0).get("productId").asText();
+        JsonNode foodItemsNode = mapper.readTree(foodProdList.getResponse().getContentAsString()).get("items");
+        String foodProductId = foodItemsNode.get(0).get("productId").asText();
+        for (JsonNode fi : foodItemsNode) {
+            if ("usr_demo_seller".equals(fi.get("sellerId").asText())) {
+                foodProductId = fi.get("productId").asText();
+                break;
+            }
+        }
 
         mockMvc.perform(post("/api/store/cart")
                         .header("Authorization", "Bearer " + buyerToken)
@@ -1356,5 +1375,213 @@ class DzoneApplicationTests {
                 .andExpect(jsonPath("$.stock").value(5))
                 .andExpect(jsonPath("$.outOfStockDays").value(0))
                 .andExpect(jsonPath("$.outOfStockAlertOver30Days").value(false));
+    }
+
+    @Test
+    void verticalMiniAppsIsolateProductsCartsAndOrders() throws Exception {
+        long ts = System.currentTimeMillis();
+
+        // 1. Dedicated health endpoints for each mini-app
+        mockMvc.perform(get("/api/kirana/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables.items").value("kirana_items"))
+                .andExpect(jsonPath("$.tables.cart").value("kirana_cart_items"))
+                .andExpect(jsonPath("$.tables.orders").value("kirana_orders"));
+        mockMvc.perform(get("/api/food/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables.items").value("food_items"))
+                .andExpect(jsonPath("$.tables.cart").value("food_cart_items"))
+                .andExpect(jsonPath("$.tables.orders").value("food_orders"));
+        mockMvc.perform(get("/api/pharmacy/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables.items").value("medicine_items"))
+                .andExpect(jsonPath("$.tables.cart").value("medicine_cart_items"))
+                .andExpect(jsonPath("$.tables.orders").value("medicine_orders"));
+        mockMvc.perform(get("/api/marketplace/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables.items").value("marketplace_other_items"))
+                .andExpect(jsonPath("$.tables.cart").value("marketplace_cart_items"))
+                .andExpect(jsonPath("$.tables.orders").value("marketplace_orders"));
+
+        // 2. Register and approve a multi-vertical seller
+        MvcResult sellerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "multiapp_" + ts + "@dzone.in",
+                                "password", "Seller@123",
+                                "displayName", "Multi App Vendor",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sellerToken = mapper.readTree(sellerReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(put("/api/store/seller/store")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "storeName", "Multi App Vendor",
+                                "tagline", "Fresh & Fashion",
+                                "categoryFocus", "Groceries & Essentials",
+                                "registeredCategories", java.util.List.of(
+                                        "Groceries & Essentials",
+                                        "Food & Restaurants",
+                                        "Apparel & Fashion"
+                                ),
+                                "city", "Bengaluru",
+                                "gstVerified", false
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult kycRes = mockMvc.perform(post("/api/kyc/submit")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "vendorRole", "seller",
+                                "businessName", "Multi App Vendor",
+                                "legalName", "Multi Vendor",
+                                "proofType", "PAN Card",
+                                "proofNumber", "MVAPP1234L",
+                                "documentFileName", "pan.png",
+                                "documentMimeType", "image/png",
+                                "documentDataUrl", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String kycId = mapper.readTree(kycRes.getResponse().getContentAsString()).get("record").get("kycId").asText();
+
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(patch("/api/kyc/" + kycId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("decision", "verified", "reviewNote", "OK"))))
+                .andExpect(status().isOk());
+
+        // Create 1 Kirana product and 1 Food product
+        MvcResult krnRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Organic Toor Dal 1kg",
+                                "brand", "Kisan Fresh",
+                                "category", "Groceries & Essentials",
+                                "subCategory", "Staples & Dal",
+                                "price", 160,
+                                "mrp", 190,
+                                "sizeStock", Map.of("Standard", 10),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String krnProductId = mapper.readTree(krnRes.getResponse().getContentAsString()).get("productId").asText();
+
+        MvcResult fodRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Masala Dosa Combo",
+                                "brand", "Udupi Kitchen",
+                                "category", "Food & Restaurants",
+                                "subCategory", "South Indian",
+                                "price", 140,
+                                "mrp", 160,
+                                "sizeStock", Map.of("Standard", 10),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String fodProductId = mapper.readTree(fodRes.getResponse().getContentAsString()).get("productId").asText();
+
+        // 3. Verify /api/kirana/products & /api/food/products isolate products by vertical
+        String krnCatalog = mockMvc.perform(get("/api/kirana/products")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String fodCatalog = mockMvc.perform(get("/api/food/products")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(true, krnCatalog.contains(krnProductId));
+        assertEquals(false, krnCatalog.contains(fodProductId));
+        assertEquals(true, fodCatalog.contains(fodProductId));
+        assertEquals(false, fodCatalog.contains(krnProductId));
+
+        // 4. Register buyer, test cross-vertical cart isolation, then checkout Kirana independently of Food bag
+        MvcResult buyerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "minibuyer_" + ts + "@dzone.in",
+                                "password", "Buyer@123",
+                                "displayName", "Mini App Buyer",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String buyerToken = mapper.readTree(buyerReg.getResponse().getContentAsString()).get("token").asText();
+
+        // Adding food item into kirana cart must fail
+        mockMvc.perform(post("/api/kirana/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("productId", fodProductId, "size", "Standard", "quantity", 1))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/kirana/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("productId", krnProductId, "size", "Standard", "quantity", 2))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/food/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("productId", fodProductId, "size", "Standard", "quantity", 1))))
+                .andExpect(status().isOk());
+
+        assertEquals(true, kiranaCartRepo.count() >= 1);
+        assertEquals(true, foodCartRepo.count() >= 1);
+
+        MvcResult krnCheckout = mockMvc.perform(post("/api/kirana/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Mini App Buyer",
+                                "buyerPhone", "9876543210",
+                                "shippingAddress", "12 Indiranagar",
+                                "shippingCity", "Bengaluru",
+                                "shippingPostalCode", "560038",
+                                "paymentMethod", "COD"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vertical").value("kirana"))
+                .andExpect(jsonPath("$.orders[0].orderNumber").exists())
+                .andReturn();
+        String krnOrdNum = mapper.readTree(krnCheckout.getResponse().getContentAsString()).get("orders").get(0).get("orderNumber").asText();
+        assertEquals(true, krnOrdNum.startsWith("KRN-"));
+        assertEquals(true, kiranaOrderRepo.count() >= 1);
+
+        // Kirana cart is cleared after kirana checkout, while Food cart still intact
+        mockMvc.perform(get("/api/kirana/cart").header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/food/cart").header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/kirana/orders").header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/food/orders").header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        // 5. /api/verticals/tables reports dedicated apiBase + cart & order table names
+        mockMvc.perform(get("/api/verticals/tables"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tables[0].apiBase").value("/api/kirana"))
+                .andExpect(jsonPath("$.tables[0].cartTableName").value("kirana_cart_items"))
+                .andExpect(jsonPath("$.tables[0].orderTableName").value("kirana_orders"));
     }
 }

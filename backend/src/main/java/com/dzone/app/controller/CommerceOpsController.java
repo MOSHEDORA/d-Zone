@@ -7,6 +7,7 @@ import com.dzone.app.security.AuthUserPrincipal;
 import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
 import com.dzone.app.service.ServiceMarketplaceService;
+import com.dzone.app.verticals.shared.VerticalAppSupportService;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +34,7 @@ public class CommerceOpsController {
     private final VendorLocationRepository vendorLocationRepo;
     private final GeoDispatchService geoDispatchService;
     private final RealtimeEventService sse;
+    private final VerticalAppSupportService verticalAppSupportService;
 
     public CommerceOpsController(
             AuthHelper authHelper,
@@ -47,7 +49,8 @@ public class CommerceOpsController {
             FinanceEntryRepository financeRepo,
             VendorLocationRepository vendorLocationRepo,
             GeoDispatchService geoDispatchService,
-            RealtimeEventService sse
+            RealtimeEventService sse,
+            VerticalAppSupportService verticalAppSupportService
     ) {
         this.authHelper = authHelper;
         this.dispatchRepo = dispatchRepo;
@@ -62,6 +65,7 @@ public class CommerceOpsController {
         this.vendorLocationRepo = vendorLocationRepo;
         this.geoDispatchService = geoDispatchService;
         this.sse = sse;
+        this.verticalAppSupportService = verticalAppSupportService;
     }
 
     // ==================== DELIVERY DISPATCHES ====================
@@ -186,10 +190,12 @@ public class CommerceOpsController {
                     ord.setStatus("shipped");
                     if (!d.getTrackingCode().isBlank()) ord.setTrackingCode(clamp(d.getTrackingCode(), 40));
                     orderRepo.save(ord);
+                    syncVerticalOrder(ord);
                 } else if ("delivered".equals(stage) && !"cancelled".equals(ord.getStatus())) {
                     ord.setStatus("delivered");
                     if (!d.getTrackingCode().isBlank()) ord.setTrackingCode(clamp(d.getTrackingCode(), 40));
                     orderRepo.save(ord);
+                    syncVerticalOrder(ord);
                 }
             });
         } else if ("assisted".equals(src)) {
@@ -924,6 +930,20 @@ public class CommerceOpsController {
             double km = ServiceMarketplaceService.haversineKm(d.getRiderLat(), d.getRiderLng(), d.getDropLat(), d.getDropLng());
             d.setEtaMinutes("delivered".equals(d.getStage()) ? 0 : Math.max(5, (int) Math.ceil(km * 3.2) + 4));
         }
+    }
+
+    private void syncVerticalOrder(OrderEntity ord) {
+        if (ord == null) return;
+        String cat = ord.getProductId() != null
+                ? productRepo.findById(ord.getProductId()).map(ProductEntity::getCategory).orElse("")
+                : "";
+        String norm = VerticalAppSupportService.verticalForCategory(cat);
+        if ("marketplace".equals(norm) && ord.getOrderNumber() != null) {
+            if (ord.getOrderNumber().startsWith("KRN-")) norm = "kirana";
+            else if (ord.getOrderNumber().startsWith("FOD-")) norm = "food";
+            else if (ord.getOrderNumber().startsWith("MED-")) norm = "medicines";
+        }
+        verticalAppSupportService.saveIntoDedicatedOrderTable(norm, ord);
     }
 
     private String clamp(String s, int max) { return s == null ? "" : (s.length() <= max ? s : s.substring(0, max)); }

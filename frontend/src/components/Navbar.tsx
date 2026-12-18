@@ -91,7 +91,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onGoHome,
   onOpenRolePicker,
 }) => {
-  const isShopView = !choosingRole && userRole === 'buyer' && activeView === 'shop';
+  const isShopView =
+    !choosingRole && userRole === 'buyer' && (activeView === 'shop' || activeView === 'orders');
   const activeHeaderLabel = isShopView
     ? storefrontSection === 'groceries'
       ? 'Groceries & Kirana'

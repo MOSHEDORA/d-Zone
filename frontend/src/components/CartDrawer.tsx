@@ -194,20 +194,13 @@ export function CartDrawer({
     [serviceBookings]
   );
 
-  // Sync default bag vertical when opening based on active screen or first populated bag
+  // Strictly match the user's selected storefront category (Food, Health, Kirana, Marketplace)
   useEffect(() => {
+    const preferred = sectionToCartVertical(activeSection);
+    setSelectedVertical(preferred);
     if (isOpen) {
       setErrorMsg('');
-      const preferred = sectionToCartVertical(activeSection);
-      if (preferred !== 'services' && groupedCart[preferred].length > 0) {
-        setSelectedVertical(preferred);
-      } else {
-        const populated = (['kirana', 'food', 'medicines', 'others'] as const).find(
-          (k) => groupedCart[k].length > 0
-        );
-        setSelectedVertical(populated || preferred);
-      }
-      if (step === 'confirmed' && cartItems.length > 0) {
+      if (step === 'confirmed' && preferred !== 'services' && groupedCart[preferred]?.length > 0) {
         setStep('bag');
       }
       void fetchPaymentGatewayConfig().then(setGatewayConfig);
@@ -644,7 +637,12 @@ export function CartDrawer({
                                         whileTap={{ scale: 0.88 }}
                                         aria-label="Remove item"
                                         onClick={() =>
-                                          userId && void removeCartItem(userId, item.cartItemId)
+                                          userId &&
+                                          void removeCartItem(
+                                            userId,
+                                            item.cartItemId,
+                                            selectedVertical
+                                          )
                                         }
                                         className="p-1.5 -m-1.5 text-[#8A8178] hover:text-[#9E1B32] cursor-pointer"
                                       >
@@ -699,7 +697,8 @@ export function CartDrawer({
                                             void updateCartItemQuantity(
                                               userId,
                                               item.cartItemId,
-                                              item.quantity - 1
+                                              item.quantity - 1,
+                                              selectedVertical
                                             )
                                           }
                                           className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#4A453F] hover:bg-[#F3EFEA] cursor-pointer"
@@ -719,7 +718,8 @@ export function CartDrawer({
                                             void updateCartItemQuantity(
                                               userId,
                                               item.cartItemId,
-                                              item.quantity + 1
+                                              item.quantity + 1,
+                                              selectedVertical
                                             )
                                           }
                                           className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[#4A453F] hover:bg-[#F3EFEA] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"

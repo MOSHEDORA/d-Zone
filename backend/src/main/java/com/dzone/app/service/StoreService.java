@@ -5,6 +5,7 @@ import com.dzone.app.model.*;
 import com.dzone.app.repository.*;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.verticals.shared.VerticalAppSupportService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ public class StoreService {
     private final RealtimeEventService sse;
     private final AppProperties properties;
     private final VerticalRegistryService verticalRegistryService;
+    private final VerticalAppSupportService verticalAppSupportService;
 
     public StoreService(
             AppUserRepository userRepo,
@@ -47,7 +49,8 @@ public class StoreService {
             DeliveryDispatchRepository dispatchRepo,
             RealtimeEventService sse,
             AppProperties properties,
-            VerticalRegistryService verticalRegistryService
+            VerticalRegistryService verticalRegistryService,
+            VerticalAppSupportService verticalAppSupportService
     ) {
         this.userRepo = userRepo;
         this.cartRepo = cartRepo;
@@ -64,6 +67,7 @@ public class StoreService {
         this.sse = sse;
         this.properties = properties;
         this.verticalRegistryService = verticalRegistryService;
+        this.verticalAppSupportService = verticalAppSupportService;
     }
 
     public AppUserEntity getProfile(String uid) {
@@ -329,6 +333,7 @@ public class StoreService {
         item.setCategory(product.getCategory());
         item.setVertical(verticalKeyForCategory(product.getCategory()));
         CartItemEntity saved = cartRepo.save(item);
+        verticalAppSupportService.syncCartItemFromUnified(saved);
         sse.publish("cart", principal.uid());
         return saved;
     }
@@ -349,11 +354,13 @@ public class StoreService {
         }
         if (quantity <= 0) {
             cartRepo.delete(item);
+            verticalAppSupportService.removeCartItemFromAllDedicated(item.getCartItemId());
             sse.publish("cart", principal.uid());
             return null;
         }
         item.setQuantity(Math.min(20, quantity));
         CartItemEntity saved = cartRepo.save(item);
+        verticalAppSupportService.syncCartItemFromUnified(saved);
         sse.publish("cart", principal.uid());
         return saved;
     }
@@ -494,6 +501,10 @@ public class StoreService {
             order.setSameDayDelivery(Boolean.parseBoolean(sla[0]));
             order.setDeliverySla(sla[1]);
             orderRepo.save(order);
+            verticalAppSupportService.saveIntoDedicatedOrderTable(
+                    VerticalAppSupportService.verticalForCategory(prod.getCategory()),
+                    order
+            );
 
             Map<String, Object> summary = new LinkedHashMap<>();
             summary.put("orderId", orderId);
@@ -512,6 +523,7 @@ public class StoreService {
 
         List<String> checkedOutIds = cart.stream().map(CartItemEntity::getCartItemId).toList();
         cartRepo.deleteAllById(checkedOutIds);
+        checkedOutIds.forEach(verticalAppSupportService::removeCartItemFromAllDedicated);
         sse.publish("orders", null);
         sse.publish("products", null);
         sse.publish("cart", principal.uid());
@@ -543,6 +555,7 @@ public class StoreService {
             order.setTrackingCode(effectiveTracking);
         }
         OrderEntity saved = orderRepo.save(order);
+        syncDedicatedOrder(saved);
 
         if ("packed".equals(normalizedStatus) || "shipped".equals(normalizedStatus) || "delivered".equals(normalizedStatus)) {
             syncDispatchForMarketplaceOrder(principal, saved, normalizedStatus, effectiveTracking);
@@ -644,6 +657,7 @@ public class StoreService {
         }
         order.setStatus("cancelled");
         OrderEntity saved = orderRepo.save(order);
+        syncDedicatedOrder(saved);
 
         productRepo.findById(order.getProductId()).ifPresent(prod -> {
             prod.setStock(prod.getStock() + order.getQuantity());
@@ -663,6 +677,20 @@ public class StoreService {
         sse.publish("orders", null);
         sse.publish("products", null);
         return saved;
+    }
+
+    private void syncDedicatedOrder(OrderEntity saved) {
+        if (saved == null) return;
+        String cat = saved.getProductId() != null
+                ? productRepo.findById(saved.getProductId()).map(ProductEntity::getCategory).orElse("")
+                : "";
+        String norm = VerticalAppSupportService.verticalForCategory(cat);
+        if ("marketplace".equals(norm) && saved.getOrderNumber() != null) {
+            if (saved.getOrderNumber().startsWith("KRN-")) norm = "kirana";
+            else if (saved.getOrderNumber().startsWith("FOD-")) norm = "food";
+            else if (saved.getOrderNumber().startsWith("MED-")) norm = "medicines";
+        }
+        verticalAppSupportService.saveIntoDedicatedOrderTable(norm, saved);
     }
 
     public PayoutEntity requestPayout(AuthUserPrincipal principal, Map<String, Object> body) {

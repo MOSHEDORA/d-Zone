@@ -768,21 +768,6 @@ export function BuyerStorefront({
     ? CATEGORY_ICONS[activeDepartmentMeta.id]
     : LayoutGrid;
 
-  const sectionCounts = useMemo(() => {
-    let marketplace = 0;
-    let groceries = 0;
-    let pharmacy = 0;
-    let food = 0;
-    for (const p of databaseAvailableProducts) {
-      const cat = normalizeCategory(p.category);
-      if (cat === GROCERIES_CATEGORY) groceries += 1;
-      else if (cat === PHARMACY_CATEGORY) pharmacy += 1;
-      else if (cat === FOOD_CATEGORY) food += 1;
-      else marketplace += 1;
-    }
-    return { marketplace, groceries, pharmacy, food };
-  }, [databaseAvailableProducts]);
-
   const heroTheme =
     storefrontSection === 'groceries'
       ? {
@@ -982,94 +967,6 @@ export function BuyerStorefront({
               </motion.div>
             )}
           </div>
-        </div>
-      </section>
-
-      {/* Live Inventory Summary Bar Showing Separation Clearly */}
-      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {[
-            {
-              id: 'marketplace' as const,
-              title: 'Marketplace (All Others)',
-              subtitle: 'Delivered in 2–7 Days · 10 Depts',
-              count: sectionCounts.marketplace,
-              icon: LayoutGrid,
-              activeRing: 'border-[#171514] bg-[#171514] text-white',
-              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#171514] text-[#171514]',
-            },
-            {
-              id: 'groceries' as const,
-              title: 'Groceries & Kirana',
-              subtitle: 'Same-Day · 15–45 Mins',
-              count: sectionCounts.groceries,
-              icon: ShoppingBasket,
-              activeRing: 'border-[#047857] bg-[#047857] text-white',
-              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#047857] text-[#171514]',
-            },
-            {
-              id: 'pharmacy' as const,
-              title: 'Health & Pharmacy',
-              subtitle: 'Same-Day · Within 1–2 Hrs',
-              count: sectionCounts.pharmacy,
-              icon: HeartPulse,
-              activeRing: 'border-[#9E1B32] bg-[#9E1B32] text-white',
-              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#9E1B32] text-[#171514]',
-            },
-            {
-              id: 'food' as const,
-              title: 'Food & Dining',
-              subtitle: 'Same-Day · 20–45 Mins Hot',
-              count: sectionCounts.food,
-              icon: UtensilsCrossed,
-              activeRing: 'border-[#EA580C] bg-[#EA580C] text-white',
-              inactiveBg: 'border-[#E7E3DC] bg-white hover:border-[#EA580C] text-[#171514]',
-            },
-          ].map((card) => {
-            const Icon = card.icon;
-            const active = storefrontSection === card.id;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => onSelectStorefrontSection(card.id)}
-                className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
-                  active ? card.activeRing : card.inactiveBg
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      active ? 'bg-white/18 text-white' : 'bg-[#FAF9F7] text-[#171514]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs sm:text-sm font-semibold truncate">
-                      {card.title}
-                    </span>
-                    <span
-                      className={`block text-[11px] truncate ${
-                        active ? 'text-white/80' : 'text-[#6A625A]'
-                      }`}
-                    >
-                      {card.subtitle}
-                    </span>
-                  </span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums font-semibold shrink-0 ${
-                    active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[#FAF9F7] text-[#171514] border border-[#E7E3DC]'
-                  }`}
-                >
-                  {card.count} in DB
-                </span>
-              </button>
-            );
-          })}
         </div>
       </section>
 

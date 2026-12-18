@@ -45,6 +45,7 @@ import type {
   ReturnReplacementRequest,
   ReturnRequestStatus,
   ServiceBooking,
+  StorefrontSection,
   UserProfile,
 } from '../types';
 import { CancelOrderModal } from './CancelOrderModal';
@@ -69,6 +70,8 @@ interface BuyerAccountViewProps {
   userProfile: UserProfile | null;
   orders: Order[];
   serviceBookings?: ServiceBooking[];
+  activeSection?: StorefrontSection;
+  onBackToShop?: () => void;
   onOpenServices?: () => void;
   onOpenAuth: () => void;
   onOpenRolePicker: () => void;
@@ -151,11 +154,21 @@ function resolveOrderVerticalKey(orderNumber?: string): 'kirana' | 'food' | 'med
 
 type OrderVerticalFilter = 'all' | 'kirana' | 'food' | 'medicines' | 'services' | 'others';
 
+function sectionToOrderVerticalFilter(section?: StorefrontSection): OrderVerticalFilter {
+  if (section === 'groceries') return 'kirana';
+  if (section === 'food') return 'food';
+  if (section === 'pharmacy') return 'medicines';
+  if (section === 'marketplace') return 'others';
+  return 'all';
+}
+
 export function BuyerAccountView({
   firebaseUser,
   userProfile,
   orders,
   serviceBookings = [],
+  activeSection = 'marketplace',
+  onBackToShop,
   onOpenServices,
   onOpenAuth,
   onOpenRolePicker,
@@ -171,7 +184,13 @@ export function BuyerAccountView({
     }
     return 'orders';
   });
-  const [orderVerticalFilter, setOrderVerticalFilter] = useState<OrderVerticalFilter>('all');
+  const [orderVerticalFilter, setOrderVerticalFilter] = useState<OrderVerticalFilter>(() =>
+    sectionToOrderVerticalFilter(activeSection)
+  );
+
+  useEffect(() => {
+    setOrderVerticalFilter(sectionToOrderVerticalFilter(activeSection));
+  }, [activeSection]);
   useEffect(() => {
     writePersistedWorkspaceTab('buyerAccountTab', activeTab);
   }, [activeTab]);
@@ -509,15 +528,26 @@ export function BuyerAccountView({
         </div>
 
         {activeTab !== 'profile' && (
-          <button
-            type="button"
-            disabled={loadingSynced}
-            onClick={() => void loadSyncedData()}
-            className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3 border border-[#DCD5CA] bg-white text-xs font-medium text-[#57524C] hover:text-[#171514] hover:border-[#171514] cursor-pointer shrink-0 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingSynced ? 'animate-spin' : ''}`} />
-            <span>Sync Live Status</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onBackToShop && (
+              <button
+                type="button"
+                onClick={onBackToShop}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium cursor-pointer"
+              >
+                <span>Back to Store</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={loadingSynced}
+              onClick={() => void loadSyncedData()}
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3 border border-[#DCD5CA] bg-white text-xs font-medium text-[#57524C] hover:text-[#171514] hover:border-[#171514] cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingSynced ? 'animate-spin' : ''}`} />
+              <span>Sync Live Status</span>
+            </button>
+          </div>
         )}
       </div>
 

@@ -27,6 +27,7 @@ import {
 } from '../types';
 import { apiFetch } from './firebase';
 import { normalizeTimestamps } from './timestamp';
+import { getVerticalAppForCategory, getVerticalAppForKey } from '../apps';
 
 export interface SaveUserProfileInput {
   uid: string;
@@ -295,28 +296,35 @@ export async function addOrIncrementCartItem(
   quantityOrCart: number | CartItem[] = 1
 ): Promise<void> {
   const quantity = Array.isArray(quantityOrCart) ? 1 : quantityOrCart;
-  await apiFetch('/api/store/cart', {
-    method: 'POST',
-    body: JSON.stringify({
-      productId: product.productId,
-      size,
-      quantity,
-    }),
-  });
+  const appClient = getVerticalAppForCategory(product.category);
+  await appClient.addToCart(product.productId, size, quantity);
 }
 
 export async function updateCartItemQuantity(
   _userId: string,
   cartItemId: string,
-  quantity: number
+  quantity: number,
+  verticalOrCategory?: string
 ): Promise<void> {
+  if (verticalOrCategory) {
+    await getVerticalAppForKey(verticalOrCategory).updateCartQty(cartItemId, quantity);
+    return;
+  }
   await apiFetch(`/api/store/cart/${encodeURIComponent(cartItemId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ quantity }),
   });
 }
 
-export async function removeCartItem(_userId: string, cartItemId: string): Promise<void> {
+export async function removeCartItem(
+  _userId: string,
+  cartItemId: string,
+  verticalOrCategory?: string
+): Promise<void> {
+  if (verticalOrCategory) {
+    await getVerticalAppForKey(verticalOrCategory).removeCartItem(cartItemId);
+    return;
+  }
   await apiFetch(`/api/store/cart/${encodeURIComponent(cartItemId)}`, {
     method: 'DELETE',
   });
@@ -362,24 +370,34 @@ export interface CheckoutInput {
 }
 
 export async function placeOrdersFromCart(input: CheckoutInput): Promise<string[]> {
-  const res = await apiFetch<{ orders: CreatedOrderSummary[]; orderIds: string[] }>(
-    '/api/store/orders/checkout',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        buyerName: input.buyerName.trim().slice(0, SCHEMA_LIMITS.MAX_DISPLAY_NAME),
-        buyerPhone: input.buyerPhone.trim().slice(0, SCHEMA_LIMITS.MAX_PHONE),
-        shippingAddress: input.shippingAddress.trim().slice(0, SCHEMA_LIMITS.MAX_ADDRESS),
-        shippingCity: input.shippingCity.trim().slice(0, SCHEMA_LIMITS.MAX_CITY),
-        shippingPostalCode: input.shippingPostalCode.trim().slice(0, SCHEMA_LIMITS.MAX_POSTAL),
-        paymentMethod: input.paymentMethod,
-        ...(input.vertical ? { vertical: input.vertical } : {}),
-        ...(input.cartItemIds && input.cartItemIds.length > 0
-          ? { cartItemIds: input.cartItemIds }
-          : {}),
-      }),
-    }
-  );
+  const payload = {
+    buyerName: input.buyerName.trim().slice(0, SCHEMA_LIMITS.MAX_DISPLAY_NAME),
+    buyerPhone: input.buyerPhone.trim().slice(0, SCHEMA_LIMITS.MAX_PHONE),
+    shippingAddress: input.shippingAddress.trim().slice(0, SCHEMA_LIMITS.MAX_ADDRESS),
+    shippingCity: input.shippingCity.trim().slice(0, SCHEMA_LIMITS.MAX_CITY),
+    shippingPostalCode: input.shippingPostalCode.trim().slice(0, SCHEMA_LIMITS.MAX_POSTAL),
+    paymentMethod: input.paymentMethod,
+  };
+
+  let res: { orders: CreatedOrderSummary[]; orderIds: string[] };
+  if (input.vertical && input.vertical !== 'services') {
+    const appClient = getVerticalAppForKey(input.vertical);
+    res = await appClient.checkout(payload);
+  } else {
+    res = await apiFetch<{ orders: CreatedOrderSummary[]; orderIds: string[] }>(
+      '/api/store/orders/checkout',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...payload,
+          ...(input.vertical ? { vertical: input.vertical } : {}),
+          ...(input.cartItemIds && input.cartItemIds.length > 0
+            ? { cartItemIds: input.cartItemIds }
+            : {}),
+        }),
+      }
+    );
+  }
   const created = Array.isArray(res.orders) ? res.orders : [];
   if (input.onOrderCreated) {
     for (const o of created) input.onOrderCreated(o);

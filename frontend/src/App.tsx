@@ -76,8 +76,16 @@ import {
   toggleWishlistProduct,
 } from './lib/storeService';
 import {
+  foodAppApi,
+  getVerticalAppForSection,
+  kiranaAppApi,
+  marketplaceAppApi,
+  pharmacyAppApi,
+} from './apps';
+import {
   getFirstInStockSize,
   isAdminEmail,
+  normalizeCategory,
   type AccountMode,
   type AppView,
   type CartItem,
@@ -536,7 +544,23 @@ function DivineFashionsApp() {
     let cancelled = false;
     setLoadingProducts(true);
     const load = () => {
-      void apiFetch<Product[]>('/api/store/products', { method: 'GET' }, false)
+      const loader =
+        isMarketplaceUser
+          ? Promise.all([
+              marketplaceAppApi.fetchProducts(),
+              kiranaAppApi.fetchProducts(),
+              pharmacyAppApi.fetchProducts(),
+              foodAppApi.fetchProducts(),
+            ]).then(([mkt, krn, med, fod]) => {
+              const seen = new Map<string, Product>();
+              for (const p of [...mkt, ...krn, ...med, ...fod]) {
+                seen.set(p.productId, p);
+              }
+              return Array.from(seen.values());
+            })
+          : apiFetch<Product[]>('/api/store/products', { method: 'GET' }, false);
+
+      void loader
         .then((docs) => {
           if (cancelled) return;
           const clean = normalizeTimestamps(docs).filter(
@@ -771,13 +795,23 @@ function DivineFashionsApp() {
     }
     let cancelled = false;
     const loadBuyerData = () => {
-      void apiFetch<CartItem[]>('/api/store/cart', { method: 'GET' })
-        .then((items) => {
-          if (!cancelled) {
-            setCartItems(
-              normalizeTimestamps(items).filter((c) => !isLegacySeededRecord(c.productId, c.imageUrl))
-            );
+      void Promise.all([
+        marketplaceAppApi.fetchCart(),
+        kiranaAppApi.fetchCart(),
+        pharmacyAppApi.fetchCart(),
+        foodAppApi.fetchCart(),
+      ])
+        .then(([mkt, krn, med, fod]) => {
+          if (cancelled) return;
+          const merged = new Map<string, CartItem>();
+          for (const c of [...mkt, ...krn, ...med, ...fod]) {
+            merged.set(c.cartItemId, c);
           }
+          setCartItems(
+            normalizeTimestamps(Array.from(merged.values())).filter(
+              (c) => !isLegacySeededRecord(c.productId, c.imageUrl)
+            )
+          );
         })
         .catch(() => {});
 
@@ -791,9 +825,19 @@ function DivineFashionsApp() {
         })
         .catch(() => {});
 
-      void apiFetch<Order[]>('/api/store/orders?scope=buyer', { method: 'GET' })
-        .then((orders) => {
-          if (!cancelled) setBuyerOrders(sortByCreatedDesc(normalizeTimestamps(orders)));
+      void Promise.all([
+        marketplaceAppApi.fetchOrders(),
+        kiranaAppApi.fetchOrders(),
+        pharmacyAppApi.fetchOrders(),
+        foodAppApi.fetchOrders(),
+      ])
+        .then(([mkt, krn, med, fod]) => {
+          if (cancelled) return;
+          const merged = new Map<string, Order>();
+          for (const o of [...mkt, ...krn, ...med, ...fod]) {
+            merged.set(o.orderId, o);
+          }
+          setBuyerOrders(sortByCreatedDesc(normalizeTimestamps(Array.from(merged.values()))));
         })
         .catch(() => {});
     };
@@ -805,6 +849,32 @@ function DivineFashionsApp() {
       unsub();
     };
   }, [authReady, uid, isMarketplaceUser, showRoleChooser]);
+
+  // Refresh the newly focused mini-app's isolated endpoints whenever buyer switches vertical app
+  useEffect(() => {
+    if (!authReady || showRoleChooser || !isMarketplaceUser) return;
+    let cancelled = false;
+    const activeApp = getVerticalAppForSection(storefrontSection);
+    void activeApp.fetchProducts().then((rows) => {
+      if (cancelled || rows.length === 0) return;
+      setLiveProducts((prev) => {
+        const next = new Map(prev.map((p) => [p.productId, p]));
+        for (const p of normalizeTimestamps(rows)) {
+          if (!isLegacySeededRecord(p.productId, p.imageUrl)) {
+            next.set(p.productId, p);
+          }
+        }
+        return sortByCreatedDesc(Array.from(next.values()));
+      });
+    }).catch(() => {});
+    if (uid) {
+      void activeApp.fetchCart().catch(() => {});
+      void activeApp.fetchOrders().catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, isMarketplaceUser, showRoleChooser, storefrontSection]);
 
   // Seller-only listeners
   useEffect(() => {
@@ -938,10 +1008,43 @@ function DivineFashionsApp() {
     return map;
   }, [liveProducts]);
 
+  const activeCartItems = useMemo(() => {
+    return cartItems.filter((item) => {
+      const prod = productsById[item.productId];
+      const cat = prod?.category || item.category || '';
+      if (cat) {
+        const norm = normalizeCategory(cat);
+        if (storefrontSection === 'groceries') return norm === 'Groceries & Essentials';
+        if (storefrontSection === 'food') return norm === 'Food & Restaurants';
+        if (storefrontSection === 'pharmacy') return norm === 'Health & Wellness';
+        return (
+          norm !== 'Groceries & Essentials' &&
+          norm !== 'Food & Restaurants' &&
+          norm !== 'Health & Wellness'
+        );
+      }
+      const vert = item.vertical || 'others';
+      if (storefrontSection === 'groceries') return vert === 'kirana';
+      if (storefrontSection === 'food') return vert === 'food';
+      if (storefrontSection === 'pharmacy') return vert === 'medicines';
+      return vert === 'others';
+    });
+  }, [cartItems, productsById, storefrontSection]);
+
   const bagCount = useMemo(
-    () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
-    [cartItems]
+    () => activeCartItems.reduce((sum, item) => sum + item.quantity, 0),
+    [activeCartItems]
   );
+
+  const sectionOrdersCount = useMemo(() => {
+    return buyerOrders.filter((o) => {
+      const num = (o.orderNumber || '').toUpperCase();
+      if (storefrontSection === 'groceries') return num.startsWith('KRN-');
+      if (storefrontSection === 'food') return num.startsWith('FOD-');
+      if (storefrontSection === 'pharmacy') return num.startsWith('MED-');
+      return !num.startsWith('KRN-') && !num.startsWith('FOD-') && !num.startsWith('MED-');
+    }).length;
+  }, [buyerOrders, storefrontSection]);
 
   const newServiceAlertCount = useMemo(
     () => incomingServiceAlerts.filter((a) => a.status === 'new').length,
@@ -1100,8 +1203,10 @@ function DivineFashionsApp() {
         writeSessionRole(firebaseUser.uid, 'buyer');
       }
       setSessionRole('buyer');
+      setActiveView('shop');
+    } else if (activeView !== 'orders') {
+      setActiveView('shop');
     }
-    setActiveView('shop');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1578,7 +1683,14 @@ function DivineFashionsApp() {
           items: [
             {
               id: 'buyer-bag',
-              label: 'Shopping Bag',
+              label:
+                storefrontSection === 'groceries'
+                  ? 'Kirana Bag'
+                  : storefrontSection === 'food'
+                    ? 'Food Bag'
+                    : storefrontSection === 'pharmacy'
+                      ? 'Pharmacy Bag'
+                      : 'Marketplace Bag',
               icon: ShoppingBag,
               badge: bagCount,
               active: cartOpen,
@@ -1621,8 +1733,16 @@ function DivineFashionsApp() {
           items: [
             {
               id: 'buyer-orders',
-              label: 'My Orders & Profile',
+              label:
+                storefrontSection === 'groceries'
+                  ? 'Kirana Orders'
+                  : storefrontSection === 'food'
+                    ? 'Food Orders'
+                    : storefrontSection === 'pharmacy'
+                      ? 'Medicine Orders'
+                      : 'Marketplace Orders',
               icon: firebaseUser ? Package : UserIcon,
+              badge: sectionOrdersCount,
               active: activeView === 'orders',
               onClick: () => setActiveView('orders'),
             },
@@ -1691,7 +1811,10 @@ function DivineFashionsApp() {
         onSelectStorefrontSection={handleSelectStorefrontSection}
         onOpenBag={() => setCartOpen(true)}
         onOpenAuth={() => openAuthForMode('buyer')}
-        onGoHome={() => handleSelectStorefrontSection('marketplace')}
+        onGoHome={() => {
+          setActiveView('shop');
+          handleSelectStorefrontSection('marketplace');
+        }}
         onOpenRolePicker={handleOpenRolePicker}
       />
 
@@ -1919,6 +2042,8 @@ function DivineFashionsApp() {
                       userProfile={userProfile}
                       orders={buyerOrders}
                       serviceBookings={buyerServiceBookings}
+                      activeSection={storefrontSection}
+                      onBackToShop={() => setActiveView('shop')}
                       onOpenServices={() => handleSelectRole('service_buyer')}
                       onOpenAuth={() => openAuthForMode('buyer')}
                       onOpenRolePicker={handleOpenRolePicker}

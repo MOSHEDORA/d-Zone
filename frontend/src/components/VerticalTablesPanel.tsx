@@ -5,10 +5,14 @@ import { formatINR } from '../lib/format';
 interface VerticalTableBlock {
   key: 'kirana' | 'food' | 'medicines' | 'services' | 'others' | string;
   label: string;
+  apiBase?: string;
   tableName: string;
+  cartTableName?: string;
+  orderTableName?: string;
   codePrefix: string;
   deliverySla: string;
   itemCount: number;
+  cartCount?: number;
   ordersCount: number;
   items: Array<Record<string, unknown>>;
 }
@@ -118,7 +122,13 @@ export function VerticalTablesPanel({ onNotify }: VerticalTablesPanelProps) {
                   </span>
                 </div>
                 <p className="text-sm font-semibold text-[#171514]">{tbl.label}</p>
-                <p className="text-[11px] font-mono text-[#6A625A] mt-0.5">{tbl.tableName}</p>
+                <p className="text-[11px] font-mono text-[#6A625A] mt-0.5 truncate">
+                  {tbl.apiBase || `/api/${tbl.key}`} · {tbl.tableName}
+                </p>
+                <p className="text-[10px] font-mono text-[#8A8178] truncate">
+                  {tbl.cartTableName || `${tbl.key}_cart_items`} ({tbl.cartCount ?? 0}) ·{' '}
+                  {tbl.orderTableName || `${tbl.key}_orders`}
+                </p>
                 <div className="flex items-center justify-between mt-2 pt-2 border-t border-[#EFECE6] text-xs">
                   <span className="font-mono font-semibold text-[#171514]">
                     {tbl.itemCount} rows
@@ -166,7 +176,11 @@ export function VerticalTablesPanel({ onNotify }: VerticalTablesPanelProps) {
               <div>
                 <h3 className="text-base font-semibold text-[#171514]">{tbl.label}</h3>
                 <p className="text-[11px] font-mono text-[#6A625A]">
-                  SQL Table: <strong className="text-[#171514]">{tbl.tableName}</strong> · Order
+                  API: <strong className="text-[#171514]">{tbl.apiBase || `/api/${tbl.key}`}</strong>{' '}
+                  · SQL Tables:{' '}
+                  <strong className="text-[#171514]">{tbl.tableName}</strong>,{' '}
+                  <strong className="text-[#171514]">{tbl.cartTableName || `${tbl.key}_cart_items`}</strong>,{' '}
+                  <strong className="text-[#171514]">{tbl.orderTableName || `${tbl.key}_orders`}</strong> ·{' '}
                   Prefix: <strong className="text-[#171514]">{tbl.codePrefix}xxxxxxxx</strong> ·{' '}
                   {tbl.deliverySla}
                 </p>

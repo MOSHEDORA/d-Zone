@@ -52,6 +52,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/services/providers", "/api/services/offerings").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/reviews", "/api/sellers/scores").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/verticals/**").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/kirana/health", "/api/kirana/products", "/api/kirana/sellers",
+                                "/api/food/health", "/api/food/products", "/api/food/sellers",
+                                "/api/pharmacy/health", "/api/pharmacy/products", "/api/pharmacy/sellers",
+                                "/api/marketplace/health", "/api/marketplace/products", "/api/marketplace/sellers"
+                        ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/geo-dispatch/config", "/api/geo-dispatch/reverse-geocode", "/api/geo-dispatch/locate", "/api/geo-dispatch/online-vendors", "/api/geo-dispatch/nearby-preview").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/payments/config", "/api/events/stream").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()

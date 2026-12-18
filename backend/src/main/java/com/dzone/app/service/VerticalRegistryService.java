@@ -2,6 +2,10 @@ package com.dzone.app.service;
 
 import com.dzone.app.model.*;
 import com.dzone.app.repository.*;
+import com.dzone.app.verticals.food.*;
+import com.dzone.app.verticals.kirana.*;
+import com.dzone.app.verticals.marketplace.*;
+import com.dzone.app.verticals.pharmacy.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +22,14 @@ public class VerticalRegistryService {
     private final ServiceOfferingRepository serviceOfferingRepo;
     private final OrderRepository orderRepo;
     private final ServiceBookingRepository serviceBookingRepo;
+    private final KiranaCartRepository kiranaCartRepo;
+    private final FoodCartRepository foodCartRepo;
+    private final MedicineCartRepository medicineCartRepo;
+    private final MarketplaceCartRepository marketplaceCartRepo;
+    private final KiranaOrderRepository kiranaOrderRepo;
+    private final FoodOrderRepository foodOrderRepo;
+    private final MedicineOrderRepository medicineOrderRepo;
+    private final MarketplaceOrderRepository marketplaceOrderRepo;
 
     public VerticalRegistryService(
             ProductRepository productRepo,
@@ -27,7 +39,15 @@ public class VerticalRegistryService {
             MarketplaceItemRepository marketplaceRepo,
             ServiceOfferingRepository serviceOfferingRepo,
             OrderRepository orderRepo,
-            ServiceBookingRepository serviceBookingRepo
+            ServiceBookingRepository serviceBookingRepo,
+            KiranaCartRepository kiranaCartRepo,
+            FoodCartRepository foodCartRepo,
+            MedicineCartRepository medicineCartRepo,
+            MarketplaceCartRepository marketplaceCartRepo,
+            KiranaOrderRepository kiranaOrderRepo,
+            FoodOrderRepository foodOrderRepo,
+            MedicineOrderRepository medicineOrderRepo,
+            MarketplaceOrderRepository marketplaceOrderRepo
     ) {
         this.productRepo = productRepo;
         this.kiranaRepo = kiranaRepo;
@@ -37,6 +57,14 @@ public class VerticalRegistryService {
         this.serviceOfferingRepo = serviceOfferingRepo;
         this.orderRepo = orderRepo;
         this.serviceBookingRepo = serviceBookingRepo;
+        this.kiranaCartRepo = kiranaCartRepo;
+        this.foodCartRepo = foodCartRepo;
+        this.medicineCartRepo = medicineCartRepo;
+        this.marketplaceCartRepo = marketplaceCartRepo;
+        this.kiranaOrderRepo = kiranaOrderRepo;
+        this.foodOrderRepo = foodOrderRepo;
+        this.medicineOrderRepo = medicineOrderRepo;
+        this.marketplaceOrderRepo = marketplaceOrderRepo;
     }
 
     public String prefixForCategory(String category) {
@@ -150,18 +178,18 @@ public class VerticalRegistryService {
         List<MarketplaceItemEntity> otherItems = marketplaceRepo.findAllByOrderByCreatedAtDesc();
         List<OrderEntity> allOrders = orderRepo.findAllByOrderByCreatedAtDesc();
 
-        long kiranaOrders = allOrders.stream().filter(o -> o.getOrderNumber().startsWith("KRN-")).count();
-        long foodOrders = allOrders.stream().filter(o -> o.getOrderNumber().startsWith("FOD-")).count();
-        long medOrders = allOrders.stream().filter(o -> o.getOrderNumber().startsWith("MED-")).count();
-        long mktOrders = allOrders.stream().filter(o -> o.getOrderNumber().startsWith("MKT-") || o.getOrderNumber().startsWith("DZ-")).count();
+        long kiranaOrders = Math.max(kiranaOrderRepo.count(), allOrders.stream().filter(o -> o.getOrderNumber().startsWith("KRN-")).count());
+        long foodOrders = Math.max(foodOrderRepo.count(), allOrders.stream().filter(o -> o.getOrderNumber().startsWith("FOD-")).count());
+        long medOrders = Math.max(medicineOrderRepo.count(), allOrders.stream().filter(o -> o.getOrderNumber().startsWith("MED-")).count());
+        long mktOrders = Math.max(marketplaceOrderRepo.count(), allOrders.stream().filter(o -> o.getOrderNumber().startsWith("MKT-") || o.getOrderNumber().startsWith("DZ-")).count());
         long serviceOrders = serviceBookingRepo.count();
 
         List<Map<String, Object>> tables = List.of(
-                verticalBlock("kirana", "Kirana & Groceries", "kirana_items", "KRN-", "Same-Day · 15–45 mins", kiranaItems, kiranaOrders),
-                verticalBlock("food", "Food & Restaurants", "food_items", "FOD-", "Same-Day · 20–45 mins", foodItems, foodOrders),
-                verticalBlock("medicines", "Medicines & Pharmacy", "medicine_items", "MED-", "Same-Day · Within 1–2 hrs", medicineItems, medOrders),
-                verticalBlock("services", "Home & Local Services", "service_offerings", "SRV-", "Scheduled / Urgent Same-Day", serviceItems, serviceOrders),
-                verticalBlock("others", "Marketplace (All Others)", "marketplace_other_items", "MKT-", "Delivery in 2–7 Days", otherItems, mktOrders)
+                verticalBlock("kirana", "Kirana & Groceries", "/api/kirana", "kirana_items", "kirana_cart_items", "kirana_orders", "KRN-", "Same-Day · 15–45 mins", kiranaItems, kiranaCartRepo.count(), kiranaOrders),
+                verticalBlock("food", "Food & Restaurants", "/api/food", "food_items", "food_cart_items", "food_orders", "FOD-", "Same-Day · 20–45 mins", foodItems, foodCartRepo.count(), foodOrders),
+                verticalBlock("medicines", "Medicines & Pharmacy", "/api/pharmacy", "medicine_items", "medicine_cart_items", "medicine_orders", "MED-", "Same-Day · Within 1–2 hrs", medicineItems, medicineCartRepo.count(), medOrders),
+                verticalBlock("services", "Home & Local Services", "/api/services", "service_offerings", "service_cart_local", "service_bookings", "SRV-", "Scheduled / Urgent Same-Day", serviceItems, 0L, serviceOrders),
+                verticalBlock("others", "Marketplace (All Others)", "/api/marketplace", "marketplace_other_items", "marketplace_cart_items", "marketplace_orders", "MKT-", "Delivery in 2–7 Days", otherItems, marketplaceCartRepo.count(), mktOrders)
         );
         return Map.of("tables", tables);
     }
@@ -169,19 +197,27 @@ public class VerticalRegistryService {
     private Map<String, Object> verticalBlock(
             String key,
             String label,
+            String apiBase,
             String tableName,
+            String cartTableName,
+            String orderTableName,
             String codePrefix,
             String deliverySla,
             List<?> rows,
+            long cartCount,
             long ordersCount
     ) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("key", key);
         m.put("label", label);
+        m.put("apiBase", apiBase);
         m.put("tableName", tableName);
+        m.put("cartTableName", cartTableName);
+        m.put("orderTableName", orderTableName);
         m.put("codePrefix", codePrefix);
         m.put("deliverySla", deliverySla);
         m.put("itemCount", rows.size());
+        m.put("cartCount", cartCount);
         m.put("ordersCount", ordersCount);
         m.put("items", rows);
         return m;
