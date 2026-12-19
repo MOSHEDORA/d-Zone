@@ -21,7 +21,7 @@ RUN mvn -B package -DskipTests
 FROM eclipse-temurin:17-jre-alpine AS runtime
 WORKDIR /app
 
-RUN apk add --no-cache python3
+RUN apk add --no-cache python3 py3-pillow py3-numpy
 
 COPY --from=backend-build /app/backend/target/dzone-backend-1.0.0.jar /app/app.jar
 COPY data/github_datasets_cache /app/data/github_datasets_cache

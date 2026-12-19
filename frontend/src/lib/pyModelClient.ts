@@ -469,6 +469,70 @@ export async function runPythonSmartSearch(input: {
   return parseJsonOrThrow<PythonSmartSearchResponse>(res);
 }
 
+export interface ImageVisionPrediction {
+  ok?: boolean;
+  engine?: string;
+  color: string;
+  primaryColor?: string;
+  colorHex: string;
+  secondaryColor?: string;
+  fabric: string;
+  clothType: string;
+  subCategory: string;
+  category: ProductCategory;
+  pattern: string;
+  suggestedTitle: string;
+  suggestedDescription: string;
+  suggestedSizes: ('S' | 'M' | 'L' | 'XL' | 'XXL' | 'Free Size' | 'Standard' | string)[];
+  defaultOption: string;
+  confidence: number;
+  topColors?: { color: string; hex: string; confidence: number }[];
+  topClothTypes?: { clothType: string; subCategory: string; confidence: number }[];
+  topFabrics?: { fabric: string; confidence: number }[];
+  trainedSamples?: number;
+}
+
+/**
+ * Sends a seller-uploaded product image to DORA's Python Vision Classifier to suggest
+ * dominant color, cloth type / sub-category, fabric weave, pattern, and title.
+ */
+export async function analyzeProductImageWithPyModel(input: {
+  imageData: string;
+  fileName?: string;
+  hintText?: string;
+}): Promise<ImageVisionPrediction> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/pymodel/analyze-image', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(input),
+  });
+  return parseJsonOrThrow<ImageVisionPrediction>(res);
+}
+
+/**
+ * Trains DORA's Python Vision Classifier online using a seller's confirmed image + color/cloth/fabric labels.
+ */
+export async function trainProductImageWithPyModel(input: {
+  imageData: string;
+  color?: string;
+  fabric?: string;
+  clothType?: string;
+  subCategory?: string;
+  title?: string;
+}): Promise<void> {
+  try {
+    const headers = await getAuthHeaders();
+    await fetch('/api/pymodel/train-image', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(input),
+    });
+  } catch {
+    // Non-blocking background training
+  }
+}
+
 /**
  * Fire-and-forget auto-training signal collector for real user searches, suggestions,
  * feedback, and marketplace or feature activities. Never blocks UI or leaks private data.

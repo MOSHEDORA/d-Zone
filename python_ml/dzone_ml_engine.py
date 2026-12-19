@@ -19,6 +19,13 @@ from nb_classifier import (
     train_full_ecosystem,
 )
 from url_extractor import extract_url_with_images
+from vision_classifier import (
+    analyze_product_image,
+    get_vision_status_summary,
+    load_vision_state,
+    train_vision_batch,
+    train_vision_sample,
+)
 
 
 def dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
@@ -26,10 +33,38 @@ def dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
     state = load_state()
 
     if action == "health":
-        return {"ok": True, "engine": state.get("engine"), "pythonRuntimeActive": True}
+        return {"ok": True, "engine": state.get("engine"), "pythonRuntimeActive": True, "visionRuntimeActive": True}
 
     if action == "status":
-        return build_status_summary(state)
+        out = build_status_summary(state)
+        out.update(get_vision_status_summary(load_vision_state()))
+        return out
+
+    if action == "analyze_image":
+        vstate = load_vision_state()
+        return analyze_product_image(
+            vstate,
+            image_data=str(req.get("imageData") or req.get("dataUrl") or ""),
+            file_name=str(req.get("fileName") or ""),
+            hint_text=str(req.get("hintText") or ""),
+        )
+
+    if action == "train_image":
+        vstate = load_vision_state()
+        return train_vision_sample(
+            vstate,
+            image_data=str(req.get("imageData") or req.get("dataUrl") or ""),
+            color_label=str(req.get("color") or ""),
+            fabric_label=str(req.get("fabric") or ""),
+            cloth_type_label=str(req.get("clothType") or ""),
+            sub_category=str(req.get("subCategory") or ""),
+            title_hint=str(req.get("title") or ""),
+        )
+
+    if action == "train_vision_batch":
+        vstate = load_vision_state()
+        samples = req.get("visionSamples") if isinstance(req.get("visionSamples"), list) else []
+        return train_vision_batch(vstate, samples)
 
     if action == "extract_url":
         url = str(req.get("url") or "")
@@ -85,6 +120,15 @@ def dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
             tickets=req.get("tickets") if isinstance(req.get("tickets"), list) else [],
             events=req.get("events") if isinstance(req.get("events"), list) else [],
         )
+        vision_samples = req.get("visionSamples") if isinstance(req.get("visionSamples"), list) else []
+        if vision_samples:
+            vmetrics = train_vision_batch(load_vision_state(), vision_samples)
+            metrics.update({
+                "visionTrainedBatchCount": vmetrics.get("trainedBatchCount", 0),
+                "visionTrainedSamples": vmetrics.get("trainedSamples", 0),
+            })
+        else:
+            metrics.update(get_vision_status_summary(load_vision_state()))
         return {"ok": True, "metrics": metrics}
 
     if action == "rank_products":

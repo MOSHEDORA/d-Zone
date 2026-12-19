@@ -32,6 +32,7 @@ import {
 import { CATEGORY_ATTRIBUTE_SCHEMAS, normalizeCategory } from '../types';
 import { formatINR } from '../lib/format';
 import { uploadAttachedProductImage } from '../lib/imageUpload';
+import { trainProductImageWithPyModel } from '../lib/pyModelClient';
 
 const MAX_AGENT_PHOTOS = 6;
 
@@ -323,12 +324,14 @@ export function AddWithAgentModal({
   const runAgentTurn = async (
     nextMessages: ChatDisplayMessage[],
     baseDraft: AnyAgentDraft,
-    currentPhotos: UploadedPhotoItem[]
+    currentPhotos: UploadedPhotoItem[],
+    extraContext?: Record<string, unknown>
   ) => {
     setLoading(true);
     try {
       const mergedContext: Record<string, unknown> = {
         ...(context || {}),
+        ...(extraContext || {}),
         ...(mode === 'product' ? { photoCount: currentPhotos.length } : {}),
       };
 
@@ -461,8 +464,8 @@ export function AddWithAgentModal({
 
       const userNote =
         newlyUploaded.length === 1
-          ? `Attached 1 product photo (${nextPhotos.length} total).`
-          : `Attached ${newlyUploaded.length} product photos (${nextPhotos.length} total).`;
+          ? `Attached 1 product photo (${nextPhotos.length} total). Analyze color, fabric & cloth type.`
+          : `Attached ${newlyUploaded.length} product photos (${nextPhotos.length} total). Analyze color, fabric & cloth type.`;
 
       const nextMessages: ChatDisplayMessage[] = [
         ...messages,
@@ -475,7 +478,10 @@ export function AddWithAgentModal({
       setMessages(nextMessages);
       setUploadingPhoto(false);
 
-      await runAgentTurn(nextMessages, nextDraft, nextPhotos);
+      await runAgentTurn(nextMessages, nextDraft, nextPhotos, {
+        imageData: newlyUploaded[0]?.previewDataUrl || '',
+        imageFileName: toUpload[0]?.name || '',
+      });
     } catch (err) {
       setUploadingPhoto(false);
       setErrorMsg(
@@ -528,7 +534,18 @@ export function AddWithAgentModal({
     setErrorMsg(null);
     setPublishing(true);
     try {
-      await onPublishDraft(buildFinalDraft());
+      const finalDraft = buildFinalDraft();
+      await onPublishDraft(finalDraft);
+      if (mode === 'product' && uploadedPhotos[0]?.previewDataUrl) {
+        const pd = finalDraft as ProductAgentDraft;
+        void trainProductImageWithPyModel({
+          imageData: uploadedPhotos[0].previewDataUrl,
+          color: pd.color,
+          fabric: pd.fabric,
+          subCategory: pd.subCategory,
+          title: pd.title,
+        });
+      }
       onClose();
     } catch (err) {
       setErrorMsg(

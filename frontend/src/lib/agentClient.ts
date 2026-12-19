@@ -86,6 +86,16 @@ export interface AgentIntakeResponse<TDraft extends AnyAgentDraft = AnyAgentDraf
   readyToApply: boolean;
   fetchedImage?: FetchedAgentImage;
   fetchedImages?: FetchedAgentImage[];
+  visionPrediction?: {
+    color?: string;
+    colorHex?: string;
+    fabric?: string;
+    clothType?: string;
+    subCategory?: string;
+    category?: string;
+    pattern?: string;
+    confidence?: number;
+  };
 }
 
 function normalizeAgentErrorMessage(raw: unknown, status: number): string {

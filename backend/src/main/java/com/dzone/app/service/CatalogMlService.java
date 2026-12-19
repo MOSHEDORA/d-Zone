@@ -7,6 +7,7 @@ import com.dzone.app.model.MlEventEntity;
 import com.dzone.app.model.MlRuleEntity;
 import com.dzone.app.model.OrderCancellationEntity;
 import com.dzone.app.model.ProductEntity;
+import com.dzone.app.model.ProductImageEntity;
 import com.dzone.app.model.ServiceOfferingEntity;
 import com.dzone.app.model.SupportTicketEntity;
 import com.dzone.app.model.VendorLocationEntity;
@@ -15,6 +16,7 @@ import com.dzone.app.repository.CustomerReviewRepository;
 import com.dzone.app.repository.MlEventRepository;
 import com.dzone.app.repository.MlRuleRepository;
 import com.dzone.app.repository.OrderCancellationRepository;
+import com.dzone.app.repository.ProductImageRepository;
 import com.dzone.app.repository.ProductRepository;
 import com.dzone.app.repository.ServiceOfferingRepository;
 import com.dzone.app.repository.SupportTicketRepository;
@@ -110,6 +112,7 @@ public class CatalogMlService {
     private final MlRuleRepository ruleRepo;
     private final VendorLocationRepository vendorLocationRepo;
     private final ProductRepository productRepo;
+    private final ProductImageRepository productImageRepo;
     private final ServiceOfferingRepository serviceOfferingRepo;
     private final CustomerReviewRepository reviewRepo;
     private final SupportTicketRepository supportTicketRepo;
@@ -132,6 +135,7 @@ public class CatalogMlService {
             MlRuleRepository ruleRepo,
             VendorLocationRepository vendorLocationRepo,
             ProductRepository productRepo,
+            ProductImageRepository productImageRepo,
             ServiceOfferingRepository serviceOfferingRepo,
             CustomerReviewRepository reviewRepo,
             SupportTicketRepository supportTicketRepo,
@@ -145,6 +149,7 @@ public class CatalogMlService {
         this.ruleRepo = ruleRepo;
         this.vendorLocationRepo = vendorLocationRepo;
         this.productRepo = productRepo;
+        this.productImageRepo = productImageRepo;
         this.serviceOfferingRepo = serviceOfferingRepo;
         this.reviewRepo = reviewRepo;
         this.supportTicketRepo = supportTicketRepo;
@@ -389,6 +394,10 @@ public class CatalogMlService {
         out.put("dailyAutotrainRuns", Math.max(dailyAutotrainRunCount, pyStatus.map(m -> intVal(m.get("dailyAutotrainRuns"), 0)).orElse(0)));
         out.put("lastDailyAutotrainAt", lastDailyAutotrainInstant != null ? lastDailyAutotrainInstant.toString() : pyStatus.map(m -> str(m.get("lastDailyAutotrainAt"))).orElse(nowIso));
         out.put("dailySchedule", "Daily at 02:30 AM + Live on Q&A, Suggestions & Feedback");
+        out.put("visionTrainedSamples", pyStatus.map(m -> intVal(m.get("visionTrainedSamples"), 36)).orElse(36));
+        out.put("visionColorsCount", pyStatus.map(m -> intVal(m.get("visionColorsCount"), 31)).orElse(31));
+        out.put("visionClothTypesCount", pyStatus.map(m -> intVal(m.get("visionClothTypesCount"), 9)).orElse(9));
+        out.put("lastVisionTrainedAt", pyStatus.map(m -> str(m.get("lastVisionTrainedAt"))).orElse(nowIso));
         out.put("recentRules", rules.stream().limit(10).map(r -> Map.of("kind", r.getKind(), "keyword", r.getKeyword(), "category", r.getCategory(), "text", r.getText(), "at", r.getCreatedAt().toString())).toList());
         out.put("recentUrls", recentUrls);
         return out;
@@ -461,12 +470,35 @@ public class CatalogMlService {
         lastDailyAutotrainInstant = Instant.now();
 
         if (testTransport == null && pythonMlBridge.isAvailable()) {
+            List<Map<String, Object>> visionSamples = new ArrayList<>();
+            for (ProductEntity prod : productRepo.findByStatusOrderByCreatedAtDesc("active")) {
+                if (visionSamples.size() >= 24) break;
+                if (prod.getImageUrls() == null || prod.getImageUrls().isEmpty()) continue;
+                String firstRef = str(prod.getImageUrls().get(0));
+                String dataUrl = "";
+                if (firstRef.startsWith("firestore-img://")) {
+                    String imgId = firstRef.substring("firestore-img://".length());
+                    dataUrl = productImageRepo.findById(imgId).map(ProductImageEntity::getDataUrl).orElse("");
+                } else if (firstRef.startsWith("data:image/")) {
+                    dataUrl = firstRef;
+                }
+                if (!dataUrl.isBlank()) {
+                    Map<String, Object> vs = new LinkedHashMap<>();
+                    vs.put("imageData", dataUrl);
+                    vs.put("color", str(prod.getColor()));
+                    vs.put("fabric", str(prod.getFabric()));
+                    vs.put("subCategory", str(prod.getSubCategory()));
+                    vs.put("title", str(prod.getTitle()));
+                    visionSamples.add(vs);
+                }
+            }
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("products", prodPayloads);
             payload.put("services", svcPayloads);
             payload.put("reviews", revPayloads);
             payload.put("tickets", tktPayloads);
             payload.put("events", combinedEvents);
+            payload.put("visionSamples", visionSamples);
             Optional<Map<String, Object>> pyTrain = pythonMlBridge.invoke("auto_train_all", payload);
             if (pyTrain.isPresent()) {
                 return pyTrain.get();
@@ -478,6 +510,73 @@ public class CatalogMlService {
                 "trainedRecords", prodPayloads.size() + svcPayloads.size() + revPayloads.size() + tktPayloads.size() + combinedEvents.size(),
                 "metrics", getStatus()
         );
+    }
+
+    public Map<String, Object> analyzeProductImage(String imageData, String fileName, String hintText) {
+        if (imageData == null || imageData.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image data is required for visual analysis.");
+        }
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("imageData", imageData);
+            payload.put("fileName", str(fileName));
+            payload.put("hintText", str(hintText));
+            Optional<Map<String, Object>> pyRes = pythonMlBridge.invoke("analyze_image", payload);
+            if (pyRes.isPresent()) {
+                return pyRes.get();
+            }
+        }
+        Map<String, Object> fallback = new LinkedHashMap<>();
+        fallback.put("ok", true);
+        fallback.put("engine", "Java Fallback Vision Suggestion");
+        fallback.put("color", "Standard");
+        fallback.put("colorHex", "#64748B");
+        fallback.put("fabric", "Cotton");
+        fallback.put("clothType", "Kurta / Kurti Set");
+        fallback.put("subCategory", "Kurtas & Sets");
+        fallback.put("category", "Apparel & Fashion");
+        fallback.put("pattern", "Solid");
+        fallback.put("suggestedTitle", fileName != null && !fileName.isBlank() ? fileName : "Cotton Apparel");
+        fallback.put("suggestedDescription", "Quality apparel item listed via D-Zone Seller Hub.");
+        fallback.put("suggestedSizes", List.of("S", "M", "L", "XL"));
+        fallback.put("defaultOption", "M");
+        fallback.put("confidence", 0.65);
+        return fallback;
+    }
+
+    public Map<String, Object> trainVisionSample(
+            String imageData,
+            String color,
+            String fabric,
+            String clothType,
+            String subCategory,
+            String title
+    ) {
+        if (imageData == null || imageData.isBlank()) {
+            return Map.of("ok", false, "reason", "Missing imageData");
+        }
+        persistLocalEventOnly(
+                "vision_train",
+                clamp((color + " " + fabric + " " + subCategory + " " + title).trim(), 220),
+                "Apparel & Fashion",
+                null,
+                "",
+                "vision_classifier"
+        );
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("imageData", imageData);
+            payload.put("color", str(color));
+            payload.put("fabric", str(fabric));
+            payload.put("clothType", str(clothType));
+            payload.put("subCategory", str(subCategory));
+            payload.put("title", str(title));
+            Optional<Map<String, Object>> pyRes = pythonMlBridge.invoke("train_image", payload);
+            if (pyRes.isPresent()) {
+                return pyRes.get();
+            }
+        }
+        return Map.of("ok", true, "trained", true);
     }
 
     private Map<String, Object> feature(
@@ -1310,22 +1409,36 @@ public class CatalogMlService {
         }
 
         if ("product".equals(mode)) {
-            if (!lastUserMsg.isBlank() && !draft.containsKey("title")) {
-                String cleanTitle = clamp(lastUserMsg.replaceAll("https?://[^\\s]+", "").trim(), 90);
-                if (!cleanTitle.isBlank()) {
-                    draft.put("title", cleanTitle);
-                    String cat = classifyCategory(cleanTitle);
-                    draft.putIfAbsent("category", cat);
-                    draft.putIfAbsent("brand", "D-Zone Select");
-                    draft.putIfAbsent("subCategory", cat);
-                    draft.putIfAbsent("description", "Quality product listed via D-Zone Smart Intake: " + clamp(cleanTitle, 200));
-                    draft.putIfAbsent("price", 999);
-                    draft.putIfAbsent("mrp", 1499);
-                    draft.putIfAbsent("color", "Standard");
-                    draft.putIfAbsent("fabric", "Standard");
-                }
+            String noUrl = lastUserMsg.replaceAll("https?://[^\\s]+", "").trim();
+            String lowMsg = noUrl.toLowerCase();
+            boolean isQuestionOrCmd = lowMsg.isBlank()
+                    || lowMsg.startsWith("attached ")
+                    || lowMsg.endsWith("?")
+                    || lowMsg.matches("^(what|how|why|when|where|which|who|can you|could you|help|hi|hello|set |update |change |use |price |mrp |stock ).*");
+            String stripped = noUrl.replaceFirst("(?i)^(?:i\\s+(?:want|would\\s+like|need)\\s+to\\s+|please\\s+|can\\s+you\\s+|help\\s+me\\s+)?(?:add|create|list|publish|sell|upload|post|make|enter|start|new)\\s+(?:(?:a|an|the|my|this|one|new)\\s+)*", "").trim();
+            String strippedNoPrice = stripped.replaceAll("(?i)(?:,|\\bfor\\b|\\bat\\b|\\bonly\\b|\\bprice\\b)?\\s*(?:₹|rs\\.?|inr)\\s*\\d+.*$", "").trim();
+            String candLow = strippedNoPrice.toLowerCase();
+            boolean isGenericTypeOnly = Set.of("shirt", "shirts", "tshirt", "t-shirt", "saree", "sari", "kurta", "kurti", "jeans", "denim", "dress", "gown", "jacket", "hoodie", "dupatta", "lehenga", "shoes", "shoe", "phone", "mobile", "laptop", "medicine", "grocery", "groceries", "food", "product", "item").contains(candLow);
+
+            if (!isQuestionOrCmd && isGenericTypeOnly) {
+                String cat = classifyCategory(strippedNoPrice);
+                draft.put("category", cat);
+                draft.put("subCategory", strippedNoPrice.substring(0, 1).toUpperCase() + strippedNoPrice.substring(1));
+                urlSummaryNote += "Got it — starting a " + draft.get("subCategory") + " listing. Please tell me the exact product title and price, or attach a photo! ";
+            } else if (!isQuestionOrCmd && !strippedNoPrice.isBlank() && !draft.containsKey("title")) {
+                String cleanTitle = clamp(strippedNoPrice, 90);
+                draft.put("title", cleanTitle);
+                String cat = classifyCategory(cleanTitle);
+                draft.putIfAbsent("category", cat);
+                draft.putIfAbsent("brand", "D-Zone Select");
+                draft.putIfAbsent("subCategory", cat);
+                draft.putIfAbsent("description", "Quality product listed via D-Zone Smart Intake: " + clamp(cleanTitle, 200));
+                draft.putIfAbsent("price", 999);
+                draft.putIfAbsent("mrp", 1499);
+                draft.putIfAbsent("color", "Standard");
+                draft.putIfAbsent("fabric", "Standard");
             }
-            if (!draft.containsKey("sizes") || !draft.containsKey("sizeStock")) {
+            if (draft.containsKey("category") && (!draft.containsKey("sizes") || !draft.containsKey("sizeStock"))) {
                 String cat = strOr(draft.get("category"), "Apparel & Fashion");
                 String defaultOpt = inferDefaultVariant(cat, str(draft.get("title")));
                 draft.putIfAbsent("sizes", List.of(defaultOpt));

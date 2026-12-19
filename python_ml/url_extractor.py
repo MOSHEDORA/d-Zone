@@ -24,6 +24,7 @@ from nb_classifier import (
     record_url_training,
     tokenize,
 )
+from vision_classifier import analyze_product_image, load_vision_state, train_vision_sample
 
 MAX_FETCH_BYTES = 1_500_000
 MAX_IMAGE_BYTES = 1_500_000
@@ -660,6 +661,35 @@ def extract_url_with_images(
             if downloaded:
                 fetched_images.append(downloaded)
 
+    vision_pred: Optional[Dict[str, Any]] = None
+    if fetched_images and target_type == "product" and not login_wall:
+        try:
+            vstate = load_vision_state()
+            vision_pred = analyze_product_image(
+                vstate,
+                image_data=fetched_images[0]["base64"],
+                hint_text=f"{title} {brand}",
+            )
+            if not color and vision_pred.get("color"):
+                color = str(vision_pred["color"])
+            if not fabric and vision_pred.get("fabric"):
+                fabric = str(vision_pred["fabric"])
+            if not pattern_attr and vision_pred.get("pattern"):
+                pattern_attr = str(vision_pred["pattern"])
+            if (not sub_hint or sub_hint == predicted_cat) and predicted_cat == "Apparel & Fashion" and vision_pred.get("subCategory"):
+                sub_cat = str(vision_pred["subCategory"])
+            if color or fabric or sub_cat:
+                train_vision_sample(
+                    vstate,
+                    image_data=fetched_images[0]["base64"],
+                    color_label=color,
+                    fabric_label=fabric,
+                    sub_category=sub_cat,
+                    title_hint=title,
+                )
+        except Exception:
+            vision_pred = None
+
     if not login_wall and title:
         record_url_training(
             state=state,
@@ -697,6 +727,8 @@ def extract_url_with_images(
         "sourceDomain": host,
         "loginWall": login_wall,
     }
+    if vision_pred:
+        out["visionPrediction"] = vision_pred
     if fetched_images:
         out["fetchedImage"] = {
             "mimeType": fetched_images[0]["mimeType"],

@@ -46,9 +46,14 @@ import {
 import { formatAuthError, subscribeRealtimeTopic } from '../lib/firebase';
 import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib/format';
 import { upsertVendorLocation } from '../lib/geoDispatchClient';
-import { uploadAttachedProductImage } from '../lib/imageUpload';
+import { getCachedFirestoreImage, uploadAttachedProductImage } from '../lib/imageUpload';
 import { fetchMyVendorKyc, subscribeVendorKycByRole } from '../lib/kycClient';
-import { extractUrlWithPyModel } from '../lib/pyModelClient';
+import {
+  analyzeProductImageWithPyModel,
+  extractUrlWithPyModel,
+  trainProductImageWithPyModel,
+  type ImageVisionPrediction,
+} from '../lib/pyModelClient';
 import {
   advanceOrderStatusBySeller,
   closeReturnedCancelledOrderBySeller,
@@ -271,6 +276,10 @@ export function SellerDashboard({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingProgress, setUploadingProgress] = useState('');
   const [imageUploadError, setImageUploadError] = useState('');
+  const [analyzingImage, setAnalyzingImage] = useState(false);
+  const [visionSuggestion, setVisionSuggestion] = useState<ImageVisionPrediction | null>(null);
+  const [lastUploadedPreviewUrl, setLastUploadedPreviewUrl] = useState('');
+  const [lastUploadedFileName, setLastUploadedFileName] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const [showAgentModal, setShowAgentModal] = useState(false);
   const [showRegisterCategoryModal, setShowRegisterCategoryModal] = useState(false);
@@ -709,6 +718,9 @@ export function SellerDashboard({
     setUploadingProgress('');
     setImageUploadError('');
     setProductSaveError('');
+    setVisionSuggestion(null);
+    setLastUploadedPreviewUrl('');
+    setLastUploadedFileName('');
     setCategorySearchInput(targetCat);
     setProductForm(createInitialProductForm(sellerStore.storeName, targetCat));
     setShowProductForm(true);
@@ -720,6 +732,9 @@ export function SellerDashboard({
     setUploadingProgress('');
     setImageUploadError('');
     setProductSaveError('');
+    setVisionSuggestion(null);
+    setLastUploadedPreviewUrl('');
+    setLastUploadedFileName('');
     const existingSizeStock = getProductSizeStock(prod);
     const existingImages = getProductImages(prod);
     setProductForm({
@@ -761,6 +776,8 @@ export function SellerDashboard({
 
     const newRefs: string[] = [];
     const errors: string[] = [];
+    let firstPreviewDataUrl = '';
+    const firstFileName = batch[0]?.name || '';
 
     try {
       for (let i = 0; i < batch.length; i++) {
@@ -768,6 +785,9 @@ export function SellerDashboard({
         try {
           const uploaded = await uploadAttachedProductImage(firebaseUser.uid, batch[i]);
           newRefs.push(uploaded.imageRef);
+          if (!firstPreviewDataUrl && uploaded.previewDataUrl) {
+            firstPreviewDataUrl = uploaded.previewDataUrl;
+          }
         } catch (err) {
           errors.push(
             `${batch[i].name}: ${err instanceof Error ? err.message : 'Unable to attach file.'}`
@@ -785,6 +805,12 @@ export function SellerDashboard({
         );
       }
 
+      if (firstPreviewDataUrl) {
+        setLastUploadedPreviewUrl(firstPreviewDataUrl);
+        setLastUploadedFileName(firstFileName);
+        void runVisionAnalysisOnDataUrl(firstPreviewDataUrl, firstFileName, true);
+      }
+
       if (errors.length > 0) {
         setImageUploadError(errors[0]);
       } else if (skippedCount > 0) {
@@ -798,6 +824,93 @@ export function SellerDashboard({
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+    }
+  };
+
+  const applyVisionPredictionToForm = (pred: ImageVisionPrediction, overwriteExisting = false) => {
+    const predCat = normalizeCategory(pred.category || 'Apparel & Fashion');
+    setCategorySearchInput(predCat);
+    setProductForm((prev) => {
+      const nextColor =
+        overwriteExisting || !prev.color.trim() || prev.color.trim().toLowerCase() === 'standard'
+          ? pred.color
+          : prev.color;
+      const nextFabric =
+        overwriteExisting || !prev.fabric.trim() || prev.fabric.trim().toLowerCase() === 'standard'
+          ? pred.fabric
+          : prev.fabric;
+      const nextSub =
+        overwriteExisting || !prev.subCategory.trim()
+          ? pred.subCategory
+          : prev.subCategory;
+      const nextTitle =
+        overwriteExisting || !prev.title.trim() ? pred.suggestedTitle : prev.title;
+      const nextDesc =
+        overwriteExisting || prev.description.trim().length < 10
+          ? pred.suggestedDescription
+          : prev.description;
+      const nextCat = overwriteExisting || !prev.title.trim() ? predCat : prev.category;
+      const nextAttrs = { ...(prev.attributes || {}) };
+      if (pred.pattern && (overwriteExisting || !nextAttrs.pattern)) {
+        nextAttrs.pattern = pred.pattern;
+      }
+
+      let nextSizes = prev.sizes;
+      let nextSizeStock = prev.sizeStock;
+      if (!editingProductId && !variantModeTouched && pred.defaultOption) {
+        const keepQty = Math.max(
+          1,
+          prev.sizes.reduce(
+            (s, sz) => s + Math.max(0, Math.floor(Number(prev.sizeStock[sz]) || 0)),
+            0
+          )
+        );
+        const opt = pred.defaultOption as GarmentSize;
+        nextSizes = [opt];
+        nextSizeStock = { [opt]: keepQty };
+      }
+
+      return {
+        ...prev,
+        category: nextCat,
+        subCategory: nextSub,
+        color: nextColor,
+        fabric: nextFabric,
+        title: nextTitle,
+        description: nextDesc,
+        attributes: nextAttrs,
+        sizes: nextSizes,
+        sizeStock: nextSizeStock,
+      };
+    });
+  };
+
+  const runVisionAnalysisOnDataUrl = async (
+    imageData: string,
+    fileName = '',
+    autoFillBlank = true
+  ) => {
+    if (!imageData) return;
+    setAnalyzingImage(true);
+    try {
+      const pred = await analyzeProductImageWithPyModel({
+        imageData,
+        fileName,
+        hintText: productForm.title,
+      });
+      setVisionSuggestion(pred);
+      if (autoFillBlank) {
+        applyVisionPredictionToForm(pred, false);
+        onNotify(
+          `DORA Vision suggested: ${pred.color} · ${pred.fabric} · ${pred.clothType} (${Math.round(
+            pred.confidence * 100
+          )}% confidence).`
+        );
+      }
+    } catch {
+      // Optional AI suggestion never blocks image attachment
+    } finally {
+      setAnalyzingImage(false);
     }
   };
 
@@ -866,6 +979,20 @@ export function SellerDashboard({
           onNotify(`Published "${productForm.title}" live on D-Zone.`);
         }
       }
+      // Train DORA Python Vision model on confirmed seller photo + labels
+      const trainImgData =
+        lastUploadedPreviewUrl ||
+        (productForm.imageUrls[0] ? getCachedFirestoreImage(productForm.imageUrls[0]) || '' : '');
+      if (trainImgData && trainImgData.startsWith('data:image/')) {
+        void trainProductImageWithPyModel({
+          imageData: trainImgData,
+          color: productForm.color,
+          fabric: productForm.fabric,
+          subCategory: productForm.subCategory,
+          title: productForm.title,
+        });
+      }
+
       // Auto-register the product's category on the seller store if not yet registered
       if (!registeredCategories.includes(productForm.category)) {
         const nextCats = [...registeredCategories, productForm.category];
@@ -2894,6 +3021,128 @@ export function SellerDashboard({
                                 )}
                               </div>
                             ))}
+                          </div>
+                        )}
+
+                        {(analyzingImage || visionSuggestion) && (
+                          <div className="bg-[#FAF9F7] border border-[#DCD5CA] p-3.5 sm:p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-[#171514]">
+                                <Sparkles
+                                  className={`w-4 h-4 text-[#9E1B32] ${
+                                    analyzingImage ? 'animate-spin' : ''
+                                  }`}
+                                />
+                                <span>
+                                  {analyzingImage
+                                    ? 'DORA Python Vision analyzing photo color, fabric & cloth type...'
+                                    : `DORA Python Vision Suggestion (${Math.round(
+                                        (visionSuggestion?.confidence || 0.8) * 100
+                                      )}% match)`}
+                                </span>
+                              </div>
+                              {visionSuggestion && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    applyVisionPredictionToForm(visionSuggestion, true);
+                                    onNotify(
+                                      `Applied DORA suggestions: ${visionSuggestion.color} · ${visionSuggestion.fabric} · ${visionSuggestion.clothType}`
+                                    );
+                                  }}
+                                  className="px-3 py-1.5 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-[11px] font-medium cursor-pointer transition-colors"
+                                >
+                                  Apply All Suggestions
+                                </button>
+                              )}
+                            </div>
+
+                            {visionSuggestion && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                                <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                  <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                    Detected Color
+                                  </p>
+                                  <div className="flex items-center gap-1.5 mt-1 font-semibold text-[#171514]">
+                                    <span
+                                      className="w-3.5 h-3.5 rounded-full border border-[#DCD5CA] shrink-0"
+                                      style={{ backgroundColor: visionSuggestion.colorHex }}
+                                    />
+                                    <span className="truncate">{visionSuggestion.color}</span>
+                                  </div>
+                                </div>
+                                <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                  <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                    Cloth Type
+                                  </p>
+                                  <p className="font-semibold text-[#171514] mt-1 truncate">
+                                    {visionSuggestion.clothType} ({visionSuggestion.subCategory})
+                                  </p>
+                                </div>
+                                <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                  <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                    Fabric Weave
+                                  </p>
+                                  <p className="font-semibold text-[#171514] mt-1 truncate">
+                                    {visionSuggestion.fabric}
+                                  </p>
+                                </div>
+                                <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                  <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                    Pattern &amp; Variant
+                                  </p>
+                                  <p className="font-semibold text-[#171514] mt-1 truncate">
+                                    {visionSuggestion.pattern} · {visionSuggestion.defaultOption}
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+
+                            {visionSuggestion && lastUploadedPreviewUrl && (
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#57524C]">
+                                <span>Quick alternatives:</span>
+                                {(visionSuggestion.topClothTypes || []).map((c) => (
+                                  <button
+                                    key={c.clothType}
+                                    type="button"
+                                    onClick={() =>
+                                      setProductForm((prev) => ({
+                                        ...prev,
+                                        subCategory: c.subCategory,
+                                      }))
+                                    }
+                                    className="px-2 py-0.5 bg-white border border-[#DCD5CA] hover:border-[#171514] text-[#171514] cursor-pointer"
+                                  >
+                                    {c.subCategory}
+                                  </button>
+                                ))}
+                                {(visionSuggestion.topFabrics || []).map((f) => (
+                                  <button
+                                    key={f.fabric}
+                                    type="button"
+                                    onClick={() =>
+                                      setProductForm((prev) => ({ ...prev, fabric: f.fabric }))
+                                    }
+                                    className="px-2 py-0.5 bg-white border border-[#DCD5CA] hover:border-[#171514] text-[#171514] cursor-pointer"
+                                  >
+                                    {f.fabric}
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void runVisionAnalysisOnDataUrl(
+                                      lastUploadedPreviewUrl,
+                                      lastUploadedFileName,
+                                      true
+                                    )
+                                  }
+                                  className="ml-auto text-[#9E1B32] font-medium hover:underline cursor-pointer"
+                                >
+                                  Re-analyze Photo
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

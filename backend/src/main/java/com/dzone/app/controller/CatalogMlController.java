@@ -116,6 +116,33 @@ public class CatalogMlController {
         return catalogMlService.runDailyFullPythonTraining();
     }
 
+    @PostMapping("/pymodel/analyze-image")
+    public Map<String, Object> analyzeImage(@RequestBody Map<String, Object> body) {
+        authHelper.requirePrincipal();
+        String imageData = body.get("imageData") == null
+                ? String.valueOf(body.getOrDefault("dataUrl", ""))
+                : String.valueOf(body.get("imageData"));
+        String fileName = String.valueOf(body.getOrDefault("fileName", ""));
+        String hintText = String.valueOf(body.getOrDefault("hintText", ""));
+        return catalogMlService.analyzeProductImage(imageData, fileName, hintText);
+    }
+
+    @PostMapping("/pymodel/train-image")
+    public Map<String, Object> trainImage(@RequestBody Map<String, Object> body) {
+        authHelper.requirePrincipal();
+        String imageData = body.get("imageData") == null
+                ? String.valueOf(body.getOrDefault("dataUrl", ""))
+                : String.valueOf(body.get("imageData"));
+        return catalogMlService.trainVisionSample(
+                imageData,
+                String.valueOf(body.getOrDefault("color", "")),
+                String.valueOf(body.getOrDefault("fabric", "")),
+                String.valueOf(body.getOrDefault("clothType", "")),
+                String.valueOf(body.getOrDefault("subCategory", "")),
+                String.valueOf(body.getOrDefault("title", ""))
+        );
+    }
+
     @PostMapping("/pymodel/smart-search")
     public Map<String, Object> smartSearch(@RequestBody Map<String, Object> body) {
         return catalogMlService.smartSearch(body);
