@@ -119,7 +119,9 @@ public class VerticalAppSupportService {
         List<ProductEntity> out = new ArrayList<>();
         for (BaseVerticalItemEntity r : rows) {
             ProductEntity p = prodMap.get(r.getProductId());
-            if (p != null) out.add(p);
+            if (p != null && "active".equalsIgnoreCase(p.getStatus())) {
+                out.add(p);
+            }
         }
         return out;
     }

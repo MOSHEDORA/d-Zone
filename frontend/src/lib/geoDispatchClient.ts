@@ -345,6 +345,87 @@ export async function detectBrowserGps(hint?: {
   return detectLocationSmart({ ...hint, forceGps: true });
 }
 
+export interface LiveGpsFix {
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  speedKmh: number;
+  headingDeg: number;
+  timestamp: number;
+}
+
+/**
+ * Streams real-time device GPS fixes using navigator.geolocation.watchPosition.
+ * Returns a cleanup stop() function.
+ */
+export function watchBrowserGpsPosition(
+  onFix: (fix: LiveGpsFix) => void,
+  onError?: (err: Error) => void,
+  options?: { minIntervalMs?: number }
+): () => void {
+  if (typeof window !== 'undefined' && window.isSecureContext === false) {
+    onError?.(new Error('Real-time GPS tracking requires HTTPS or http://localhost.'));
+    return () => {};
+  }
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    onError?.(new Error('Geolocation API is not supported on this device/browser.'));
+    return () => {};
+  }
+
+  let stopped = false;
+  let lastEmitMs = 0;
+  const minIntervalMs = options?.minIntervalMs ?? 3500;
+
+  const watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      if (stopped) return;
+      const now = Date.now();
+      if (lastEmitMs > 0 && now - lastEmitMs < minIntervalMs) {
+        return;
+      }
+      lastEmitMs = now;
+      const speedMps =
+        typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+          ? pos.coords.speed
+          : 0;
+      const heading =
+        typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading) && pos.coords.heading >= 0
+          ? pos.coords.heading
+          : 0;
+      onFix({
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+        accuracyMeters:
+          typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+            ? Number(pos.coords.accuracy.toFixed(1))
+            : 0,
+        speedKmh: Number((speedMps * 3.6).toFixed(1)),
+        headingDeg: Number(heading.toFixed(1)),
+        timestamp: pos.timestamp || now,
+      });
+    },
+    (err) => {
+      if (!stopped) {
+        onError?.(formatGeolocationError(err));
+      }
+    },
+    {
+      enableHighAccuracy: true,
+      maximumAge: 4000,
+      timeout: 12000,
+    }
+  );
+
+  return () => {
+    stopped = true;
+    try {
+      navigator.geolocation.clearWatch(watchId);
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
+}
+
 export async function upsertVendorLocation(input: {
   vendorType: GeoVendorType;
   businessName: string;

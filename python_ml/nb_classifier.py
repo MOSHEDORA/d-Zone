@@ -191,8 +191,12 @@ def default_state() -> Dict[str, Any]:
         "category_interest": {},
         "activity_counts": {},
         "sentiment_totals": {"positive": 0, "neutral": 0, "negative": 0},
+        "questions": [],
         "suggestions": [],
         "feedback": [],
+        "daily_autotrain_runs": 0,
+        "last_daily_autotrain_at": now_utc_iso(),
+        "daily_training_summary": {},
     }
 
 
@@ -384,25 +388,101 @@ def record_signal(
         sc[key] = int(sc.get(key, 0)) + 1
         if predicted_cat:
             train_nb_document(state, predicted_cat, key, weight=1)
+    elif et in ("question", "support_question") and clean_text:
+        qs = state.setdefault("questions", [])
+        qs.append({"text": clean_text, "category": predicted_cat, "sentiment": sent, "user": user_email, "source": et, "at": now_utc_iso()})
+        state["questions"] = qs[-80:]
+        if predicted_cat:
+            train_nb_document(state, predicted_cat, clean_text, weight=2)
     elif et == "suggestion" and clean_text:
         sugg = state.setdefault("suggestions", [])
         sugg.append({"text": clean_text, "category": predicted_cat, "sentiment": sent, "user": user_email, "at": now_utc_iso()})
         state["suggestions"] = sugg[-60:]
         if predicted_cat:
-            train_nb_document(state, predicted_cat, clean_text, weight=2)
-    elif et == "feedback" and clean_text:
+            train_nb_document(state, predicted_cat, clean_text, weight=3)
+    elif et in ("feedback", "review", "cancellation_feedback") and clean_text:
         fb = state.setdefault("feedback", [])
-        fb.append({"text": clean_text, "rating": rating, "category": predicted_cat, "sentiment": sent, "user": user_email, "at": now_utc_iso()})
-        state["feedback"] = fb[-60:]
+        fb.append({"text": clean_text, "rating": rating, "category": predicted_cat, "sentiment": sent, "user": user_email, "source": et, "at": now_utc_iso()})
+        state["feedback"] = fb[-80:]
         if predicted_cat:
-            train_nb_document(state, predicted_cat, clean_text, weight=2)
+            train_nb_document(state, predicted_cat, clean_text, weight=3)
 
     if predicted_cat:
         ci = state.setdefault("category_interest", {})
         ci[predicted_cat] = int(ci.get(predicted_cat, 0)) + 1
 
-    state["total_events"] = int(state.get("total_events", 0)) + 1
+    new_total = int(state.get("total_events", 0)) + 1
+    state["total_events"] = new_total
+    if new_total % 5 == 0:
+        state["trained_epochs"] = int(state.get("trained_epochs", 1)) + 1
     state["last_trained_at"] = now_utc_iso()
+    save_state(state)
+    return build_status_summary(state)
+
+
+def train_full_ecosystem(
+    state: Dict[str, Any],
+    products: List[Dict[str, Any]],
+    services: Optional[List[Dict[str, Any]]] = None,
+    reviews: Optional[List[Dict[str, Any]]] = None,
+    tickets: Optional[List[Dict[str, Any]]] = None,
+    events: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Daily & on-demand full Python ML training across catalog, services, Q&A, reviews, suggestions & feedback."""
+    cat_summary = train_catalog_batch(state, products, services)
+    qa_trained = 0
+    fb_trained = 0
+
+    for rev in reviews or []:
+        if not isinstance(rev, dict):
+            continue
+        text = f"{rev.get('productTitle') or ''} {rev.get('title') or ''} {rev.get('comment') or ''}".strip()
+        if not text:
+            continue
+        cat, _, _ = classify_text(state, text, PRODUCT_CATEGORIES + SERVICE_CATEGORIES)
+        train_nb_document(state, cat, text, weight=2)
+        fb_trained += 1
+
+    for tkt in tickets or []:
+        if not isinstance(tkt, dict):
+            continue
+        text = f"{tkt.get('subject') or ''} {tkt.get('description') or ''} {tkt.get('customerFeedback') or ''}".strip()
+        if not text:
+            continue
+        cat, _, _ = classify_text(state, text, PRODUCT_CATEGORIES + SERVICE_CATEGORIES)
+        train_nb_document(state, cat, text, weight=2)
+        qa_trained += 1
+
+    for ev in events or []:
+        if not isinstance(ev, dict):
+            continue
+        text = str(ev.get("text") or "").strip()
+        cat = str(ev.get("category") or "").strip()
+        et = str(ev.get("eventType") or "").lower()
+        if not text:
+            continue
+        if not cat:
+            cat, _, _ = classify_text(state, text, PRODUCT_CATEGORIES + SERVICE_CATEGORIES)
+        w = 3 if et in ("suggestion", "feedback", "review", "question", "support_question") else 1
+        train_nb_document(state, cat, text, weight=w)
+        if et in ("question", "support_question"):
+            qa_trained += 1
+        elif et in ("suggestion", "feedback", "review"):
+            fb_trained += 1
+
+    state["daily_autotrain_runs"] = int(state.get("daily_autotrain_runs", 0)) + 1
+    now_iso = now_utc_iso()
+    state["last_daily_autotrain_at"] = now_iso
+    state["last_trained_at"] = now_iso
+    state["trained_epochs"] = int(state.get("trained_epochs", 1)) + 1
+    state["daily_training_summary"] = {
+        "catalogItems": int(cat_summary.get("catalogItemsTrained", 0)),
+        "questionsAndTickets": qa_trained,
+        "feedbackAndReviews": fb_trained,
+        "at": now_iso,
+    }
+    act_counts = state.setdefault("activity_counts", {})
+    act_counts["daily_autotrain"] = int(act_counts.get("daily_autotrain", 0)) + 1
     save_state(state)
     return build_status_summary(state)
 
@@ -632,8 +712,12 @@ def build_status_summary(state: Dict[str, Any]) -> Dict[str, Any]:
         "topSearches": searches,
         "topCategories": cats,
         "activityBreakdown": state.get("activity_counts", {}),
+        "recentQuestions": list(reversed(state.get("questions", [])))[:10],
         "recentSuggestions": list(reversed(state.get("suggestions", [])))[:8],
         "recentFeedback": list(reversed(state.get("feedback", [])))[:8],
+        "dailyAutotrainRuns": int(state.get("daily_autotrain_runs", 0)),
+        "lastDailyAutotrainAt": state.get("last_daily_autotrain_at") or now_iso,
+        "dailyTrainingSummary": state.get("daily_training_summary", {}),
         "recentRules": rules,
         "recentUrls": urls,
     }

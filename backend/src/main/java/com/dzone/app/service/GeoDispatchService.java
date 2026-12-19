@@ -701,6 +701,7 @@ public class GeoDispatchService {
             return cachedRoute;
         }
 
+        // 1. Geoapify Directions / Routing API
         String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
         if (geoapifyKey != null && !geoapifyKey.isBlank()) {
             try {
@@ -755,6 +756,45 @@ public class GeoDispatchService {
             } catch (Exception ignored) {}
         }
 
+        // 2. Google Maps Platform Directions API fallback (when configured)
+        String googleMapsKey = properties.getGeo().getGoogleMapsApiKey();
+        if (googleMapsKey != null && !googleMapsKey.isBlank()) {
+            try {
+                String gUrl = "https://maps.googleapis.com/maps/api/directions/json?origin="
+                        + fromLat + "," + fromLng
+                        + "&destination=" + toLat + "," + toLng
+                        + "&mode=driving&region=in&key="
+                        + java.net.URLEncoder.encode(googleMapsKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
+                var client = java.net.http.HttpClient.newHttpClient();
+                var req = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create(gUrl))
+                        .timeout(java.time.Duration.ofMillis(2600))
+                        .GET()
+                        .build();
+                var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+                if (resp.statusCode() == 200) {
+                    var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
+                    if ("OK".equals(json.path("status").asText()) && json.path("routes").size() > 0) {
+                        var firstRoute = json.path("routes").get(0);
+                        var firstLeg = firstRoute.path("legs").path(0);
+                        double distKm = Math.round((firstLeg.path("distance").path("value").asDouble(0) / 1000.0) * 100.0) / 100.0;
+                        int etaMins = Math.max(2, (int) Math.ceil(firstLeg.path("duration").path("value").asDouble(0) / 60.0));
+                        String encodedPoly = firstRoute.path("overview_polyline").path("points").asText("");
+                        List<Map<String, Double>> gPts = decodeGooglePolyline(encodedPoly);
+                        if (gPts.size() >= 2) {
+                            Map<String, Object> out = new LinkedHashMap<>();
+                            out.put("waypoints", gPts);
+                            out.put("distanceKm", distKm);
+                            out.put("etaMinutes", etaMins);
+                            out.put("source", "google_maps_directions");
+                            routeCache.put(rCacheKey, out);
+                            return out;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
         // Smooth curved fallback route between store & customer when routing API is unreachable
         double straightKm = ServiceMarketplaceService.haversineKm(fromLat, fromLng, toLat, toLng);
         double distKm = Math.round(Math.max(0.4, straightKm * 1.24) * 100.0) / 100.0;
@@ -778,6 +818,36 @@ public class GeoDispatchService {
         );
         routeCache.put(rCacheKey, fallbackOut);
         return fallbackOut;
+    }
+
+    private List<Map<String, Double>> decodeGooglePolyline(String encoded) {
+        List<Map<String, Double>> poly = new ArrayList<>();
+        if (encoded == null || encoded.isBlank()) return poly;
+        int index = 0, len = encoded.length();
+        int lat = 0, lng = 0;
+        while (index < len) {
+            int b, shift = 0, result = 0;
+            do {
+                b = encoded.charAt(index++) - 63;
+                result |= (b & 0x1f) << shift;
+                shift += 5;
+            } while (b >= 0x20 && index < len);
+            int dlat = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            lat += dlat;
+
+            shift = 0;
+            result = 0;
+            do {
+                b = encoded.charAt(index++) - 63;
+                result |= (b & 0x1f) << shift;
+                shift += 5;
+            } while (b >= 0x20 && index < len);
+            int dlng = ((result & 1) != 0 ? ~(result >> 1) : (result >> 1));
+            lng += dlng;
+
+            poly.add(Map.of("lat", lat / 1E5, "lng", lng / 1E5));
+        }
+        return poly;
     }
 
     private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }

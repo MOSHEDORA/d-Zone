@@ -242,6 +242,28 @@ def ask_python_assistant(
     lower = q.lower()
     ctx = context if isinstance(context, dict) else {}
     live_products = products if isinstance(products, list) else []
+    user_email = str(ctx.get("userEmail") or "")
+
+    # 0. Explicit suggestion or feedback capture -> immediately trains Python ML & logs for admin
+    mode_hint = str(ctx.get("signalType") or "").lower()
+    is_suggestion = mode_hint == "suggestion" or lower.startswith(("suggestion:", "suggest:", "i suggest", "feature request"))
+    is_feedback = mode_hint == "feedback" or lower.startswith(("feedback:", "review:", "my feedback"))
+    if (is_suggestion or is_feedback) and q:
+        clean_note = re.sub(r"^(suggestion|suggest|feedback|review|my feedback|feature request)\s*:\s*", "", q, flags=re.IGNORECASE).strip() or q
+        pred_cat, conf, _ = classify_text(state, clean_note, PRODUCT_CATEGORIES + SERVICE_CATEGORIES)
+        ev_type = "suggestion" if is_suggestion else "feedback"
+        rating_raw = ctx.get("rating")
+        rating = int(rating_raw) if isinstance(rating_raw, (int, float)) else None
+        metrics = record_signal(state, ev_type, clean_note, pred_cat, rating, user_email)
+        return {
+            "reply": (
+                f"Thank you! DORA's Python ML engine trained on your {ev_type} "
+                f"(classified under {pred_cat}) and saved it to our continuous learning store."
+            ),
+            "intent": f"{ev_type}_trained",
+            "classification": {"category": pred_cat, "confidence": conf},
+            "metrics": metrics,
+        }
 
     url_match = re.search(r"(https?://[^\s]+)", q)
     if url_match:
@@ -278,7 +300,8 @@ def ask_python_assistant(
         items = bundle["items"]
         if items:
             predicted_cat, conf, _ = classify_text(state, q, PRODUCT_CATEGORIES)
-            record_signal(state, "search", q, predicted_cat, None, str(ctx.get("userEmail") or ""))
+            record_signal(state, "question", q, predicted_cat, None, user_email)
+            record_signal(state, "search", q, predicted_cat, None, user_email)
             names = ", ".join(str(it.get("title") or "") for it in items[:3])
             return {
                 "reply": (
@@ -299,7 +322,8 @@ def ask_python_assistant(
         w in lower for w in ("repair", "fix", "service", "plumber", "electrician", "mechanic", "cleaning", "technician", "kooli", "salon", "pain", "leak", "puncture", "bijli", "nal")
     ):
         top_svc = svc_scores[0]["category"]
-        record_signal(state, "search", q, top_svc, None, str(ctx.get("userEmail") or ""))
+        record_signal(state, "question", q, top_svc, None, user_email)
+        record_signal(state, "search", q, top_svc, None, user_email)
         return {
             "reply": (
                 f"Matched local home service: {top_svc} ({int(svc_scores[0]['confidence'] * 100)}% match). "
@@ -344,7 +368,8 @@ def ask_python_assistant(
             limit=4,
         )
 
-    record_signal(state, "search", q, predicted_cat, None, str(ctx.get("userEmail") or ""))
+    record_signal(state, "question", q, predicted_cat, None, user_email)
+    record_signal(state, "search", q, predicted_cat, None, user_email)
 
     if ranked:
         best_names = ", ".join(str(r.get("title") or "") for r in ranked[:2])

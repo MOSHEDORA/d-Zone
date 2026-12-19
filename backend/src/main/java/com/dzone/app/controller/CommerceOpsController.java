@@ -4,6 +4,7 @@ import com.dzone.app.model.*;
 import com.dzone.app.repository.*;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.service.CatalogMlService;
 import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
 import com.dzone.app.service.ServiceMarketplaceService;
@@ -35,6 +36,16 @@ public class CommerceOpsController {
     private final GeoDispatchService geoDispatchService;
     private final RealtimeEventService sse;
     private final VerticalAppSupportService verticalAppSupportService;
+    private final CatalogMlService catalogMlService;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static boolean isValidCoord(double lat, double lng) {
+        return Double.isFinite(lat)
+                && Double.isFinite(lng)
+                && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001)
+                && lat >= -90.0 && lat <= 90.0
+                && lng >= -180.0 && lng <= 180.0;
+    }
 
     public CommerceOpsController(
             AuthHelper authHelper,
@@ -50,7 +61,8 @@ public class CommerceOpsController {
             VendorLocationRepository vendorLocationRepo,
             GeoDispatchService geoDispatchService,
             RealtimeEventService sse,
-            VerticalAppSupportService verticalAppSupportService
+            VerticalAppSupportService verticalAppSupportService,
+            CatalogMlService catalogMlService
     ) {
         this.authHelper = authHelper;
         this.dispatchRepo = dispatchRepo;
@@ -66,6 +78,7 @@ public class CommerceOpsController {
         this.geoDispatchService = geoDispatchService;
         this.sse = sse;
         this.verticalAppSupportService = verticalAppSupportService;
+        this.catalogMlService = catalogMlService;
     }
 
     // ==================== DELIVERY DISPATCHES ====================
@@ -270,18 +283,44 @@ public class CommerceOpsController {
         }
 
         populateDispatchCoordinates(d, false);
-        double lat = num(body.get("riderLat"), d.getRiderLat());
-        double lng = num(body.get("riderLng"), d.getRiderLng());
-        if (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001) {
-            d.setRiderLat(lat);
-            d.setRiderLng(lng);
-            d.setLastLocationUpdatedAt(Instant.now());
+        double lat = num(body.get("riderLat"), 0.0);
+        double lng = num(body.get("riderLng"), 0.0);
+        if (!isValidCoord(lat, lng)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid GPS coordinates (riderLat, riderLng) are required.");
         }
+
+        double accuracyMeters = Math.max(0.0, num(body.get("accuracyMeters"), 0.0));
+        double speedKmh = Math.max(0.0, num(body.get("speedKmh"), 0.0));
+        double headingDeg = num(body.get("headingDeg"), 0.0);
+        if (headingDeg < 0 || headingDeg >= 360) {
+            headingDeg = ((headingDeg % 360.0) + 360.0) % 360.0;
+        }
+        String gpsSource = clamp(strOr(body.get("gpsSource"), "device_gps"), 32);
+
+        Instant now = Instant.now();
+        d.setRiderLat(lat);
+        d.setRiderLng(lng);
+        d.setRiderAccuracyMeters(Math.round(accuracyMeters * 10.0) / 10.0);
+        d.setRiderSpeedKmh(Math.round(speedKmh * 10.0) / 10.0);
+        d.setRiderHeadingDeg(Math.round(headingDeg * 10.0) / 10.0);
+        d.setGpsSource(gpsSource);
+        d.setLastLocationUpdatedAt(now);
+
+        appendRiderTrailPoint(d, lat, lng, accuracyMeters, speedKmh, headingDeg, now);
+
         if (body.containsKey("etaMinutes")) {
             d.setEtaMinutes(Math.max(1, intVal(body.get("etaMinutes"), d.getEtaMinutes())));
-        } else if (Math.abs(d.getDropLat()) > 0.001 && Math.abs(lat) > 0.001) {
-            double remKm = ServiceMarketplaceService.haversineKm(lat, lng, d.getDropLat(), d.getDropLng());
-            d.setEtaMinutes(Math.max(2, (int) Math.ceil(remKm * 3.0) + 2));
+        } else if (isValidCoord(d.getDropLat(), d.getDropLng())) {
+            Map<String, Object> remainingRoute = geoDispatchService.getDrivingRoute(lat, lng, d.getDropLat(), d.getDropLng());
+            int routeEta = intVal(remainingRoute.get("etaMinutes"), 0);
+            double remKm = num(remainingRoute.get("distanceKm"),
+                    ServiceMarketplaceService.haversineKm(lat, lng, d.getDropLat(), d.getDropLng()));
+            if (speedKmh >= 4.0 && remKm > 0.05) {
+                int speedEta = (int) Math.ceil((remKm / Math.min(55.0, speedKmh)) * 60.0) + 1;
+                d.setEtaMinutes(Math.max(1, routeEta > 0 ? Math.round((routeEta + speedEta) / 2.0f) : speedEta));
+            } else {
+                d.setEtaMinutes(routeEta > 0 ? routeEta : Math.max(2, (int) Math.ceil(remKm * 3.0) + 2));
+            }
         }
         if (body.get("deliveryNote") != null && !str(body.get("deliveryNote")).isBlank()) {
             d.setDeliveryNote(clamp(str(body.get("deliveryNote")), 300));
@@ -292,6 +331,49 @@ public class CommerceOpsController {
             d.setDeliveryBoyEmail(clamp(p.email(), 160));
         }
         DeliveryDispatchEntity saved = dispatchRepo.save(d);
+        sse.publish("delivery", d.getBuyerId());
+        sse.publish("delivery", null);
+        return Map.of("dispatch", saved);
+    }
+
+    @PatchMapping("/delivery/track/{orderRef}/drop-location")
+    @Transactional
+    public Map<String, Object> refineCustomerDropGps(
+            @PathVariable String orderRef,
+            @RequestBody Map<String, Object> body
+    ) {
+        AuthUserPrincipal p = authHelper.requirePrincipal();
+        AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
+        boolean isStaff = access.isAdmin() || access.isEmployee();
+
+        double dropLat = num(body.get("dropLat"), 0.0);
+        double dropLng = num(body.get("dropLng"), 0.0);
+        if (!isValidCoord(dropLat, dropLng)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid customer GPS drop coordinates are required.");
+        }
+
+        DeliveryDispatchEntity dispatch = dispatchRepo.findById(orderRef)
+                .or(() -> dispatchRepo.findAllByOrderByCreatedAtDesc().stream()
+                        .filter(d -> orderRef.equals(d.getOrderId()) || orderRef.equalsIgnoreCase(d.getOrderNumber()))
+                        .findFirst())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Dispatch not found for order."));
+
+        boolean isBuyer = !dispatch.getBuyerId().isBlank() && dispatch.getBuyerId().equals(p.uid());
+        if (!isStaff && !isBuyer) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the ordering customer or delivery staff can refine the drop GPS pin.");
+        }
+
+        dispatch.setDropLat(dropLat);
+        dispatch.setDropLng(dropLng);
+        if (isValidCoord(dispatch.getRiderLat(), dispatch.getRiderLng())) {
+            Map<String, Object> route = geoDispatchService.getDrivingRoute(
+                    dispatch.getRiderLat(), dispatch.getRiderLng(), dropLat, dropLng);
+            int eta = intVal(route.get("etaMinutes"), 0);
+            if (eta > 0 && !"delivered".equals(dispatch.getStage())) {
+                dispatch.setEtaMinutes(eta);
+            }
+        }
+        DeliveryDispatchEntity saved = dispatchRepo.save(dispatch);
         sse.publish("delivery", null);
         return Map.of("dispatch", saved);
     }
@@ -398,7 +480,12 @@ public class CommerceOpsController {
         double riderLat = trackEntity.getRiderLat();
         double riderLng = trackEntity.getRiderLng();
         String stage = strOr(trackEntity.getStage(), "placed");
-        if (trackEntity.getLastLocationUpdatedAt() == null && !waypoints.isEmpty()) {
+        boolean hasLiveGpsPing = trackEntity.getLastLocationUpdatedAt() != null && isValidCoord(riderLat, riderLng);
+        boolean gpsLiveActive = hasLiveGpsPing
+                && !"delivered".equals(stage)
+                && trackEntity.getLastLocationUpdatedAt().isAfter(Instant.now().minusSeconds(180));
+
+        if (!hasLiveGpsPing && !waypoints.isEmpty()) {
             int idx = switch (stage) {
                 case "picked" -> Math.max(0, (waypoints.size() - 1) / 3);
                 case "taken", "shipped", "out_for_delivery" -> Math.max(1, ((waypoints.size() - 1) * 2) / 3);
@@ -410,10 +497,36 @@ public class CommerceOpsController {
             riderLng = pt.get("lng");
         }
 
+        List<Map<String, Double>> remainingWaypoints = waypoints;
         double remKm = ServiceMarketplaceService.haversineKm(riderLat, riderLng, trackEntity.getDropLat(), trackEntity.getDropLng());
+        int routeEtaFromRider = 0;
+        String activeRouteSource = String.valueOf(route.getOrDefault("source", "interpolated_route"));
+
+        if (hasLiveGpsPing && !"delivered".equals(stage) && isValidCoord(trackEntity.getDropLat(), trackEntity.getDropLng())) {
+            Map<String, Object> remainingRoute = geoDispatchService.getDrivingRoute(
+                    riderLat,
+                    riderLng,
+                    trackEntity.getDropLat(),
+                    trackEntity.getDropLng()
+            );
+            @SuppressWarnings("unchecked")
+            List<Map<String, Double>> remPts = (List<Map<String, Double>>) remainingRoute.getOrDefault("waypoints", List.of());
+            if (remPts.size() >= 2) {
+                remainingWaypoints = remPts;
+            }
+            double remRoadKm = num(remainingRoute.get("distanceKm"), 0.0);
+            if (remRoadKm > 0.05) {
+                remKm = remRoadKm;
+            }
+            routeEtaFromRider = intVal(remainingRoute.get("etaMinutes"), 0);
+            activeRouteSource = String.valueOf(remainingRoute.getOrDefault("source", activeRouteSource));
+        }
+
         int totalEta = trackEntity.getEtaMinutes() > 0 ? trackEntity.getEtaMinutes() : ((Number) route.getOrDefault("etaMinutes", 20)).intValue();
-        int remEta = "delivered".equals(stage) ? 0 : Math.max(2, (int) Math.ceil(remKm * 3.0) + 2);
-        if ("placed".equals(stage) || "ready_for_pickup".equals(stage)) {
+        int remEta = "delivered".equals(stage)
+                ? 0
+                : (routeEtaFromRider > 0 ? routeEtaFromRider : Math.max(2, (int) Math.ceil(remKm * 3.0) + 2));
+        if (!hasLiveGpsPing && ("placed".equals(stage) || "ready_for_pickup".equals(stage))) {
             remEta = totalEta;
         }
 
@@ -425,6 +538,8 @@ public class CommerceOpsController {
                     : ordNumUpper.startsWith("MED-")
                         ? "medicines"
                         : "others";
+
+        List<Map<String, Object>> gpsTrail = parseGpsTrail(trackEntity.getRiderGpsTrailJson());
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
@@ -451,11 +566,18 @@ public class CommerceOpsController {
         out.put("dropLng", trackEntity.getDropLng());
         out.put("riderLat", riderLat);
         out.put("riderLng", riderLng);
+        out.put("riderAccuracyMeters", trackEntity.getRiderAccuracyMeters());
+        out.put("riderSpeedKmh", trackEntity.getRiderSpeedKmh());
+        out.put("riderHeadingDeg", trackEntity.getRiderHeadingDeg());
+        out.put("gpsSource", trackEntity.getGpsSource());
+        out.put("gpsLiveActive", gpsLiveActive);
+        out.put("gpsTrail", gpsTrail);
         out.put("distanceKm", route.getOrDefault("distanceKm", remKm));
         out.put("remainingDistanceKm", Math.round(remKm * 100.0) / 100.0);
         out.put("etaMinutes", remEta);
-        out.put("routeSource", route.getOrDefault("source", "interpolated_route"));
+        out.put("routeSource", activeRouteSource);
         out.put("waypoints", waypoints);
+        out.put("remainingWaypoints", remainingWaypoints);
         out.put("lastLocationUpdatedAt", trackEntity.getLastLocationUpdatedAt() != null ? trackEntity.getLastLocationUpdatedAt().toString() : null);
         return out;
     }
@@ -479,6 +601,9 @@ public class CommerceOpsController {
         c.setReasonCategory(strOr(body.get("reasonCategory"), "Other"));
         c.setReasonDetail(strOr(body.get("reasonDetail"), "Cancelled"));
         OrderCancellationEntity saved = cancellationRepo.save(c);
+        try {
+            catalogMlService.recordSignal("feedback", saved.getReasonCategory() + ": " + saved.getReasonDetail(), "", null, saved.getBuyerName(), "cancellation_feedback");
+        } catch (Exception ignored) {}
         sse.publish("orders", null);
         return Map.of("cancellation", saved);
     }
@@ -559,6 +684,9 @@ public class CommerceOpsController {
         }
 
         CustomerReviewEntity saved = reviewRepo.save(rev);
+        try {
+            catalogMlService.recordSignal("feedback", saved.getProductTitle() + " — " + saved.getTitle() + ": " + saved.getComment(), "", saved.getRating(), saved.getBuyerName(), "customer_reviews");
+        } catch (Exception ignored) {}
         sse.publish("reviews", null);
         return Map.of("review", saved, "sellerScore", computeSellerScore(sellerId));
     }
@@ -582,6 +710,9 @@ public class CommerceOpsController {
         ));
         rev.setComments(comments);
         CustomerReviewEntity saved = reviewRepo.save(rev);
+        try {
+            catalogMlService.recordSignal("feedback", replyBody, "", null, p.displayName(), "customer_reviews");
+        } catch (Exception ignored) {}
         sse.publish("reviews", null);
         return Map.of("review", saved);
     }
@@ -929,6 +1060,63 @@ public class CommerceOpsController {
         if (d.getEtaMinutes() <= 0) {
             double km = ServiceMarketplaceService.haversineKm(d.getRiderLat(), d.getRiderLng(), d.getDropLat(), d.getDropLng());
             d.setEtaMinutes("delivered".equals(d.getStage()) ? 0 : Math.max(5, (int) Math.ceil(km * 3.2) + 4));
+        }
+    }
+
+    private void appendRiderTrailPoint(
+            DeliveryDispatchEntity d,
+            double lat,
+            double lng,
+            double accuracyMeters,
+            double speedKmh,
+            double headingDeg,
+            Instant now
+    ) {
+        List<Map<String, Object>> trail = parseGpsTrail(d.getRiderGpsTrailJson());
+        if (!trail.isEmpty()) {
+            Map<String, Object> last = trail.get(trail.size() - 1);
+            double prevLat = num(last.get("lat"), 0.0);
+            double prevLng = num(last.get("lng"), 0.0);
+            double movedKm = ServiceMarketplaceService.haversineKm(prevLat, prevLng, lat, lng);
+            if (movedKm < 0.008 && trail.size() >= 1) {
+                last.put("lat", lat);
+                last.put("lng", lng);
+                last.put("accuracyMeters", Math.round(accuracyMeters * 10.0) / 10.0);
+                last.put("speedKmh", Math.round(speedKmh * 10.0) / 10.0);
+                last.put("headingDeg", Math.round(headingDeg * 10.0) / 10.0);
+                last.put("recordedAt", now.toString());
+                try {
+                    d.setRiderGpsTrailJson(objectMapper.writeValueAsString(trail));
+                } catch (Exception ignored) {}
+                return;
+            }
+        }
+        Map<String, Object> point = new LinkedHashMap<>();
+        point.put("lat", lat);
+        point.put("lng", lng);
+        point.put("accuracyMeters", Math.round(accuracyMeters * 10.0) / 10.0);
+        point.put("speedKmh", Math.round(speedKmh * 10.0) / 10.0);
+        point.put("headingDeg", Math.round(headingDeg * 10.0) / 10.0);
+        point.put("recordedAt", now.toString());
+        trail.add(point);
+        if (trail.size() > 40) {
+            trail = new ArrayList<>(trail.subList(trail.size() - 40, trail.size()));
+        }
+        try {
+            d.setRiderGpsTrailJson(objectMapper.writeValueAsString(trail));
+        } catch (Exception ignored) {}
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> parseGpsTrail(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) {
+            return new ArrayList<>();
+        }
+        try {
+            List<Map<String, Object>> parsed = objectMapper.readValue(json, List.class);
+            return parsed != null ? new ArrayList<>(parsed) : new ArrayList<>();
+        } catch (Exception e) {
+            return new ArrayList<>();
         }
     }
 

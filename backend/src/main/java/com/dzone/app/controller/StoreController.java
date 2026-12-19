@@ -121,7 +121,17 @@ public class StoreController {
 
     @PatchMapping("/products/{productId}")
     public ProductEntity updateProduct(@PathVariable String productId, @RequestBody Map<String, Object> body) {
-        return storeService.createOrUpdateProduct(authHelper.requirePrincipal(), productId, body);
+        AuthUserPrincipal p = authHelper.requirePrincipal();
+        boolean isAdmin = authHelper.resolveAccess(p).isAdmin();
+        return storeService.createOrUpdateProduct(p, productId, body, isAdmin);
+    }
+
+    @DeleteMapping("/products/{productId}")
+    public Map<String, Object> softDeleteProduct(@PathVariable String productId) {
+        AuthUserPrincipal p = authHelper.requirePrincipal();
+        boolean isAdmin = authHelper.resolveAccess(p).isAdmin();
+        ProductEntity saved = storeService.deactivateProduct(p, isAdmin, productId);
+        return Map.of("ok", true, "softDeleted", true, "status", saved.getStatus(), "product", saved);
     }
 
     @PostMapping("/product-images")
@@ -244,6 +254,21 @@ public class StoreController {
     public ResponseEntity<SellerPayoutAccountEntity> getSellerPayoutByAdmin(@PathVariable String sellerId) {
         authHelper.requireAdmin();
         return payoutAccountRepo.findById(sellerId).map(ResponseEntity::ok).orElse(ResponseEntity.ok(null));
+    }
+
+    @PatchMapping("/admin/products/{productId}")
+    public ProductEntity adminUpdateProduct(@PathVariable String productId, @RequestBody Map<String, Object> body) {
+        authHelper.requireAdmin();
+        AuthUserPrincipal p = authHelper.requirePrincipal();
+        return storeService.createOrUpdateProduct(p, productId, body, true);
+    }
+
+    @DeleteMapping("/admin/products/{productId}")
+    public Map<String, Object> adminSoftDeleteProduct(@PathVariable String productId) {
+        authHelper.requireAdmin();
+        AuthUserPrincipal p = authHelper.requirePrincipal();
+        ProductEntity saved = storeService.deactivateProduct(p, true, productId);
+        return Map.of("ok", true, "softDeleted", true, "status", saved.getStatus(), "product", saved);
     }
 
     @PatchMapping("/admin/users/{uid}/account-mode")

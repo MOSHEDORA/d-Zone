@@ -1691,4 +1691,239 @@ class DzoneApplicationTests {
                 .andExpect(jsonPath("$.pricingSource").value("suggested"))
                 .andExpect(jsonPath("$.finalDeliveryFee").value(0.0));
     }
+
+    @Test
+    void liveGpsDeliveryTrackingStreamsTrailAndCustomerTrackWorks() throws Exception {
+        String buyerEmail = "gpsbuyer_" + System.currentTimeMillis() + "@dzone.in";
+        MvcResult regRes = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", buyerEmail,
+                                "password", "Secret@123",
+                                "displayName", "GPS Buyer",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode regJson = mapper.readTree(regRes.getResponse().getContentAsString());
+        String buyerToken = regJson.get("token").asText();
+        String buyerUid = regJson.get("user").get("uid").asText();
+
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        String orderId = "ord_gps_" + System.currentTimeMillis();
+        MvcResult createDisp = mockMvc.perform(post("/api/delivery/dispatch")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("sourceType", "marketplace"),
+                                Map.entry("orderId", orderId),
+                                Map.entry("orderNumber", "FOD-GPS-101"),
+                                Map.entry("sellerId", "seller_gps_test"),
+                                Map.entry("storeName", "Udupi Tiffin Express"),
+                                Map.entry("pickupCity", "Bengaluru"),
+                                Map.entry("buyerId", buyerUid),
+                                Map.entry("buyerName", "GPS Buyer"),
+                                Map.entry("buyerPhone", "9876543210"),
+                                Map.entry("shippingAddress", "12 Indiranagar"),
+                                Map.entry("shippingCity", "Bengaluru"),
+                                Map.entry("shippingPostalCode", "560038"),
+                                Map.entry("productId", "prod_gps_1"),
+                                Map.entry("productTitle", "Masala Dosa Combo"),
+                                Map.entry("totalAmount", 220.0)
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String dispatchId = mapper.readTree(createDisp.getResponse().getContentAsString())
+                .path("dispatch").path("dispatchId").asText();
+
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "taken"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.stage").value("taken"));
+
+        // Push 2 live GPS fixes separated by > 10m
+        mockMvc.perform(post("/api/delivery/dispatches/" + dispatchId + "/location")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "riderLat", 12.9735,
+                                "riderLng", 77.6010,
+                                "accuracyMeters", 11.4,
+                                "speedKmh", 26.5,
+                                "headingDeg", 88.0,
+                                "gpsSource", "device_gps"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.gpsSource").value("device_gps"));
+
+        mockMvc.perform(post("/api/delivery/dispatches/" + dispatchId + "/location")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "riderLat", 12.9762,
+                                "riderLng", 77.6120,
+                                "accuracyMeters", 9.2,
+                                "speedKmh", 31.0,
+                                "headingDeg", 92.0,
+                                "gpsSource", "device_gps"
+                        ))))
+                .andExpect(status().isOk());
+
+        // Customer refines exact live drop GPS pin
+        mockMvc.perform(patch("/api/delivery/track/" + orderId + "/drop-location")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "dropLat", 12.9784,
+                                "dropLng", 77.6408
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.dropLat").value(12.9784));
+
+        // Customer reads real-time tracking payload
+        mockMvc.perform(get("/api/delivery/track/" + orderId)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.vertical").value("food"))
+                .andExpect(jsonPath("$.gpsLiveActive").value(true))
+                .andExpect(jsonPath("$.gpsSource").value("device_gps"))
+                .andExpect(jsonPath("$.riderLat").value(12.9762))
+                .andExpect(jsonPath("$.riderSpeedKmh").value(31.0))
+                .andExpect(jsonPath("$.riderAccuracyMeters").value(9.2))
+                .andExpect(jsonPath("$.gpsTrail.length()").value(2))
+                .andExpect(jsonPath("$.remainingWaypoints[0].lat").isNumber());
+    }
+
+    @Test
+    void adminEditSoftDeleteInactiveAndDailyMlTrainingWork() throws Exception {
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        String sellerEmail = "mlseller_" + System.currentTimeMillis() + "@dzone.in";
+        MvcResult regSeller = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", sellerEmail,
+                                "password", "Secret@123",
+                                "displayName", "ML Test Seller",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sellerToken = mapper.readTree(regSeller.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(put("/api/store/seller/store")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "storeName", "Admin SoftDelete Test Store",
+                                "tagline", "Testing",
+                                "categoryFocus", "Apparel & Fashion",
+                                "city", "Bengaluru",
+                                "gstVerified", true
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult createdProd = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("title", "Original Cotton Kurta"),
+                                Map.entry("brand", "TestFab"),
+                                Map.entry("category", "Apparel & Fashion"),
+                                Map.entry("subCategory", "Kurtas"),
+                                Map.entry("description", "Soft handloom cotton kurta"),
+                                Map.entry("price", 999),
+                                Map.entry("mrp", 1299),
+                                Map.entry("stock", 5),
+                                Map.entry("sizes", java.util.List.of("M")),
+                                Map.entry("sizeStock", Map.of("M", 5)),
+                                Map.entry("status", "active")
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String productId = mapper.readTree(createdProd.getResponse().getContentAsString()).get("productId").asText();
+
+        // Admin edits product title & price directly
+        mockMvc.perform(patch("/api/store/admin/products/" + productId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Admin Updated Cotton Kurta",
+                                "price", 849
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Admin Updated Cotton Kurta"))
+                .andExpect(jsonPath("$.price").value(849.0));
+
+        // Admin soft-deletes product -> stays in DB as status='inactive', hidden from active storefront
+        mockMvc.perform(delete("/api/store/admin/products/" + productId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.softDeleted").value(true))
+                .andExpect(jsonPath("$.status").value("inactive"))
+                .andExpect(jsonPath("$.product.status").value("inactive"));
+
+        MvcResult publicProducts = mockMvc.perform(get("/api/store/products")).andExpect(status().isOk()).andReturn();
+        String publicBody = publicProducts.getResponse().getContentAsString();
+        assertEquals(false, publicBody.contains(productId));
+
+        MvcResult adminOverview = mockMvc.perform(get("/api/store/admin/overview")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminBody = adminOverview.getResponse().getContentAsString();
+        assertEquals(true, adminBody.contains(productId));
+
+        // Ask question + send suggestion + run daily autotrain -> verify trained in Python & DB
+        mockMvc.perform(post("/api/pymodel/assistant")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "prompt", "Do you have organic paracetamol fever relief?",
+                                "context", Map.of()
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").isNotEmpty());
+
+        mockMvc.perform(post("/api/pymodel/assistant")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "prompt", "Suggestion: please stock sugar-free millet biscuits in kirana",
+                                "context", Map.of("signalType", "suggestion")
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.intent").value("suggestion_trained"));
+
+        mockMvc.perform(post("/api/pymodel/daily-autotrain")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true));
+
+        mockMvc.perform(get("/api/pymodel/status")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dailyAutotrainRuns").isNumber())
+                .andExpect(jsonPath("$.recentSuggestions[0].text").exists());
+    }
 }

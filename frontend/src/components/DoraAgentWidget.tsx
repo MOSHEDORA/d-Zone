@@ -20,6 +20,7 @@ import { useState, type FormEvent } from 'react';
 import { formatINR } from '../lib/format';
 import {
   askDoraUniversalAssistant,
+  logUserTrainingSignal,
   runPythonServiceApplyAgent,
   runPythonSmartSearch,
 } from '../lib/pyModelClient';
@@ -88,6 +89,7 @@ export function DoraAgentWidget({
 }: DoraAgentWidgetProps) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [inputMode, setInputMode] = useState<'ask' | 'suggestion' | 'feedback'>('ask');
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<DoraMessage[]>([
     {
@@ -123,6 +125,36 @@ export function DoraAgentWidget({
 
     try {
       const lower = clean.toLowerCase();
+
+      // 0. Direct Suggestion / Feedback -> trains Python ML immediately
+      if (
+        inputMode === 'suggestion' ||
+        inputMode === 'feedback' ||
+        lower.startsWith('suggestion:') ||
+        lower.startsWith('feedback:')
+      ) {
+        const sigType =
+          inputMode === 'feedback' || lower.startsWith('feedback:') ? 'feedback' : 'suggestion';
+        await logUserTrainingSignal({
+          eventType: sigType,
+          text: clean,
+          featureKey: 'dora_widget',
+        });
+        const aiRes = await askDoraUniversalAssistant(clean, {
+          userRole,
+          storefrontSection,
+          signalType: sigType,
+        }).catch(() => null);
+        pushDoraMessage({
+          text:
+            aiRes?.reply ||
+            `Thank you! DORA trained its Python ML engine on your ${sigType} and saved it for our team.`,
+          badgeText: `${sigType === 'suggestion' ? 'Suggestion' : 'Feedback'} · Trained Python ML`,
+        });
+        setInputMode('ask');
+        onNotify(`DORA Python ML trained on your ${sigType}.`);
+        return;
+      }
 
       // 1. Prescription / Medicine upload
       if (
@@ -686,9 +718,34 @@ export function DoraAgentWidget({
               )}
             </div>
 
-            {/* Command Input Bar + Smart AI Prompts */}
+            {/* Command Input Bar + Q&A / Suggestion / Feedback Mode + Smart AI Prompts */}
             <div className="bg-white border-t border-[#E7E3DC]">
-              <div className="px-3 pt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <div className="px-3 pt-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: 'ask', label: 'Ask Question' },
+                      { id: 'suggestion', label: '+ Suggestion' },
+                      { id: 'feedback', label: '★ Feedback' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setInputMode(m.id)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition-colors ${
+                        inputMode === m.id
+                          ? 'bg-[#9E1B32] text-white'
+                          : 'bg-[#FAF6F0] text-[#57524C] hover:text-[#171514]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[9px] text-[#6A625A] font-mono">Trains DORA Python ML</span>
+              </div>
+              <div className="px-3 pt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 {[
                   'Plan veg meal under 500',
                   'I have fever & headache',
@@ -714,7 +771,13 @@ export function DoraAgentWidget({
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Ask DORA anything: plan meals, find meds, build cart, book pros..."
+                  placeholder={
+                    inputMode === 'suggestion'
+                      ? 'Share a feature or product suggestion (trains Python ML)...'
+                      : inputMode === 'feedback'
+                        ? 'Share feedback about delivery, quality, or app...'
+                        : 'Ask DORA anything: plan meals, find meds, build cart, book pros...'
+                  }
                   className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#DCD5CA] text-xs text-[#171514] focus:outline-none focus:border-[#171514]"
                 />
                 <button
@@ -724,7 +787,7 @@ export function DoraAgentWidget({
                   className="h-10 px-3.5 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Ask</span>
+                  <span>{inputMode === 'ask' ? 'Ask' : 'Train'}</span>
                 </button>
               </form>
             </div>

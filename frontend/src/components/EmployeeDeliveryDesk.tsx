@@ -2,9 +2,11 @@ import {
   Bike,
   CheckCircle2,
   MapPin,
+  Navigation,
   Package,
   PackageCheck,
   Phone,
+  Radio,
   RefreshCw,
   RotateCcw,
   Truck,
@@ -17,7 +19,12 @@ import {
   updateDeliveryDispatchStage,
 } from '../lib/commerceOpsClient';
 import { formatINR } from '../lib/format';
-import { detectBrowserGps } from '../lib/geoDispatchClient';
+import {
+  detectBrowserGps,
+  getLocationPermissionState,
+  watchBrowserGpsPosition,
+  type LiveGpsFix,
+} from '../lib/geoDispatchClient';
 import type {
   DeliveryDispatchRecord,
   DeliveryDispatchStage,
@@ -82,7 +89,81 @@ export function EmployeeDeliveryDesk({
   const [search, setSearch] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [liveGpsDispatchIds, setLiveGpsDispatchIds] = useState<string[]>([]);
+  const [liveGpsTelemetry, setLiveGpsTelemetry] = useState<
+    Record<string, LiveGpsFix & { pingCount: number }>
+  >({});
+  const [gpsError, setGpsError] = useState('');
+  const gpsWatcherStopRef = useRef<(() => void) | null>(null);
+  const liveGpsIdsRef = useRef<string[]>([]);
+  const noteDraftsRef = useRef<Record<string, string>>({});
   const syncedOrderIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    liveGpsIdsRef.current = liveGpsDispatchIds;
+  }, [liveGpsDispatchIds]);
+
+  useEffect(() => {
+    noteDraftsRef.current = noteDrafts;
+  }, [noteDrafts]);
+
+  // Automatically remove delivered shipments from live GPS broadcast and clean up watcher
+  useEffect(() => {
+    const activeIds = new Set(dispatches.filter((d) => d.stage !== 'delivered').map((d) => d.dispatchId));
+    setLiveGpsDispatchIds((prev) => {
+      const next = prev.filter((id) => activeIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [dispatches]);
+
+  useEffect(() => {
+    if (liveGpsDispatchIds.length === 0) {
+      gpsWatcherStopRef.current?.();
+      gpsWatcherStopRef.current = null;
+      return;
+    }
+    if (gpsWatcherStopRef.current) return;
+
+    setGpsError('');
+    gpsWatcherStopRef.current = watchBrowserGpsPosition(
+      (fix) => {
+        setGpsError('');
+        const targetIds = liveGpsIdsRef.current;
+        for (const id of targetIds) {
+          setLiveGpsTelemetry((prev) => ({
+            ...prev,
+            [id]: { ...fix, pingCount: (prev[id]?.pingCount || 0) + 1 },
+          }));
+          void pushRiderLiveLocation(id, {
+            riderLat: fix.lat,
+            riderLng: fix.lng,
+            accuracyMeters: fix.accuracyMeters,
+            speedKmh: fix.speedKmh,
+            headingDeg: fix.headingDeg,
+            gpsSource: 'device_gps',
+            deliveryNote: (noteDraftsRef.current[id] || '').trim() || undefined,
+          })
+            .then((updated) => onDispatchUpdated(updated))
+            .catch(() => {
+              // Transient network hiccup; next GPS interval retries automatically
+            });
+        }
+      },
+      (err) => {
+        setGpsError(err.message);
+        onNotify(err.message);
+        setLiveGpsDispatchIds([]);
+      },
+      { minIntervalMs: 3500 }
+    );
+  }, [liveGpsDispatchIds.length, onDispatchUpdated, onNotify]);
+
+  useEffect(() => {
+    return () => {
+      gpsWatcherStopRef.current?.();
+      gpsWatcherStopRef.current = null;
+    };
+  }, []);
 
   // Automatically sync any Firestore orders already marked 'packed' that are not yet in the Delivery Boy queue
   useEffect(() => {
@@ -193,6 +274,18 @@ export function EmployeeDeliveryDesk({
             ? `Order ${dispatch.orderNumber} marked Taken (Out for Delivery). Buyer & Seller notified.`
             : `Order ${dispatch.orderNumber} Delivered! Seller and Buyer order status updated automatically.`;
       onNotify(stageMsg);
+
+      // Snap immediate real GPS fix if browser Location permission is already granted & auto-stream during transit
+      if (nextStage === 'picked' || nextStage === 'taken') {
+        const perm = await getLocationPermissionState();
+        if (perm === 'granted') {
+          setLiveGpsDispatchIds((prev) =>
+            prev.includes(dispatch.dispatchId) ? prev : [...prev, dispatch.dispatchId]
+          );
+        }
+      } else if (nextStage === 'delivered') {
+        setLiveGpsDispatchIds((prev) => prev.filter((id) => id !== dispatch.dispatchId));
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to update delivery stage.');
     } finally {
@@ -200,35 +293,52 @@ export function EmployeeDeliveryDesk({
     }
   };
 
+  const handleToggleLiveGps = (dispatch: DeliveryDispatchRecord) => {
+    setGpsError('');
+    setLiveGpsDispatchIds((prev) => {
+      const exists = prev.includes(dispatch.dispatchId);
+      if (exists) {
+        onNotify(`Paused continuous live GPS stream for ${dispatch.orderNumber}.`);
+        return prev.filter((id) => id !== dispatch.dispatchId);
+      }
+      onNotify(`Starting real-time device GPS broadcast for ${dispatch.orderNumber}...`);
+      return [...prev, dispatch.dispatchId];
+    });
+  };
+
   const handleShareRiderGps = async (dispatch: DeliveryDispatchRecord) => {
     setBusyId(dispatch.dispatchId);
+    setGpsError('');
     try {
-      let nextLat = 0;
-      let nextLng = 0;
-      try {
-        const gps = await detectBrowserGps();
-        nextLat = gps.lat;
-        nextLng = gps.lng;
-      } catch (gpsErr) {
-        if (gpsErr instanceof Error && gpsErr.message.toLowerCase().includes('permission is blocked')) {
-          onNotify(gpsErr.message);
-        }
-      }
-      if (Math.abs(nextLat) < 0.001 && dispatch.dropLat && dispatch.pickupLat) {
-        const curLat = dispatch.riderLat || dispatch.pickupLat;
-        const curLng = dispatch.riderLng || dispatch.pickupLng || 77.5946;
-        nextLat = curLat + (dispatch.dropLat - curLat) * 0.45;
-        nextLng = curLng + ((dispatch.dropLng || curLng) - curLng) * 0.45;
-      }
+      const gps = await detectBrowserGps();
       const updated = await pushRiderLiveLocation(dispatch.dispatchId, {
-        riderLat: nextLat,
-        riderLng: nextLng,
-        deliveryNote: (noteDrafts[dispatch.dispatchId] ?? dispatch.deliveryNote ?? '').trim() || 'Rider live GPS updated',
+        riderLat: gps.lat,
+        riderLng: gps.lng,
+        gpsSource: 'device_gps',
+        deliveryNote:
+          (noteDrafts[dispatch.dispatchId] ?? dispatch.deliveryNote ?? '').trim() ||
+          'Rider GPS checkpoint locked',
       });
+      setLiveGpsTelemetry((prev) => ({
+        ...prev,
+        [dispatch.dispatchId]: {
+          lat: gps.lat,
+          lng: gps.lng,
+          accuracyMeters: updated.riderAccuracyMeters || 15,
+          speedKmh: updated.riderSpeedKmh || 0,
+          headingDeg: updated.riderHeadingDeg || 0,
+          timestamp: Date.now(),
+          pingCount: (prev[dispatch.dispatchId]?.pingCount || 0) + 1,
+        },
+      }));
       onDispatchUpdated(updated);
-      onNotify(`Live GPS ping sent for ${dispatch.orderNumber} (${updated.etaMinutes ?? 8} mins ETA).`);
+      onNotify(
+        `Real-time GPS checkpoint pushed for ${dispatch.orderNumber} (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)} · ${updated.etaMinutes ?? 8} mins ETA).`
+      );
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to send rider GPS ping.');
+      const msg = err instanceof Error ? err.message : 'Unable to acquire device GPS fix.';
+      setGpsError(msg);
+      onNotify(msg);
     } finally {
       setBusyId(null);
     }
@@ -329,6 +439,19 @@ export function EmployeeDeliveryDesk({
           className="w-full lg:w-72 min-h-[40px] px-3.5 text-xs sm:text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
         />
       </div>
+
+      {gpsError && (
+        <div className="bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-xs text-[#9E1B32] flex items-center justify-between gap-3">
+          <span>{gpsError}</span>
+          <button
+            type="button"
+            onClick={() => setGpsError('')}
+            className="text-[11px] font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Shipments List */}
       {filtered.length === 0 ? (
@@ -581,15 +704,58 @@ export function EmployeeDeliveryDesk({
                       )}
 
                       {!isDelivered && (
-                        <button
-                          type="button"
-                          disabled={busyId === item.dispatchId}
-                          onClick={() => void handleShareRiderGps(item)}
-                          className="w-full min-h-[36px] px-3 border border-[#DCD5CA] hover:border-[#171514] bg-white text-[#171514] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                        >
-                          <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />
-                          <span>Share Live Rider GPS</span>
-                        </button>
+                        <div className="w-full space-y-2 pt-1 border-t border-[#EAE4DA]">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLiveGps(item)}
+                              className={`flex-1 min-h-[38px] px-3 border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                                liveGpsDispatchIds.includes(item.dispatchId)
+                                  ? 'bg-[#ECFDF5] border-[#16A34A] text-[#047857]'
+                                  : 'bg-[#171514] hover:bg-[#EA580C] border-[#171514] text-white'
+                              }`}
+                            >
+                              <Radio
+                                className={`w-3.5 h-3.5 ${
+                                  liveGpsDispatchIds.includes(item.dispatchId) ? 'animate-pulse text-[#16A34A]' : ''
+                                }`}
+                              />
+                              <span>
+                                {liveGpsDispatchIds.includes(item.dispatchId)
+                                  ? 'Stop Live GPS Stream'
+                                  : 'Start Live GPS Stream'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={busyId === item.dispatchId}
+                              onClick={() => void handleShareRiderGps(item)}
+                              title="Send a single high-accuracy GPS fix right now"
+                              className="min-h-[38px] px-3 border border-[#DCD5CA] hover:border-[#171514] bg-white text-[#171514] text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                              <Navigation className="w-3.5 h-3.5 text-[#EA580C]" />
+                              <span>Ping GPS</span>
+                            </button>
+                          </div>
+
+                          {(liveGpsDispatchIds.includes(item.dispatchId) || item.lastLocationUpdatedAt) && (
+                            <p className="text-[11px] font-mono text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-1.5">
+                              {liveGpsDispatchIds.includes(item.dispatchId) ? 'LIVE GPS STREAMING · ' : 'LAST GPS FIX · '}
+                              {(() => {
+                                const t = liveGpsTelemetry[item.dispatchId];
+                                if (t) {
+                                  return `${t.lat.toFixed(4)}, ${t.lng.toFixed(4)} · ±${Math.round(
+                                    t.accuracyMeters || 0
+                                  )}m · ${Math.round(t.speedKmh || 0)} km/h · #${t.pingCount}`;
+                                }
+                                return `${Number(item.riderLat || 0).toFixed(4)}, ${Number(
+                                  item.riderLng || 0
+                                ).toFixed(4)} · ${formatTimeShort(item.lastLocationUpdatedAt)}`;
+                              })()}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>

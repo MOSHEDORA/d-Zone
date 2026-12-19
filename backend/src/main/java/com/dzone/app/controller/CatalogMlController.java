@@ -106,7 +106,14 @@ public class CatalogMlController {
     @PostMapping("/pymodel/sync-features")
     public Map<String, Object> syncFeatures() {
         authHelper.requireStaff();
+        catalogMlService.runDailyFullPythonTraining();
         return Map.of("ok", true, "status", catalogMlService.getStatus());
+    }
+
+    @PostMapping("/pymodel/daily-autotrain")
+    public Map<String, Object> triggerDailyAutotrain() {
+        authHelper.requireStaff();
+        return catalogMlService.runDailyFullPythonTraining();
     }
 
     @PostMapping("/pymodel/smart-search")

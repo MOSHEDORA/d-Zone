@@ -137,11 +137,25 @@ export interface RealtimeOrderTrackData {
   dropLng: number;
   riderLat: number;
   riderLng: number;
+  riderAccuracyMeters?: number;
+  riderSpeedKmh?: number;
+  riderHeadingDeg?: number;
+  gpsSource?: string;
+  gpsLiveActive?: boolean;
+  gpsTrail?: Array<{
+    lat: number;
+    lng: number;
+    accuracyMeters?: number;
+    speedKmh?: number;
+    headingDeg?: number;
+    recordedAt?: string;
+  }>;
   distanceKm: number;
   remainingDistanceKm: number;
   etaMinutes: number;
   routeSource?: string;
   waypoints: Array<{ lat: number; lng: number }>;
+  remainingWaypoints?: Array<{ lat: number; lng: number }>;
   lastLocationUpdatedAt?: string | null;
 }
 
@@ -162,7 +176,16 @@ export async function fetchRealtimeOrderTrack(orderRef: string): Promise<Realtim
 
 export async function pushRiderLiveLocation(
   dispatchId: string,
-  payload: { riderLat: number; riderLng: number; etaMinutes?: number; deliveryNote?: string }
+  payload: {
+    riderLat: number;
+    riderLng: number;
+    accuracyMeters?: number;
+    speedKmh?: number;
+    headingDeg?: number;
+    gpsSource?: string;
+    etaMinutes?: number;
+    deliveryNote?: string;
+  }
 ): Promise<DeliveryDispatchRecord> {
   const headers = await getBearerHeaders(true);
   const res = await fetch(`/api/delivery/dispatches/${encodeURIComponent(dispatchId)}/location`, {
@@ -176,6 +199,26 @@ export async function pushRiderLiveLocation(
   };
   if (!res.ok || !data.dispatch) {
     throw new Error(data.error || 'Unable to update live rider GPS location.');
+  }
+  return data.dispatch;
+}
+
+export async function updateCustomerDropGps(
+  orderRef: string,
+  payload: { dropLat: number; dropLng: number }
+): Promise<DeliveryDispatchRecord> {
+  const headers = await getBearerHeaders(true);
+  const res = await fetch(`/api/delivery/track/${encodeURIComponent(orderRef)}/drop-location`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    dispatch?: DeliveryDispatchRecord;
+    error?: string;
+  };
+  if (!res.ok || !data.dispatch) {
+    throw new Error(data.error || 'Unable to update customer GPS drop pin.');
   }
   return data.dispatch;
 }

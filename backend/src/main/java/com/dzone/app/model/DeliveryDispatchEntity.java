@@ -104,6 +104,16 @@ public class DeliveryDispatchEntity {
     private Double dropLng = 0.0;
     private Double riderLat = 0.0;
     private Double riderLng = 0.0;
+    private Double riderAccuracyMeters = 0.0;
+    private Double riderSpeedKmh = 0.0;
+    private Double riderHeadingDeg = 0.0;
+
+    @Column(nullable = false, length = 32)
+    private String gpsSource = "";
+
+    @Column(columnDefinition = "TEXT")
+    private String riderGpsTrailJson = "[]";
+
     private Integer etaMinutes = 0;
     private Instant lastLocationUpdatedAt;
 
@@ -200,6 +210,16 @@ public class DeliveryDispatchEntity {
     public void setRiderLat(Double riderLat) { this.riderLat = riderLat == null ? 0.0 : riderLat; }
     public double getRiderLng() { return riderLng == null ? 0.0 : riderLng; }
     public void setRiderLng(Double riderLng) { this.riderLng = riderLng == null ? 0.0 : riderLng; }
+    public double getRiderAccuracyMeters() { return riderAccuracyMeters == null ? 0.0 : riderAccuracyMeters; }
+    public void setRiderAccuracyMeters(Double riderAccuracyMeters) { this.riderAccuracyMeters = riderAccuracyMeters == null ? 0.0 : riderAccuracyMeters; }
+    public double getRiderSpeedKmh() { return riderSpeedKmh == null ? 0.0 : riderSpeedKmh; }
+    public void setRiderSpeedKmh(Double riderSpeedKmh) { this.riderSpeedKmh = riderSpeedKmh == null ? 0.0 : riderSpeedKmh; }
+    public double getRiderHeadingDeg() { return riderHeadingDeg == null ? 0.0 : riderHeadingDeg; }
+    public void setRiderHeadingDeg(Double riderHeadingDeg) { this.riderHeadingDeg = riderHeadingDeg == null ? 0.0 : riderHeadingDeg; }
+    public String getGpsSource() { return gpsSource == null ? "" : gpsSource; }
+    public void setGpsSource(String gpsSource) { this.gpsSource = gpsSource == null ? "" : gpsSource; }
+    public String getRiderGpsTrailJson() { return (riderGpsTrailJson == null || riderGpsTrailJson.isBlank()) ? "[]" : riderGpsTrailJson; }
+    public void setRiderGpsTrailJson(String riderGpsTrailJson) { this.riderGpsTrailJson = (riderGpsTrailJson == null || riderGpsTrailJson.isBlank()) ? "[]" : riderGpsTrailJson; }
     public int getEtaMinutes() { return etaMinutes == null ? 0 : etaMinutes; }
     public void setEtaMinutes(Integer etaMinutes) { this.etaMinutes = etaMinutes == null ? 0 : etaMinutes; }
     public Instant getLastLocationUpdatedAt() { return lastLocationUpdatedAt; }

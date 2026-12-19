@@ -31,6 +31,7 @@ public class SupportService {
     private final AdminRecordRepository adminRepo;
     private final RealtimeEventService sse;
     private final AppProperties properties;
+    private final CatalogMlService catalogMlService;
 
     public SupportService(
             SupportTicketRepository ticketRepo,
@@ -39,7 +40,8 @@ public class SupportService {
             EmployeeRepository employeeRepo,
             AdminRecordRepository adminRepo,
             RealtimeEventService sse,
-            AppProperties properties
+            AppProperties properties,
+            CatalogMlService catalogMlService
     ) {
         this.ticketRepo = ticketRepo;
         this.attachmentRepo = attachmentRepo;
@@ -48,6 +50,7 @@ public class SupportService {
         this.adminRepo = adminRepo;
         this.sse = sse;
         this.properties = properties;
+        this.catalogMlService = catalogMlService;
     }
 
     public Map<String, Object> listTickets(AuthUserPrincipal principal, AuthHelper.CallerAccess access, String scope) {
@@ -169,6 +172,12 @@ public class SupportService {
         ))));
 
         SupportTicketEntity saved = ticketRepo.save(t);
+        try {
+            String signalType = category.toLowerCase().contains("suggest") || category.toLowerCase().contains("feedback")
+                    ? "suggestion"
+                    : "support_question";
+            catalogMlService.recordSignal(signalType, subject + " · " + description, "", null, t.getCustomerEmail(), "support_desk");
+        } catch (Exception ignored) {}
         sse.publish("support", null);
         return toTicketDto(saved, access.isAdmin() || access.isEmployee());
     }
@@ -206,6 +215,11 @@ public class SupportService {
             if ("open".equals(t.getStatus())) t.setStatus("in_progress");
         }
         SupportTicketEntity saved = ticketRepo.save(t);
+        if (!internalFlag) {
+            try {
+                catalogMlService.recordSignal("question", bodyText.trim(), "", null, principal.email(), "support_desk");
+            } catch (Exception ignored) {}
+        }
         sse.publish("support", null);
         return toTicketDto(saved, isStaff);
     }
@@ -256,6 +270,13 @@ public class SupportService {
 
         t.setAuditLog(audit);
         SupportTicketEntity saved = ticketRepo.save(t);
+        if (body.get("customerRating") instanceof Number || (body.containsKey("customerFeedback") && !str(body.get("customerFeedback")).isBlank())) {
+            try {
+                String fb = str(body.get("customerFeedback"));
+                Integer rt = body.get("customerRating") instanceof Number n ? Math.max(1, Math.min(5, n.intValue())) : null;
+                catalogMlService.recordSignal("feedback", fb.isBlank() ? "Support feedback rating " + rt + "/5" : fb, "", rt, t.getCustomerEmail(), "support_feedback");
+            } catch (Exception ignored) {}
+        }
         sse.publish("support", null);
         return toTicketDto(saved, isStaff);
     }

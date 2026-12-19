@@ -16,6 +16,7 @@ from nb_classifier import (
     record_signal,
     teach_rule,
     train_catalog_batch,
+    train_full_ecosystem,
 )
 from url_extractor import extract_url_with_images
 
@@ -73,6 +74,17 @@ def dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
         products = req.get("products") if isinstance(req.get("products"), list) else []
         services = req.get("services") if isinstance(req.get("services"), list) else []
         metrics = train_catalog_batch(state, products, services)
+        return {"ok": True, "metrics": metrics}
+
+    if action == "auto_train_all":
+        metrics = train_full_ecosystem(
+            state,
+            products=req.get("products") if isinstance(req.get("products"), list) else [],
+            services=req.get("services") if isinstance(req.get("services"), list) else [],
+            reviews=req.get("reviews") if isinstance(req.get("reviews"), list) else [],
+            tickets=req.get("tickets") if isinstance(req.get("tickets"), list) else [],
+            events=req.get("events") if isinstance(req.get("events"), list) else [],
+        )
         return {"ok": True, "metrics": metrics}
 
     if action == "rank_products":

@@ -58,7 +58,7 @@ public class PythonMlBridge {
             pb.directory(scriptFile.getParentFile());
             pb.environment().put("PYTHONIOENCODING", "utf-8");
             pb.environment().put("PYTHONUTF8", "1");
-            pb.redirectErrorStream(false);
+            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             Process proc = pb.start();
 
             try (OutputStream os = proc.getOutputStream()) {
@@ -66,14 +66,25 @@ public class PythonMlBridge {
                 os.flush();
             }
 
+            // Drain stdout concurrently on a virtual/daemon reader so Windows 4 KB pipe buffers never deadlock waitFor()
+            final java.io.ByteArrayOutputStream stdoutBuf = new java.io.ByteArrayOutputStream();
+            Thread reader = new Thread(() -> {
+                try (java.io.InputStream is = proc.getInputStream()) {
+                    is.transferTo(stdoutBuf);
+                } catch (Exception ignored) {}
+            }, "pyml-stdout-reader");
+            reader.setDaemon(true);
+            reader.start();
+
             int timeout = Math.max(5, properties.getPythonMl().getTimeoutSeconds());
             boolean finished = proc.waitFor(timeout, TimeUnit.SECONDS);
             if (!finished) {
                 proc.destroyForcibly();
                 return Optional.empty();
             }
+            reader.join(2000);
 
-            String stdout = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            String stdout = stdoutBuf.toString(StandardCharsets.UTF_8).trim();
             if (stdout.isEmpty()) return Optional.empty();
 
             Map<String, Object> parsed = mapper.readValue(stdout, new TypeReference<>() {});

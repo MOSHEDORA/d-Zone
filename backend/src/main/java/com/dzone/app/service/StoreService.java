@@ -176,17 +176,29 @@ public class StoreService {
     }
 
     public ProductEntity createOrUpdateProduct(AuthUserPrincipal principal, String productIdOpt, Map<String, Object> body) {
-        SellerStoreEntity store = sellerRepo.findById(principal.uid())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Only registered sellers can list products."));
+        return createOrUpdateProduct(principal, productIdOpt, body, false);
+    }
+
+    public ProductEntity createOrUpdateProduct(AuthUserPrincipal principal, String productIdOpt, Map<String, Object> body, boolean isAdmin) {
         boolean isUpdate = productIdOpt != null && !productIdOpt.isBlank();
+        SellerStoreEntity store = sellerRepo.findById(principal.uid()).orElse(null);
+        if (!isAdmin && store == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only registered sellers can list products.");
+        }
         ProductEntity p;
         if (isUpdate) {
             p = productRepo.findById(productIdOpt)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
-            if (!p.getSellerId().equals(principal.uid())) {
+            if (!isAdmin && !p.getSellerId().equals(principal.uid())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only update your own products.");
             }
+            if (store == null && !p.getSellerId().isBlank()) {
+                store = sellerRepo.findById(p.getSellerId()).orElse(null);
+            }
         } else {
+            if (store == null) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only registered sellers can list products.");
+            }
             p = new ProductEntity();
             p.setProductId(strOr(body.get("productId"), genId("prod")));
             p.setSellerId(principal.uid());
@@ -203,12 +215,19 @@ public class StoreService {
         if (body.containsKey("color")) p.setColor(clamp(strOr(body.get("color"), "Standard"), 40));
         if (body.containsKey("fabric")) p.setFabric(clamp(strOr(body.get("fabric"), "Standard"), 60));
         if (body.containsKey("status")) {
-            String st = str(body.get("status"));
-            p.setStatus("paused".equalsIgnoreCase(st) ? "paused" : "active");
+            String st = str(body.get("status")).toLowerCase();
+            if ("inactive".equals(st)) {
+                p.setStatus("inactive");
+            } else if ("paused".equals(st)) {
+                p.setStatus("paused");
+            } else {
+                p.setStatus("active");
+            }
         }
 
+        String fallbackStoreName = store != null ? store.getStoreName() : (p.getStoreName() != null && !p.getStoreName().isBlank() ? p.getStoreName() : "D-Zone Store");
         if (p.getTitle() == null || p.getTitle().isBlank()) p.setTitle("Seller Product");
-        if (p.getBrand() == null || p.getBrand().isBlank()) p.setBrand(clamp(store.getStoreName(), 60));
+        if (p.getBrand() == null || p.getBrand().isBlank()) p.setBrand(clamp(fallbackStoreName, 60));
         if (p.getCategory() == null || p.getCategory().isBlank()) p.setCategory("Apparel & Fashion");
         if (p.getSubCategory() == null || p.getSubCategory().isBlank()) p.setSubCategory("General");
         if (p.getDescription() == null) p.setDescription("");
@@ -285,6 +304,23 @@ public class StoreService {
         ProductEntity saved = productRepo.save(p);
         verticalRegistryService.syncProductToVerticalTable(saved);
         sse.publish("products", null);
+        sse.publish("admin", null);
+        return saved;
+    }
+
+    @Transactional
+    public ProductEntity deactivateProduct(AuthUserPrincipal principal, boolean isAdmin, String productId) {
+        ProductEntity p = productRepo.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+        if (!isAdmin && !p.getSellerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the store seller or an admin can delete/deactivate this product.");
+        }
+        // Soft-delete: keep product row and order history in database marked as 'inactive'
+        p.setStatus("inactive");
+        ProductEntity saved = productRepo.save(p);
+        verticalRegistryService.syncProductToVerticalTable(saved);
+        sse.publish("products", null);
+        sse.publish("admin", null);
         return saved;
     }
 
@@ -309,6 +345,9 @@ public class StoreService {
         int qty = Math.max(1, intVal(body.get("quantity"), 1));
         ProductEntity product = productRepo.findById(productId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+        if (!"active".equalsIgnoreCase(product.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, product.getTitle() + " is currently inactive or unavailable.");
+        }
 
         String cartItemId = productId + "__" + size.replaceAll("[^a-zA-Z0-9_\\-]", "_");
         CartItemEntity item = cartRepo.findById(principal.uid() + "__" + cartItemId).orElse(null);
@@ -377,6 +416,9 @@ public class StoreService {
         }
         ProductEntity product = productRepo.findById(productId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+        if (!"active".equalsIgnoreCase(product.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, product.getTitle() + " is currently inactive or unavailable.");
+        }
         WishlistItemEntity item = new WishlistItemEntity();
         item.setWishlistId(wishId);
         item.setUserId(principal.uid());
@@ -445,7 +487,7 @@ public class StoreService {
             ProductEntity prod = productRepo.findById(ci.getProductId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product no longer exists: " + ci.getTitle()));
             if (!"active".equals(prod.getStatus())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prod.getTitle() + " is currently paused.");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prod.getTitle() + " is currently paused or inactive.");
             }
             Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
             int sizeAvail = ss.getOrDefault(ci.getSize(), prod.getStock());

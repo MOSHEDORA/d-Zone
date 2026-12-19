@@ -114,6 +114,16 @@ export interface PyModelStatus {
     text: string;
     at?: string;
   }[];
+  recentQuestions?: {
+    text: string;
+    category?: string;
+    sentiment?: string;
+    user?: string;
+    at?: string;
+  }[];
+  dailyAutotrainRuns?: number;
+  lastDailyAutotrainAt?: string;
+  dailySchedule?: string;
   recentUrls: {
     url: string;
     domain: string;
@@ -327,6 +337,19 @@ export async function askDoraUniversalAssistant(
 export async function trainPythonFromCatalog(): Promise<{ ok: boolean; metrics?: PyModelStatus }> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/pymodel/train-catalog', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow<{ ok: boolean; metrics?: PyModelStatus }>(res);
+}
+
+export async function triggerDailyPythonAutotrain(): Promise<{
+  ok: boolean;
+  metrics?: PyModelStatus;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/pymodel/daily-autotrain', {
     method: 'POST',
     headers,
     body: JSON.stringify({}),

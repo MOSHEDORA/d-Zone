@@ -1,4 +1,4 @@
-import { Bike, LocateFixed, MapPin, Minus, Plus } from 'lucide-react';
+import { Bike, Compass, LocateFixed, MapPin, Minus, Navigation, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { appConfig } from '../config/appConfig';
 
@@ -27,11 +27,17 @@ interface GeoapifyMapProps {
   selectedMarkerId?: string | null;
   onSelectMarker?: (marker: GeoapifyMarkerPin) => void;
   routePath?: GeoapifyRoutePoint[];
+  remainingRoutePath?: GeoapifyRoutePoint[];
+  gpsTrailPath?: GeoapifyRoutePoint[];
   riderPosition?: {
     lat: number;
     lng: number;
     label?: string;
     etaMinutes?: number;
+    accuracyMeters?: number;
+    speedKmh?: number;
+    headingDeg?: number;
+    isLiveGps?: boolean;
   } | null;
   initialZoom?: number;
   isCourierRoute?: boolean;
@@ -108,6 +114,8 @@ export function GeoapifyMap({
   selectedMarkerId,
   onSelectMarker,
   routePath,
+  remainingRoutePath,
+  gpsTrailPath,
   riderPosition = null,
   initialZoom = 12,
   isCourierRoute = false,
@@ -116,6 +124,7 @@ export function GeoapifyMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 640, height: 400 });
   const [manualZoom, setManualZoom] = useState<number | null>(null);
+  const [followRider, setFollowRider] = useState(false);
   const [tileErrors, setTileErrors] = useState(0);
 
   const selectedPin = useMemo(
@@ -136,13 +145,21 @@ export function GeoapifyMap({
     if (riderPosition && isValidCoord(riderPosition.lat, riderPosition.lng)) {
       pts.push({ lat: riderPosition.lat, lng: riderPosition.lng });
     }
+    if (gpsTrailPath) {
+      for (const p of gpsTrailPath) {
+        if (isValidCoord(p.lat, p.lng)) pts.push(p);
+      }
+    }
     for (const m of markers) {
       if (isValidCoord(m.lat, m.lng)) pts.push({ lat: m.lat, lng: m.lng });
     }
     return pts;
-  }, [hasBuyerCoords, centerLat, centerLng, routePath, riderPosition, markers]);
+  }, [hasBuyerCoords, centerLat, centerLng, routePath, riderPosition, gpsTrailPath, markers]);
 
   const effectiveCenter = useMemo(() => {
+    if (followRider && riderPosition && isValidCoord(riderPosition.lat, riderPosition.lng)) {
+      return { lat: riderPosition.lat, lng: riderPosition.lng };
+    }
     if (routePath && routePath.length >= 2 && hasBuyerCoords && isValidCoord(centerLat, centerLng)) {
       let minLat = centerLat;
       let maxLat = centerLat;
@@ -167,7 +184,7 @@ export function GeoapifyMap({
     const firstValid = markers.find((m) => isValidCoord(m.lat, m.lng));
     if (firstValid) return { lat: firstValid.lat, lng: firstValid.lng };
     return appConfig.maps.defaultCenter;
-  }, [routePath, selectedPin, hasBuyerCoords, centerLat, centerLng, markers]);
+  }, [followRider, riderPosition, routePath, selectedPin, hasBuyerCoords, centerLat, centerLng, markers]);
 
   const fitZoom = useMemo(
     () => computeFitZoom(allBoundsPoints, size.width, size.height, initialZoom),
@@ -246,6 +263,31 @@ export function GeoapifyMap({
       .map((pt) => projectPoint(pt.lat, pt.lng));
   }, [routePath, centerWorld.x, centerWorld.y, zoom, size.width, size.height]);
 
+  const projectedRemainingPoints = useMemo(() => {
+    if (!remainingRoutePath || remainingRoutePath.length < 2) return [];
+    return remainingRoutePath
+      .filter((pt) => isValidCoord(pt.lat, pt.lng))
+      .map((pt) => projectPoint(pt.lat, pt.lng));
+  }, [remainingRoutePath, centerWorld.x, centerWorld.y, zoom, size.width, size.height]);
+
+  const projectedTrailPoints = useMemo(() => {
+    if (!gpsTrailPath || gpsTrailPath.length < 2) return [];
+    return gpsTrailPath
+      .filter((pt) => isValidCoord(pt.lat, pt.lng))
+      .map((pt) => projectPoint(pt.lat, pt.lng));
+  }, [gpsTrailPath, centerWorld.x, centerWorld.y, zoom, size.width, size.height]);
+
+  const riderAccuracyRadiusPx = useMemo(() => {
+    const acc = riderPosition?.accuracyMeters;
+    if (!acc || acc <= 0 || !riderPosition || !isValidCoord(riderPosition.lat, riderPosition.lng)) {
+      return 0;
+    }
+    const metersPerPixel =
+      (156543.03392 * Math.cos((riderPosition.lat * Math.PI) / 180)) / Math.pow(2, zoom);
+    if (!Number.isFinite(metersPerPixel) || metersPerPixel <= 0) return 0;
+    return Math.min(72, Math.max(18, Math.round(acc / metersPerPixel)));
+  }, [riderPosition, zoom]);
+
   const riderPos =
     riderPosition && isValidCoord(riderPosition.lat, riderPosition.lng)
       ? projectPoint(riderPosition.lat, riderPosition.lng)
@@ -284,52 +326,113 @@ export function GeoapifyMap({
         />
       )}
 
-      {/* Zomato / Swiggy style Live Route Polyline */}
-      {projectedRoutePoints.length >= 2 && (
+      {/* Geo Maps Route & GPS Breadcrumb Polylines */}
+      {(projectedRoutePoints.length >= 2 || projectedRemainingPoints.length >= 2 || projectedTrailPoints.length >= 2) && (
         <svg
           aria-hidden="true"
           className="absolute inset-0 w-full h-full pointer-events-none z-10"
           viewBox={`0 0 ${Math.max(1, size.width)} ${Math.max(1, size.height)}`}
         >
-          <polyline
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity="0.9"
-            points={projectedRoutePoints.map((p) => `${p.x},${p.y}`).join(' ')}
-          />
-          <polyline
-            fill="none"
-            stroke="#9E1B32"
-            strokeWidth="4"
-            strokeDasharray="8 6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            points={projectedRoutePoints.map((p) => `${p.x},${p.y}`).join(' ')}
-          />
+          {projectedRoutePoints.length >= 2 && (
+            <>
+              <polyline
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={projectedRemainingPoints.length >= 2 ? 0.5 : 0.9}
+                points={projectedRoutePoints.map((p) => `${p.x},${p.y}`).join(' ')}
+              />
+              <polyline
+                fill="none"
+                stroke={projectedRemainingPoints.length >= 2 ? '#CBD5E1' : '#9E1B32'}
+                strokeWidth={projectedRemainingPoints.length >= 2 ? '3.5' : '4'}
+                strokeDasharray="8 6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={projectedRoutePoints.map((p) => `${p.x},${p.y}`).join(' ')}
+              />
+            </>
+          )}
+
+          {projectedTrailPoints.length >= 2 && (
+            <polyline
+              fill="none"
+              stroke="#16A34A"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity="0.92"
+              points={projectedTrailPoints.map((p) => `${p.x},${p.y}`).join(' ')}
+            />
+          )}
+
+          {projectedRemainingPoints.length >= 2 && (
+            <>
+              <polyline
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.9"
+                points={projectedRemainingPoints.map((p) => `${p.x},${p.y}`).join(' ')}
+              />
+              <polyline
+                fill="none"
+                stroke="#9E1B32"
+                strokeWidth="4"
+                strokeDasharray="8 6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={projectedRemainingPoints.map((p) => `${p.x},${p.y}`).join(' ')}
+              />
+            </>
+          )}
         </svg>
       )}
 
-      {/* Live Animated Rider Pin */}
+      {/* Live Animated GPS Rider Pin */}
       {riderPos && (
         <div
           style={{ left: `${riderPos.x}px`, top: `${riderPos.y}px` }}
           className="absolute -translate-x-1/2 -translate-y-full z-30 pointer-events-none transition-all duration-700 ease-out"
         >
           <div className="flex flex-col items-center">
-            <span className="px-2 py-0.5 bg-[#171514] text-[#FDE68A] text-[10px] font-semibold shadow-lg whitespace-nowrap mb-1 border border-[#FDE68A]/50">
-              {riderPosition?.label || 'Rider Live'}
+            <span className="px-2 py-0.5 bg-[#171514] text-[#FDE68A] text-[10px] font-semibold shadow-lg whitespace-nowrap mb-1 border border-[#FDE68A]/50 inline-flex items-center gap-1">
+              {riderPosition?.isLiveGps && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse inline-block" />
+              )}
+              <span>{riderPosition?.label || 'Rider Live'}</span>
+              {typeof riderPosition?.speedKmh === 'number' && riderPosition.speedKmh >= 2
+                ? ` · ${Math.round(riderPosition.speedKmh)} km/h`
+                : ''}
               {typeof riderPosition?.etaMinutes === 'number' && riderPosition.etaMinutes > 0
                 ? ` · ${riderPosition.etaMinutes} min`
                 : ''}
             </span>
             <div className="relative flex items-center justify-center">
+              {riderAccuracyRadiusPx > 0 && (
+                <span
+                  style={{
+                    width: `${riderAccuracyRadiusPx * 2}px`,
+                    height: `${riderAccuracyRadiusPx * 2}px`,
+                  }}
+                  className="absolute rounded-full bg-[#2563EB]/15 border border-[#2563EB]/35 pointer-events-none"
+                />
+              )}
               <span className="absolute w-10 h-10 rounded-full bg-[#EA580C]/30 animate-ping" />
-              <span className="w-8 h-8 rounded-full bg-[#EA580C] text-white border-2 border-white shadow-lg flex items-center justify-center">
+              <span
+                style={
+                  typeof riderPosition?.headingDeg === 'number' && riderPosition.headingDeg > 0
+                    ? { transform: `rotate(${Math.round(riderPosition.headingDeg)}deg)` }
+                    : undefined
+                }
+                className="w-8 h-8 rounded-full bg-[#EA580C] text-white border-2 border-white shadow-lg flex items-center justify-center"
+              >
                 <Bike className={`w-4 h-4 ${isCourierRoute ? 'hidden' : ''}`} />
-                {isCourierRoute && <LocateFixed className="w-4 h-4" />}
+                {isCourierRoute && <Navigation className="w-4 h-4" />}
               </span>
             </div>
           </div>
@@ -395,7 +498,7 @@ export function GeoapifyMap({
           );
         })}
 
-      {/* Zoom Controls */}
+      {/* Zoom & Follow Rider Controls */}
       <div className="absolute top-3 right-3 z-30 flex flex-col bg-white border border-[#DCD5CA] shadow-md">
         <button
           type="button"
@@ -413,9 +516,28 @@ export function GeoapifyMap({
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
+        {riderPosition && isValidCoord(riderPosition.lat, riderPosition.lng) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFollowRider((prev) => !prev);
+              if (!followRider) setManualZoom((z) => Math.max(14, z ?? fitZoom));
+            }}
+            aria-label="Follow live rider GPS"
+            title={followRider ? 'Stop following rider' : 'Center & follow live rider GPS'}
+            className={`w-8 h-8 flex items-center justify-center border-b border-[#EFECE6] cursor-pointer ${
+              followRider ? 'bg-[#EA580C] text-white' : 'text-[#EA580C] hover:bg-[#FAF9F7]'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5" />
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => setManualZoom(null)}
+          onClick={() => {
+            setFollowRider(false);
+            setManualZoom(null);
+          }}
           aria-label="Reset map zoom"
           className="w-8 h-8 flex items-center justify-center text-[#9E1B32] hover:bg-[#FAF9F7] cursor-pointer"
         >

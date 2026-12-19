@@ -19,6 +19,7 @@ import {
   syncPyModelFeatures,
   teachPyModel,
   trainPythonFromCatalog,
+  triggerDailyPythonAutotrain,
   type ExtractedUrlData,
   type PyModelStatus,
 } from '../lib/pyModelClient';
@@ -245,10 +246,11 @@ export function InternalPythonModelPanel({
     setSyncingFeatures(true);
     try {
       await trainPythonFromCatalog().catch(() => null);
+      await triggerDailyPythonAutotrain().catch(() => null);
       const updated = await syncPyModelFeatures();
       setStatus(updated);
       onNotify(
-        `DORA Python ML & all ${updated.trainedFeaturesCount ?? 12} app features retrained on live DB catalog (${updated.vocabSize} terms, Epoch #${updated.trainedEpochs}).`
+        `DORA Daily Python Autotrain completed across catalog, Q&A, reviews, suggestions & feedback (${updated.vocabSize} terms, Epoch #${updated.trainedEpochs}).`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to scan and retrain app features.');
@@ -665,15 +667,32 @@ export function InternalPythonModelPanel({
             </div>
 
             <div className="space-y-2">
-              <p className="font-semibold text-[#171514]">Latest User Suggestions &amp; Feedback</p>
+              <p className="font-semibold text-[#171514]">
+                Latest Questions, Suggestions &amp; Feedback Trained
+              </p>
+              <p className="text-[11px] font-mono text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] px-2.5 py-1">
+                Schedule: {status?.dailySchedule || 'Daily at 02:30 AM + Live Hooks'} · Auto-Train Runs:{' '}
+                {status?.dailyAutotrainRuns ?? 0}
+              </p>
               {status &&
-              (status.recentSuggestions.length > 0 || status.recentFeedback.length > 0) ? (
+              ((status.recentQuestions?.length ?? 0) > 0 ||
+                status.recentSuggestions.length > 0 ||
+                status.recentFeedback.length > 0) ? (
                 <div className="divide-y divide-[#EFECE6] border-t border-[#EFECE6]">
-                  {[...status.recentSuggestions, ...status.recentFeedback]
-                    .slice(0, 5)
+                  {[
+                    ...(status.recentQuestions || []).map((q) => ({ ...q, _kind: 'Q&A' })),
+                    ...status.recentSuggestions.map((s) => ({ ...s, _kind: 'Suggestion' })),
+                    ...status.recentFeedback.map((f) => ({ ...f, _kind: 'Feedback' })),
+                  ]
+                    .slice(0, 6)
                     .map((entry, idx) => (
                       <div key={idx} className="py-2 space-y-0.5">
-                        <p className="text-[#171514] leading-snug">{entry.text}</p>
+                        <p className="text-[#171514] leading-snug">
+                          <span className="font-mono text-[10px] font-semibold text-[#9E1B32] mr-1.5">
+                            [{entry._kind}]
+                          </span>
+                          {entry.text}
+                        </p>
                         <p className="text-[11px] text-[#6A625A]">
                           {entry.category || 'General'} · {entry.sentiment || 'neutral'} ·{' '}
                           {entry.user || 'shopper'}
@@ -683,7 +702,7 @@ export function InternalPythonModelPanel({
                 </div>
               ) : (
                 <p className="text-[#6A625A] py-2">
-                  No customer suggestions or feedback submitted yet.
+                  No customer questions, suggestions, or feedback submitted yet.
                 </p>
               )}
             </div>

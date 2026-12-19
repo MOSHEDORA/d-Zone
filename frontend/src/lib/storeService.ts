@@ -189,7 +189,7 @@ export interface ProductFormInput {
   attributes?: Record<string, string>;
   imageUrl?: string;
   imageUrls: string[];
-  status: 'active' | 'paused';
+  status: 'active' | 'paused' | 'inactive';
 }
 
 export interface CreateProductResult {
@@ -265,6 +265,41 @@ export async function updateProductFromExtractedUrl(
       ...patch,
       imageUrls: nextImages,
     }),
+  });
+}
+
+export interface AdminProductEditInput {
+  title?: string;
+  brand?: string;
+  category?: ProductCategory;
+  subCategory?: string;
+  description?: string;
+  price?: number;
+  mrp?: number;
+  stock?: number;
+  sizeStock?: SizeStockMap;
+  status?: 'active' | 'paused' | 'inactive';
+  imageUrl?: string;
+  imageUrls?: string[];
+}
+
+export async function updateProductByAdmin(
+  productId: string,
+  patch: AdminProductEditInput
+): Promise<Product> {
+  return apiFetch<Product>(`/api/store/admin/products/${encodeURIComponent(productId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(
+      patch.category ? { ...patch, category: normalizeCategory(patch.category) } : patch
+    ),
+  });
+}
+
+export async function softDeleteProductByAdmin(
+  productId: string
+): Promise<{ ok: boolean; softDeleted: boolean; status: string; product: Product }> {
+  return apiFetch(`/api/store/admin/products/${encodeURIComponent(productId)}`, {
+    method: 'DELETE',
   });
 }
 

@@ -3003,6 +3003,7 @@ export function AdminDashboard({
                   products={allProducts}
                   orders={allOrders}
                   usersById={usersById}
+                  onNotify={onNotify}
                 />
               </GlossyViewTransition>
             )}

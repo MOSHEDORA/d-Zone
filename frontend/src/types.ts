@@ -1334,7 +1334,7 @@ export interface Product {
   attributes?: Record<string, string>;
   imageUrl: string;
   imageUrls: string[];
-  status: 'active' | 'paused';
+  status: 'active' | 'paused' | 'inactive';
   soldCount: number;
   lastOrderId: string;
   outOfStockSince?: Timestamp | string | null;
@@ -1892,7 +1892,7 @@ export interface ServiceOffering {
   city: string;
   stock: number;
   lastBookingId: string;
-  status: 'active' | 'paused';
+  status: 'active' | 'paused' | 'inactive';
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -2537,6 +2537,10 @@ export interface DeliveryDispatchRecord {
   dropLng?: number;
   riderLat?: number;
   riderLng?: number;
+  riderAccuracyMeters?: number;
+  riderSpeedKmh?: number;
+  riderHeadingDeg?: number;
+  gpsSource?: string;
   etaMinutes?: number;
   lastLocationUpdatedAt?: string | null;
   packedAt: string;

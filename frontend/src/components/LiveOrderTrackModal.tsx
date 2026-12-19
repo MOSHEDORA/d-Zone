@@ -3,16 +3,23 @@ import {
   Bike,
   CheckCircle2,
   Clock,
+  LocateFixed,
   MapPin,
   Navigation,
+  Radio,
   RefreshCw,
   Store,
   Truck,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { fetchRealtimeOrderTrack, type RealtimeOrderTrackData } from '../lib/commerceOpsClient';
+import {
+  fetchRealtimeOrderTrack,
+  updateCustomerDropGps,
+  type RealtimeOrderTrackData,
+} from '../lib/commerceOpsClient';
 import { subscribeRealtimeTopic } from '../lib/firebase';
+import { detectBrowserGps } from '../lib/geoDispatchClient';
 import { GeoapifyMap } from './GeoapifyMap';
 
 interface LiveOrderTrackModalProps {
@@ -31,8 +38,11 @@ const TRACK_STAGES = [
 export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalProps) {
   const [data, setData] = useState<RealtimeOrderTrackData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pinningDrop, setPinningDrop] = useState(false);
+  const [dropNotice, setDropNotice] = useState('');
   const [error, setError] = useState('');
   const [pulsePhase, setPulsePhase] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadTrack = useCallback(async () => {
     if (!orderRef) return;
@@ -52,6 +62,7 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
     // Clear previous order immediately so switching e.g. from Food -> Handloom Saree never shows stale Food data
     setData(null);
     setError('');
+    setDropNotice('');
     setPulsePhase(0);
     if (!orderRef) return;
 
@@ -59,12 +70,18 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
     const unsubRealtime = subscribeRealtimeTopic(['delivery', 'orders'], () => void loadTrack());
     const poll = window.setInterval(() => {
       void loadTrack();
-    }, 5000);
+    }, 3000);
     return () => {
       unsubRealtime();
       window.clearInterval(poll);
     };
   }, [orderRef, loadTrack]);
+
+  useEffect(() => {
+    if (!orderRef) return;
+    const tick = window.setInterval(() => setNowMs(Date.now()), 2000);
+    return () => window.clearInterval(tick);
+  }, [orderRef]);
 
   // Smooth live progress animation along active route while in transit
   useEffect(() => {
@@ -106,6 +123,16 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
     return `~${data.etaMinutes} mins (${data.remainingDistanceKm.toFixed(1)} km left)`;
   }, [data, isHyperlocal]);
 
+  const gpsFreshnessLabel = useMemo(() => {
+    if (!data?.lastLocationUpdatedAt) return '';
+    const ts = Date.parse(data.lastLocationUpdatedAt);
+    if (Number.isNaN(ts)) return '';
+    const diffSec = Math.max(0, Math.round((nowMs - ts) / 1000));
+    if (diffSec < 60) return `${diffSec}s ago`;
+    const mins = Math.floor(diffSec / 60);
+    return `${mins}m ago`;
+  }, [data?.lastLocationUpdatedAt, nowMs]);
+
   const effectiveRiderPos = useMemo(() => {
     if (!data) return null;
     const fallbackLabel = isHyperlocal ? 'Delivery Rider' : 'Courier Hub';
@@ -116,6 +143,10 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
         lng: data.riderLng,
         label: data.deliveryBoyName || fallbackLabel,
         etaMinutes: etaChip,
+        accuracyMeters: data.riderAccuracyMeters,
+        speedKmh: data.riderSpeedKmh,
+        headingDeg: data.riderHeadingDeg,
+        isLiveGps: Boolean(data.gpsLiveActive),
       };
     }
     if (data.stage === 'taken' || data.stage === 'picked') {
@@ -131,6 +162,7 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
         lng: pt.lng,
         label: data.deliveryBoyName || (isHyperlocal ? 'Rider En Route' : 'Transit En Route'),
         etaMinutes: etaChip,
+        isLiveGps: false,
       };
     }
     return {
@@ -138,8 +170,26 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
       lng: data.riderLng,
       label: data.stage === 'delivered' ? 'Delivered' : data.deliveryBoyName || `At ${data.storeName}`,
       etaMinutes: etaChip,
+      isLiveGps: false,
     };
   }, [data, pulsePhase, isHyperlocal]);
+
+  const handlePinCustomerDropGps = async () => {
+    if (!orderRef) return;
+    setPinningDrop(true);
+    setDropNotice('');
+    setError('');
+    try {
+      const gps = await detectBrowserGps();
+      await updateCustomerDropGps(orderRef, { dropLat: gps.lat, dropLng: gps.lng });
+      await loadTrack();
+      setDropNotice(`Live doorstep GPS locked (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}). Route & ETA updated.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to lock your live GPS drop pin.');
+    } finally {
+      setPinningDrop(false);
+    }
+  };
 
   const stageIdx = useMemo(() => {
     if (!data) return 0;
@@ -239,9 +289,46 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
               </div>
             )}
 
-            {/* Geoapify Real-Time Route Map */}
+            {/* Geo Maps Real-Time GPS & Route Map */}
             {data ? (
               <div className="p-4 sm:p-5 space-y-4">
+                <div className="px-3.5 py-2.5 border border-[#E7E3DC] bg-[#FAF9F7] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="inline-flex items-center gap-2">
+                    <Radio
+                      className={`w-4 h-4 ${
+                        data.gpsLiveActive
+                          ? 'text-[#16A34A] animate-pulse'
+                          : data.lastLocationUpdatedAt
+                            ? 'text-[#D97706]'
+                            : 'text-[#8A8178]'
+                      }`}
+                    />
+                    <span className="font-semibold text-[#171514]">
+                      {data.gpsLiveActive
+                        ? 'Real-Time Rider GPS Signal Active'
+                        : data.lastLocationUpdatedAt
+                          ? 'Last GPS Checkpoint Recorded'
+                          : 'Awaiting Live Rider GPS Broadcast'}
+                    </span>
+                    {gpsFreshnessLabel && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]">
+                        Updated {gpsFreshnessLabel}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#57524C]">
+                    {typeof data.riderSpeedKmh === 'number' && data.riderSpeedKmh > 0 && (
+                      <span>{Math.round(data.riderSpeedKmh)} km/h</span>
+                    )}
+                    {typeof data.riderAccuracyMeters === 'number' && data.riderAccuracyMeters > 0 && (
+                      <span>±{Math.round(data.riderAccuracyMeters)}m accuracy</span>
+                    )}
+                    {data.gpsTrail && data.gpsTrail.length > 0 && (
+                      <span>{data.gpsTrail.length} GPS fixes</span>
+                    )}
+                  </div>
+                </div>
+
                 <div className="border border-[#E7E3DC] overflow-hidden relative">
                   <GeoapifyMap
                     centerLat={data.dropLat}
@@ -249,6 +336,8 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     hasBuyerCoords={true}
                     buyerLabel={data.shippingCity || 'Drop'}
                     routePath={data.waypoints}
+                    remainingRoutePath={data.remainingWaypoints}
+                    gpsTrailPath={data.gpsTrail}
                     riderPosition={effectiveRiderPos}
                     isCourierRoute={!isHyperlocal}
                     initialZoom={13}
@@ -268,11 +357,15 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     <span className="inline-flex flex-wrap items-center gap-3">
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#047857] inline-block" />
-                        Seller Pickup
+                        Pickup
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A] inline-block" />
+                        GPS Trail
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#EA580C] inline-block" />
-                        {isHyperlocal ? 'Rider Live' : 'Courier Transit'}
+                        {isHyperlocal ? 'Rider Live GPS' : 'Courier Transit'}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#9E1B32] inline-block" />
@@ -280,8 +373,12 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                       </span>
                     </span>
                     <span className="font-mono">
-                      Total Route: {Number(data.distanceKm || 0).toFixed(1)} km ·{' '}
-                      {data.routeSource === 'geoapify_routing' ? 'Geoapify Road Path' : 'Live Path'}
+                      Remaining: {Number(data.remainingDistanceKm || 0).toFixed(1)} km ·{' '}
+                      {data.routeSource === 'google_maps_directions'
+                        ? 'Google Maps Directions'
+                        : data.routeSource === 'geoapify_routing'
+                          ? 'Geoapify Road Path'
+                          : 'Live Backend Path'}
                     </span>
                   </div>
                 </div>
@@ -334,11 +431,24 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     )}
                   </div>
 
-                  <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1">
-                    <p className="font-semibold text-[#171514] inline-flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#9E1B32]" />
-                      Drop Location &amp; ETA
-                    </p>
+                  <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-[#171514] inline-flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#9E1B32]" />
+                        Drop Location &amp; ETA
+                      </p>
+                      {data.stage !== 'delivered' && data.dispatchId && (
+                        <button
+                          type="button"
+                          disabled={pinningDrop}
+                          onClick={() => void handlePinCustomerDropGps()}
+                          className="px-2 py-1 border border-[#DCD5CA] hover:border-[#171514] bg-white text-[10px] font-semibold text-[#171514] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                        >
+                          <LocateFixed className="w-3 h-3 text-[#9E1B32]" />
+                          <span>{pinningDrop ? 'Pinning...' : 'Pin My GPS'}</span>
+                        </button>
+                      )}
+                    </div>
                     <p className="text-[#4A453F]">
                       {data.shippingAddress}, {data.shippingCity} {data.shippingPostalCode}
                     </p>
@@ -355,6 +465,9 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                         </>
                       )}
                     </p>
+                    {dropNotice && (
+                      <p className="text-[11px] text-[#047857] font-medium">{dropNotice}</p>
+                    )}
                   </div>
                 </div>
               </div>

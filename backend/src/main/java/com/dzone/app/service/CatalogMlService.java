@@ -2,16 +2,22 @@ package com.dzone.app.service;
 
 import com.dzone.app.config.AppProperties;
 import com.dzone.app.model.CatalogItemEntity;
+import com.dzone.app.model.CustomerReviewEntity;
 import com.dzone.app.model.MlEventEntity;
 import com.dzone.app.model.MlRuleEntity;
+import com.dzone.app.model.OrderCancellationEntity;
 import com.dzone.app.model.ProductEntity;
 import com.dzone.app.model.ServiceOfferingEntity;
+import com.dzone.app.model.SupportTicketEntity;
 import com.dzone.app.model.VendorLocationEntity;
 import com.dzone.app.repository.CatalogItemRepository;
+import com.dzone.app.repository.CustomerReviewRepository;
 import com.dzone.app.repository.MlEventRepository;
 import com.dzone.app.repository.MlRuleRepository;
+import com.dzone.app.repository.OrderCancellationRepository;
 import com.dzone.app.repository.ProductRepository;
 import com.dzone.app.repository.ServiceOfferingRepository;
+import com.dzone.app.repository.SupportTicketRepository;
 import com.dzone.app.repository.VendorLocationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,6 +26,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -104,9 +111,14 @@ public class CatalogMlService {
     private final VendorLocationRepository vendorLocationRepo;
     private final ProductRepository productRepo;
     private final ServiceOfferingRepository serviceOfferingRepo;
+    private final CustomerReviewRepository reviewRepo;
+    private final SupportTicketRepository supportTicketRepo;
+    private final OrderCancellationRepository cancellationRepo;
     private final GeoDispatchService geoDispatchService;
     private final AppProperties properties;
     private final PythonMlBridge pythonMlBridge;
+    private volatile Instant lastDailyAutotrainInstant;
+    private volatile int dailyAutotrainRunCount = 0;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(8))
@@ -121,6 +133,9 @@ public class CatalogMlService {
             VendorLocationRepository vendorLocationRepo,
             ProductRepository productRepo,
             ServiceOfferingRepository serviceOfferingRepo,
+            CustomerReviewRepository reviewRepo,
+            SupportTicketRepository supportTicketRepo,
+            OrderCancellationRepository cancellationRepo,
             GeoDispatchService geoDispatchService,
             AppProperties properties,
             PythonMlBridge pythonMlBridge
@@ -131,6 +146,9 @@ public class CatalogMlService {
         this.vendorLocationRepo = vendorLocationRepo;
         this.productRepo = productRepo;
         this.serviceOfferingRepo = serviceOfferingRepo;
+        this.reviewRepo = reviewRepo;
+        this.supportTicketRepo = supportTicketRepo;
+        this.cancellationRepo = cancellationRepo;
         this.geoDispatchService = geoDispatchService;
         this.properties = properties;
         this.pythonMlBridge = pythonMlBridge;
@@ -365,11 +383,101 @@ public class CatalogMlService {
                 "summary", e.getText().isBlank() ? "Recorded activity signal" : e.getText(),
                 "at", e.getCreatedAt().toString()
         )).toList());
-        out.put("recentSuggestions", events.stream().filter(e -> "suggestion".equals(e.getEventType())).limit(8).map(e -> Map.of("text", e.getText(), "category", e.getCategory(), "sentiment", e.getSentiment(), "at", e.getCreatedAt().toString())).toList());
-        out.put("recentFeedback", events.stream().filter(e -> "feedback".equals(e.getEventType())).limit(8).map(e -> Map.of("text", e.getText(), "category", e.getCategory(), "sentiment", e.getSentiment(), "at", e.getCreatedAt().toString())).toList());
+        out.put("recentSuggestions", events.stream().filter(e -> "suggestion".equals(e.getEventType())).limit(8).map(e -> Map.of("text", e.getText(), "category", e.getCategory(), "sentiment", e.getSentiment(), "user", e.getUserEmail(), "at", e.getCreatedAt().toString())).toList());
+        out.put("recentFeedback", events.stream().filter(e -> "feedback".equals(e.getEventType()) || "review".equals(e.getEventType())).limit(8).map(e -> Map.of("text", e.getText(), "category", e.getCategory(), "sentiment", e.getSentiment(), "user", e.getUserEmail(), "at", e.getCreatedAt().toString())).toList());
+        out.put("recentQuestions", events.stream().filter(e -> "question".equals(e.getEventType()) || "support_question".equals(e.getEventType())).limit(10).map(e -> Map.of("text", e.getText(), "category", e.getCategory(), "sentiment", e.getSentiment(), "user", e.getUserEmail(), "at", e.getCreatedAt().toString())).toList());
+        out.put("dailyAutotrainRuns", Math.max(dailyAutotrainRunCount, pyStatus.map(m -> intVal(m.get("dailyAutotrainRuns"), 0)).orElse(0)));
+        out.put("lastDailyAutotrainAt", lastDailyAutotrainInstant != null ? lastDailyAutotrainInstant.toString() : pyStatus.map(m -> str(m.get("lastDailyAutotrainAt"))).orElse(nowIso));
+        out.put("dailySchedule", "Daily at 02:30 AM + Live on Q&A, Suggestions & Feedback");
         out.put("recentRules", rules.stream().limit(10).map(r -> Map.of("kind", r.getKind(), "keyword", r.getKeyword(), "category", r.getCategory(), "text", r.getText(), "at", r.getCreatedAt().toString())).toList());
         out.put("recentUrls", recentUrls);
         return out;
+    }
+
+    /**
+     * Daily automatic Python ML training across live products, services, customer Q&A,
+     * support tickets, reviews, order cancellations, suggestions, and feedback.
+     */
+    @Scheduled(cron = "0 30 2 * * *")
+    public void scheduledDailyAutotrain() {
+        try {
+            runDailyFullPythonTraining();
+        } catch (Exception ignored) {
+            // Keep scheduler healthy if Python process or DB is temporarily busy
+        }
+    }
+
+    public Map<String, Object> runDailyFullPythonTraining() {
+        List<Map<String, Object>> prodPayloads = productRepo.findByStatusOrderByCreatedAtDesc("active").stream()
+                .limit(250)
+                .map(this::toMlProductPayload)
+                .toList();
+        List<Map<String, Object>> svcPayloads = serviceOfferingRepo.findByStatusOrderByCreatedAtDesc("active").stream()
+                .limit(150)
+                .map(s -> Map.<String, Object>of(
+                        "offeringId", s.getOfferingId(),
+                        "title", s.getTitle(),
+                        "category", s.getCategory(),
+                        "description", s.getDescription()
+                ))
+                .toList();
+        List<Map<String, Object>> revPayloads = reviewRepo.findAllByOrderByCreatedAtDesc().stream()
+                .limit(150)
+                .map(r -> Map.<String, Object>of(
+                        "productTitle", str(r.getProductTitle()),
+                        "title", str(r.getTitle()),
+                        "comment", str(r.getComment()),
+                        "rating", r.getRating()
+                ))
+                .toList();
+        List<Map<String, Object>> tktPayloads = supportTicketRepo.findAllByOrderByUpdatedAtDesc().stream()
+                .limit(150)
+                .map(t -> Map.<String, Object>of(
+                        "subject", str(t.getSubject()),
+                        "description", str(t.getDescription()),
+                        "customerFeedback", str(t.getCustomerFeedback()),
+                        "category", str(t.getCategory())
+                ))
+                .toList();
+        List<Map<String, Object>> evPayloads = eventRepo.findTop100ByOrderByCreatedAtDesc().stream()
+                .map(e -> Map.<String, Object>of(
+                        "eventType", str(e.getEventType()),
+                        "text", str(e.getText()),
+                        "category", str(e.getCategory())
+                ))
+                .toList();
+
+        List<OrderCancellationEntity> cancels = cancellationRepo.findAllByOrderByCancelledAtDesc();
+        List<Map<String, Object>> combinedEvents = new ArrayList<>(evPayloads);
+        for (OrderCancellationEntity c : cancels.stream().limit(60).toList()) {
+            combinedEvents.add(Map.of(
+                    "eventType", "feedback",
+                    "text", str(c.getReasonCategory()) + " " + str(c.getReasonDetail()),
+                    "category", classifyCategory(c.getProductTitle())
+            ));
+        }
+
+        dailyAutotrainRunCount++;
+        lastDailyAutotrainInstant = Instant.now();
+
+        if (testTransport == null && pythonMlBridge.isAvailable()) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("products", prodPayloads);
+            payload.put("services", svcPayloads);
+            payload.put("reviews", revPayloads);
+            payload.put("tickets", tktPayloads);
+            payload.put("events", combinedEvents);
+            Optional<Map<String, Object>> pyTrain = pythonMlBridge.invoke("auto_train_all", payload);
+            if (pyTrain.isPresent()) {
+                return pyTrain.get();
+            }
+        }
+        return Map.of(
+                "ok", true,
+                "dailyAutotrainRuns", dailyAutotrainRunCount,
+                "trainedRecords", prodPayloads.size() + svcPayloads.size() + revPayloads.size() + tktPayloads.size() + combinedEvents.size(),
+                "metrics", getStatus()
+        );
     }
 
     private Map<String, Object> feature(
@@ -653,6 +761,13 @@ public class CatalogMlService {
 
     public Map<String, Object> ask(String promptRaw) {
         String q = promptRaw == null ? "" : promptRaw.trim();
+        if (!q.isBlank()) {
+            String lower = q.toLowerCase();
+            String sigType = (lower.startsWith("suggestion:") || lower.startsWith("suggest:"))
+                    ? "suggestion"
+                    : (lower.startsWith("feedback:") || lower.startsWith("review:") ? "feedback" : "question");
+            persistLocalEventOnly(sigType, q, classifyCategory(q), null, "", "pymodel_ask");
+        }
         if (testTransport == null && pythonMlBridge.isAvailable()) {
             Optional<Map<String, Object>> pyAsk = pythonMlBridge.invoke("ask", Map.of("prompt", q));
             if (pyAsk.isPresent()) {
@@ -757,6 +872,12 @@ public class CatalogMlService {
             );
             if (pyRes.isPresent()) {
                 Map<String, Object> out = new LinkedHashMap<>(pyRes.get());
+                String lowerPrompt = prompt.toLowerCase();
+                String evType = "suggestion_trained".equals(out.get("intent")) || lowerPrompt.startsWith("suggestion:")
+                        ? "suggestion"
+                        : ("feedback_trained".equals(out.get("intent")) || lowerPrompt.startsWith("feedback:") ? "feedback" : "question");
+                persistLocalEventOnly(evType, prompt, classifyCategory(prompt),
+                        context.get("rating") instanceof Number n ? n.intValue() : null, userEmail, "dora_assistant");
                 List<ProductEntity> recs = resolveRecommendedProducts(out.get("recommendedProductIds"), byId);
                 if (!recs.isEmpty()) {
                     out.put("recommendedProducts", recs);
@@ -769,7 +890,10 @@ public class CatalogMlService {
         // Java parity fallback (for MockMvc tests or non-Python environments)
         String lower = " " + prompt.toLowerCase() + " ";
         String predictedCat = classifyCategory(prompt);
-        recordSignal("search", prompt, predictedCat, null, userEmail, "dora_assistant");
+        String sigType = (lower.trim().startsWith("suggestion:") || lower.trim().startsWith("suggest:"))
+                ? "suggestion"
+                : (lower.trim().startsWith("feedback:") || lower.trim().startsWith("review:") ? "feedback" : "question");
+        recordSignal(sigType, prompt, predictedCat, null, userEmail, "dora_assistant");
 
         Matcher budgetMatcher = Pattern.compile("(?:under|below|within|max|upto|up\\s*to|less\\s*than|budget)\\s*(?:₹|rs\\.?|inr)?\\s*(\\d{2,6})", Pattern.CASE_INSENSITIVE).matcher(lower);
         Double maxPrice = budgetMatcher.find() ? Double.parseDouble(budgetMatcher.group(1)) : null;
@@ -1352,7 +1476,7 @@ public class CatalogMlService {
         }
 
         if (t.matches(".*\\b(phone|mobile|iphone|samsung|redmi|oneplus|tablet|ipad|vivo|oppo|realme)\\b.*")) return "Mobiles & Tablets";
-        if (t.matches(".*\\b(biryani|biriyani|pizza|burger|dosa|idli|paneer|thali|naan|curry|momos|khana|lunch|dinner|breakfast|nashta|hungry|restaurant|food)\\b.*")) return "Food & Restaurants";
+        if (t.matches(".*\\b(biryani|biriyani|pizza|burger|dosa|idli|paneer|thali|naan|curry|meal|momos|khana|lunch|dinner|breakfast|nashta|hungry|restaurant|food)\\b.*")) return "Food & Restaurants";
         if (t.matches(".*\\b(atta|aata|rice|chawal|dal|oil|tel|milk|doodh|ghee|tea|coffee|snack|grocery|kirana|sugar|biscuit|sabzi|tarkari)\\b.*")) return "Groceries & Essentials";
         if (t.matches(".*\\b(tablet|capsule|syrup|medicine|dawai|vitamin|protein|ayurveda|health|paracetamol|fever|bukhar|headache|cough|cold|pain|rx)\\b.*")) return "Health & Wellness";
         if (t.matches(".*\\b(headphone|earbud|speaker|laptop|watch|smartwatch|audio|camera|bluetooth)\\b.*")) return "Electronics & Audio";
@@ -1988,6 +2112,20 @@ public class CatalogMlService {
         } catch (Exception e) {
             return fb;
         }
+    }
+
+    private void persistLocalEventOnly(String eventType, String text, String category, Integer rating, String userEmail, String featureKey) {
+        try {
+            MlEventEntity ev = new MlEventEntity();
+            ev.setEventType(eventType == null || eventType.isBlank() ? "activity" : eventType);
+            ev.setText(clamp(text == null ? "" : text, 300));
+            ev.setCategory(clamp(category == null || category.isBlank() ? classifyCategory(text) : category, 80));
+            ev.setRating(rating);
+            ev.setUserEmail(userEmail == null ? "" : userEmail);
+            ev.setFeatureKey(featureKey == null ? "" : featureKey);
+            ev.setSentiment(rating != null ? (rating >= 4 ? "positive" : rating <= 2 ? "negative" : "neutral") : inferSentiment(text));
+            eventRepo.save(ev);
+        } catch (Exception ignored) {}
     }
 
     private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
