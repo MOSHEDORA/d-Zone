@@ -147,10 +147,10 @@ def _default_vision_state() -> Dict[str, Any]:
             ],
         }
     fabric_centroids = {
-        k: {"count": 2, "vec": list(v)} for k, v in DEFAULT_FABRIC_PROTOTYPES.items()
+        k: {"count": 8, "vec": list(v)} for k, v in DEFAULT_FABRIC_PROTOTYPES.items()
     }
     cloth_centroids = {
-        k: {"count": 2, "vec": list(v)} for k, v in DEFAULT_CLOTH_PROTOTYPES.items()
+        k: {"count": 8, "vec": list(v)} for k, v in DEFAULT_CLOTH_PROTOTYPES.items()
     }
     return {
         "engine": "DORA Python 3 Vision HSV + Texture Prototype Classifier",
@@ -731,8 +731,8 @@ def _update_running_centroid(
         return
     entry = centroids.get(clean)
     if entry and isinstance(entry.get("vec"), list) and len(entry["vec"]) == len(new_vec):
-        n = int(entry.get("count") or 1)
-        alpha = max(0.08, 1.0 / (n + 1))
+        n = int(entry.get("count") or 8)
+        alpha = min(0.08, max(0.03, 1.0 / (n + 6)))
         entry["vec"] = [
             round((1.0 - alpha) * float(old) + alpha * float(new_v), 4)
             for old, new_v in zip(entry["vec"], new_vec)
