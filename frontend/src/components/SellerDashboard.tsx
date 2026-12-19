@@ -51,6 +51,7 @@ import { fetchMyVendorKyc, subscribeVendorKycByRole } from '../lib/kycClient';
 import { extractUrlWithPyModel } from '../lib/pyModelClient';
 import {
   advanceOrderStatusBySeller,
+  closeReturnedCancelledOrderBySeller,
   createProductListing,
   increaseProductStock,
   markPayoutSettled,
@@ -192,9 +193,7 @@ function createInitialProductForm(
 
 const NEXT_ORDER_TRANSITION: Partial<Record<OrderStatus, { next: OrderStatus; label: string }>> = {
   placed: { next: 'confirmed', label: 'Confirm Order' },
-  confirmed: { next: 'packed', label: 'Mark Packed' },
-  packed: { next: 'shipped', label: 'Dispatch Shipment' },
-  shipped: { next: 'delivered', label: 'Mark Delivered' },
+  confirmed: { next: 'packed', label: 'Mark Packed → Delivery Boy' },
 };
 
 export function SellerDashboard({
@@ -502,13 +501,19 @@ export function SellerDashboard({
     return map;
   }, [sellerCancellations]);
 
-  // Overlay live Delivery Boy stages (taken -> shipped, delivered -> delivered) immediately
+  // Overlay live Delivery Boy stages immediately (Seller cannot close delivered directly)
   const effectiveOrders = useMemo(() => {
     return sellerOrders.map((ord) => {
       const disp = dispatchByOrderId.get(ord.orderId);
       if (!disp || ord.status === 'cancelled') return ord;
       let status: OrderStatus = ord.status;
-      if (disp.stage === 'delivered') {
+      if (disp.stage === 'closed_cancelled') {
+        status = 'cancelled';
+      } else if (disp.stage === 'returned_to_seller') {
+        status = 'returned_to_seller';
+      } else if (disp.stage === 'returning_to_seller') {
+        status = 'returning_to_seller';
+      } else if (disp.stage === 'delivered') {
         status = 'delivered';
       } else if (disp.stage === 'taken' && (ord.status === 'packed' || ord.status === 'confirmed')) {
         status = 'shipped';
@@ -520,46 +525,6 @@ export function SellerDashboard({
       };
     });
   }, [sellerOrders, dispatchByOrderId]);
-
-  // Auto-sync Firestore order document when Delivery Boy advances a packed order to taken/delivered
-  useEffect(() => {
-    if (!firebaseUser || !sellerStore || sellerOrders.length === 0 || sellerDispatches.length === 0) {
-      return;
-    }
-    for (const ord of sellerOrders) {
-      const disp = dispatchByOrderId.get(ord.orderId);
-      if (!disp || ord.status === 'cancelled' || ord.status === 'delivered') continue;
-
-      if (disp.stage === 'taken' && ord.status === 'packed') {
-        const key = `${ord.orderId}:shipped`;
-        if (!syncedFirestoreRef.current.has(key)) {
-          syncedFirestoreRef.current.add(key);
-          void advanceOrderStatusBySeller(ord, 'shipped', disp.trackingCode).catch(() => {
-            syncedFirestoreRef.current.delete(key);
-          });
-        }
-      } else if (disp.stage === 'delivered') {
-        const key = `${ord.orderId}:delivered`;
-        if (!syncedFirestoreRef.current.has(key)) {
-          syncedFirestoreRef.current.add(key);
-          void (async () => {
-            try {
-              if (ord.status === 'packed') {
-                await advanceOrderStatusBySeller(ord, 'shipped', disp.trackingCode);
-              }
-              await advanceOrderStatusBySeller(
-                { ...ord, status: 'shipped', trackingCode: disp.trackingCode || ord.trackingCode },
-                'delivered',
-                disp.trackingCode
-              );
-            } catch {
-              syncedFirestoreRef.current.delete(key);
-            }
-          })();
-        }
-      }
-    }
-  }, [firebaseUser, sellerStore, sellerOrders, sellerDispatches, dispatchByOrderId]);
 
   const pendingReturnsCount = useMemo(
     () => sellerReturns.filter((r) => r.status !== 'completed' && r.status !== 'rejected').length,
@@ -1233,9 +1198,24 @@ export function SellerDashboard({
       } else {
         onNotify(`Order ${order.orderNumber} updated to ${nextStatus}.`);
       }
-      if (nextStatus === 'packed' || nextStatus === 'shipped' || nextStatus === 'delivered') {
+      if (nextStatus === 'packed') {
         void loadSellerOps();
       }
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleCloseReturnedCancelledOrder = async (order: Order) => {
+    setUpdatingOrderId(order.orderId);
+    try {
+      await closeReturnedCancelledOrderBySeller(order.orderId);
+      onNotify(
+        `Returned parcel verified & order ${order.orderNumber} closed. Inventory stock restored.`
+      );
+      void loadSellerOps();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to close returned order.');
     } finally {
       setUpdatingOrderId(null);
     }
@@ -1959,7 +1939,13 @@ export function SellerDashboard({
                                         ? 'Picked from Seller'
                                         : dispatch.stage === 'taken'
                                           ? 'Taken (Out for Delivery)'
-                                          : 'Delivered to Buyer'
+                                          : dispatch.stage === 'returning_to_seller'
+                                            ? 'Cancelled — Rider bringing parcel back to you'
+                                            : dispatch.stage === 'returned_to_seller'
+                                              ? 'Returned to your store — confirm receipt to close'
+                                              : dispatch.stage === 'closed_cancelled'
+                                                ? 'Cancelled & Closed by Seller'
+                                                : 'Delivered to Buyer by Delivery Boy'
                                   }
                                 />
                               )}
@@ -2014,37 +2000,40 @@ export function SellerDashboard({
                               </motion.button>
                             )}
 
-                            {ord.status === 'packed' && (
+                            {(ord.status === 'packed' || ord.status === 'shipped') && (
                               <>
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.97 }}
-                                  disabled={updatingOrderId === ord.orderId}
-                                  onClick={() => void handleAdvanceOrder(ord, 'delivered')}
-                                  className="gloss-btn min-h-[44px] px-4 py-2 text-xs font-medium bg-[#16A34A] hover:bg-[#15803D] text-white whitespace-nowrap disabled:opacity-60 cursor-pointer"
-                                >
-                                  {updatingOrderId === ord.orderId ? 'Updating...' : 'Mark Delivered'}
-                                </motion.button>
+                                <span className="px-3 py-2 text-[11px] font-medium bg-[#FAF6F0] border border-[#E2DCD2] text-[#4A453F]">
+                                  With Delivery Boy · Only Delivery Boy closes Delivered
+                                </span>
                                 <button
                                   type="button"
                                   onClick={() => setActiveTab('delivery')}
                                   className="min-h-[44px] px-3.5 py-2 text-xs font-medium border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-[#171514] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                                 >
                                   <Bike className="w-3.5 h-3.5 text-[#9E1B32]" />
-                                  <span>Delivery Boy Page</span>
+                                  <span>Delivery Boy Queue</span>
                                 </button>
                               </>
                             )}
 
-                            {ord.status === 'shipped' && (
-                              <button
+                            {ord.status === 'returning_to_seller' && (
+                              <span className="px-3 py-2 text-xs font-medium bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
+                                Cancelled · Delivery Boy bringing parcel back to you
+                              </span>
+                            )}
+
+                            {ord.status === 'returned_to_seller' && (
+                              <motion.button
                                 type="button"
-                                onClick={() => setActiveTab('delivery')}
-                                className="min-h-[44px] px-3.5 py-2 text-xs font-medium border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-[#171514] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                                whileTap={{ scale: 0.97 }}
+                                disabled={updatingOrderId === ord.orderId}
+                                onClick={() => void handleCloseReturnedCancelledOrder(ord)}
+                                className="gloss-btn min-h-[44px] px-4 py-2 text-xs font-medium bg-[#16A34A] hover:bg-[#15803D] text-white whitespace-nowrap disabled:opacity-60 cursor-pointer"
                               >
-                                <Bike className="w-3.5 h-3.5 text-[#9E1B32]" />
-                                <span>Delivery Boy Page</span>
-                              </button>
+                                {updatingOrderId === ord.orderId
+                                  ? 'Closing...'
+                                  : 'Confirm Parcel Received & Close'}
+                              </motion.button>
                             )}
 
                             {(ord.status === 'placed' || ord.status === 'confirmed') && (
@@ -2082,8 +2071,9 @@ export function SellerDashboard({
                     void loadSellerOps();
                   }}
                   onNotify={onNotify}
-                  portalLabel="Seller Delivery Boy Queue"
-                  title="Packed Parcels & Delivery Handover Page"
+                  portalLabel="Seller Delivery Boy Monitor"
+                  title="Packed Parcels & Returned-to-Seller Queue"
+                  mode="seller_monitor"
                 />
               </GlossyViewTransition>
             )}

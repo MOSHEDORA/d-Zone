@@ -87,10 +87,12 @@ const TIMELINE_STEPS: OrderStatus[] = ['placed', 'confirmed', 'packed', 'shipped
 const STATUS_LABELS: Record<OrderStatus, string> = {
   placed: 'Order Placed',
   confirmed: 'Confirmed by Seller',
-  packed: 'Packed · Handed to Delivery Boy',
+  packed: 'Packed · Ready for Delivery Boy',
   shipped: 'Taken · Out for Delivery',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
+  delivered: 'Delivered & Closed',
+  returning_to_seller: 'Cancelled · Returning to Seller',
+  returned_to_seller: 'Returned to Seller · Closing Soon',
+  cancelled: 'Cancelled & Closed',
 };
 
 const ASSISTED_TIMELINE_STEPS: AssistedOrderStatus[] = [
@@ -115,9 +117,11 @@ const RETURN_STATUS_LABELS: Record<ReturnRequestStatus, string> = {
   approved: 'Approved by Seller',
   pickup_scheduled: 'Pickup Scheduled with Delivery Boy',
   picked_up: 'Picked Up by Delivery Boy',
-  replacement_packed: 'Replacement Packed · Ready for Rider',
+  returning_to_seller: 'Delivery Boy Returning Item to Seller',
+  returned_to_seller: 'Returned to Seller · Awaiting Seller Refund Close',
+  replacement_packed: 'Replacement Packed · With Delivery Boy',
   replacement_out_for_delivery: 'Replacement Out for Delivery',
-  completed: 'Completed',
+  completed: 'Closed & Refunded / Completed',
   rejected: 'Declined',
 };
 
@@ -140,6 +144,9 @@ function resolveEffectiveOrderStatus(
 ): OrderStatus {
   if (order.status === 'cancelled' || order.status === 'delivered') return order.status;
   if (!dispatch) return order.status;
+  if (dispatch.stage === 'closed_cancelled') return 'cancelled';
+  if (dispatch.stage === 'returned_to_seller') return 'returned_to_seller';
+  if (dispatch.stage === 'returning_to_seller') return 'returning_to_seller';
   if (dispatch.stage === 'delivered') return 'delivered';
   if (dispatch.stage === 'taken') return 'shipped';
   return order.status;
@@ -405,8 +412,14 @@ export function BuyerAccountView({
       });
       await cancelOrderByBuyer(cancelTarget.orderId);
       setCancellations((prev) => [savedCancel, ...prev.filter((c) => c.orderId !== cancelTarget.orderId)]);
-      onNotify(`Order ${cancelTarget.orderNumber} cancelled. Reason recorded.`);
+      const wasWithRider = cancelTarget.status === 'packed' || cancelTarget.status === 'shipped';
+      onNotify(
+        wasWithRider
+          ? `Order ${cancelTarget.orderNumber} cancelled. Delivery Boy will take the parcel back to Seller to close.`
+          : `Order ${cancelTarget.orderNumber} cancelled. Reason recorded.`
+      );
       setCancelTarget(null);
+      void loadSyncedData();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to cancel order.');
     } finally {
@@ -1022,7 +1035,13 @@ export function BuyerAccountView({
                                           ? `Picked from seller (${formatIsoDate(dispatch.pickedAt)})`
                                           : dispatch.stage === 'taken'
                                             ? `Taken for delivery (${formatIsoDate(dispatch.takenAt)})`
-                                            : `Delivered (${formatIsoDate(dispatch.deliveredAt)})`
+                                            : dispatch.stage === 'returning_to_seller'
+                                              ? 'Cancelled · Delivery Boy taking parcel back to Seller'
+                                              : dispatch.stage === 'returned_to_seller'
+                                                ? 'Returned to Seller · Seller verifying & closing'
+                                                : dispatch.stage === 'closed_cancelled'
+                                                  ? 'Cancelled & Closed by Seller'
+                                                  : `Delivered by Delivery Boy (${formatIsoDate(dispatch.deliveredAt)})`
                                     }
                                   />
                                 )}
@@ -1067,7 +1086,10 @@ export function BuyerAccountView({
                                     </button>
                                   )}
 
-                                  {effectiveStatus === 'placed' && (
+                                  {(effectiveStatus === 'placed' ||
+                                    effectiveStatus === 'confirmed' ||
+                                    effectiveStatus === 'packed' ||
+                                    effectiveStatus === 'shipped') && (
                                     <button
                                       type="button"
                                       onClick={() => setCancelTarget(order)}

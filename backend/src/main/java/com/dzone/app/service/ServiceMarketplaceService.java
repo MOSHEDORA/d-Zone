@@ -182,12 +182,15 @@ public class ServiceMarketplaceService {
 
         double sumRateCard = off.getCostItems().stream().mapToDouble(c -> num(c.get("amount"), 0)).sum();
         double maxRateTask = off.getCostItems().stream().mapToDouble(c -> num(c.get("amount"), 0)).max().orElse(0);
+        double defaultEstMax = Math.max(off.getPrice(), sumRateCard > 0 ? sumRateCard : maxRateTask);
         double estMin = body.containsKey("estimateMin") ? Math.max(0, num(body.get("estimateMin"), off.getPrice())) : off.getEstimateMin();
         double estMax = body.containsKey("estimateMax")
-                ? Math.max(estMin, num(body.get("estimateMax"), Math.max(estMin, sumRateCard > 0 ? sumRateCard : off.getPrice())))
-                : off.getEstimateMax();
+                ? Math.max(estMin, num(body.get("estimateMax"), defaultEstMax))
+                : (off.getEstimateMax() > 0 ? off.getEstimateMax() : defaultEstMax);
         if (estMin <= 0) estMin = off.getPrice();
-        if (estMax < estMin) estMax = Math.max(estMin, maxRateTask);
+        if (estMax < Math.max(estMin, maxRateTask)) {
+            estMax = Math.max(estMin, sumRateCard > 0 ? sumRateCard : maxRateTask);
+        }
         off.setEstimateMin(estMin);
         off.setEstimateMax(estMax);
 

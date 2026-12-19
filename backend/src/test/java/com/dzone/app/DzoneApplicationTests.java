@@ -500,6 +500,40 @@ class DzoneApplicationTests {
                 .andReturn();
         String prodId = mapper.readTree(prodRes.getResponse().getContentAsString()).get("productId").asText();
 
+        // Guest (unauthenticated) must see live product & stock immediately
+        mockMvc.perform(get("/api/store/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.productId=='" + prodId + "')].stock").value(10));
+        mockMvc.perform(get("/api/marketplace/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.productId=='" + prodId + "')].stock").value(10));
+
+        // Create a dedicated Delivery Boy employee user for strict role separation checks
+        String riderEmail = "riderops_" + ts + "@dzone.in";
+        mockMvc.perform(post("/api/store/admin/employees")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "name", "Ravi Rider",
+                                "email", riderEmail,
+                                "phone", "9876501234",
+                                "department", "Logistics & Last Mile",
+                                "roleTitle", "Delivery Boy",
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk());
+        MvcResult riderReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", riderEmail,
+                                "password", "Rider@123",
+                                "displayName", "Ravi Rider",
+                                "accountMode", "employee"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String riderToken = mapper.readTree(riderReg.getResponse().getContentAsString()).get("token").asText();
+
         // 2. Register Buyer & place Order 1 (qty 2 -> stock becomes 8)
         MvcResult buyerReg = mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -565,18 +599,43 @@ class DzoneApplicationTests {
         String dispatchId1 = mapper.readTree(sellerDispRes.getResponse().getContentAsString())
                 .get("dispatches").get(0).get("dispatchId").asText();
 
-        // 4. Seller clicks Delivered directly from 'packed' -> syncs both Order & Dispatch to 'delivered'
+        // 4. Strict role rule: Seller CANNOT mark 'delivered' directly OR advance Delivery Boy dispatch stages (403)
         mockMvc.perform(patch("/api/store/orders/" + orderId1 + "/status")
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("status", "delivered"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("delivered"));
+                .andExpect(status().isForbidden());
 
-        mockMvc.perform(get("/api/delivery/dispatches?scope=seller")
-                        .header("Authorization", "Bearer " + sellerToken))
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId1)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "delivered"))))
+                .andExpect(status().isForbidden());
+
+        // Delivery Boy closes forward order: picked -> taken -> delivered
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId1)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "picked"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId1)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "taken"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId1)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "delivered"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.dispatches[?(@.dispatchId=='" + dispatchId1 + "')].stage").value("delivered"));
+                .andExpect(jsonPath("$.dispatch.stage").value("delivered"));
+
+        mockMvc.perform(get("/api/store/orders?scope=buyer")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.orderId=='" + orderId1 + "')].status").value("delivered"));
 
         // 5. Buyer requests Refund on delivered Order 1 -> duplicate blocked with 409
         MvcResult retRes1 = mockMvc.perform(post("/api/returns")
@@ -609,7 +668,7 @@ class DzoneApplicationTests {
                         ))))
                 .andExpect(status().isConflict());
 
-        // 6. Seller approves & schedules rider pickup -> Delivery Boy completes pickup -> Return auto-completes & restocks (8 + 2 = 10)
+        // 6. Seller schedules rider pickup -> Delivery Boy picks & takes back to Seller -> Seller closes refund & restocks (8 + 2 = 10)
         MvcResult pickupSched = mockMvc.perform(patch("/api/returns/" + retId1)
                         .header("Authorization", "Bearer " + sellerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -625,7 +684,7 @@ class DzoneApplicationTests {
                 .get("dispatch").get("dispatchId").asText();
 
         mockMvc.perform(patch("/api/delivery/dispatches/" + returnDispatchId)
-                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Authorization", "Bearer " + riderToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("stage", "picked"))))
                 .andExpect(status().isOk());
@@ -635,24 +694,136 @@ class DzoneApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.requests[?(@.requestId=='" + retId1 + "')].status").value("picked_up"));
 
+        // Delivery Boy cannot mark a refund pickup 'delivered' to bypass Seller receipt
         mockMvc.perform(patch("/api/delivery/dispatches/" + returnDispatchId)
-                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Authorization", "Bearer " + riderToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("stage", "delivered"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.dispatch.stage").value("delivered"));
+                .andExpect(status().isBadRequest());
 
-        mockMvc.perform(get("/api/returns?scope=buyer")
-                        .header("Authorization", "Bearer " + buyerToken))
+        mockMvc.perform(patch("/api/delivery/dispatches/" + returnDispatchId)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "returning_to_seller"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.requests[?(@.requestId=='" + retId1 + "')].status").value("completed"));
+                .andExpect(jsonPath("$.dispatch.stage").value("returning_to_seller"));
+
+        mockMvc.perform(patch("/api/delivery/dispatches/" + returnDispatchId)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "returned_to_seller"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.stage").value("returned_to_seller"));
+
+        // Pure Delivery Boy CANNOT close refund — only Seller can close after receiving parcel
+        mockMvc.perform(patch("/api/delivery/dispatches/" + returnDispatchId)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "closed_returned"))))
+                .andExpect(status().isForbidden());
+
+        // Seller closes refund after parcel is Returned to Seller
+        mockMvc.perform(patch("/api/returns/" + retId1)
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "status", "completed",
+                                "resolutionNote", "Verified returned kurta, refund settled"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.request.status").value("completed"));
 
         // Verify inventory restocked back to 10
         mockMvc.perform(get("/api/store/products"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.productId=='" + prodId + "')].stock").value(10));
 
-        // 7. Place Order 2 (qty 1 -> stock 9), Seller packs -> Delivery Boy finishes picked/taken/delivered -> Replacement flow
+        // 7. Cancel-in-transit workflow: Order C (qty 1 -> stock 9), Seller packs -> Rider picks -> Buyer cancels -> Rider returns to Seller -> Seller closes cancelled (stock back to 10)
+        mockMvc.perform(post("/api/store/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "productId", prodId,
+                                "size", "M",
+                                "quantity", 1
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult coCancel = mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Asha Nair",
+                                "buyerPhone", "9876543210",
+                                "shippingAddress", "12 MG Road",
+                                "shippingCity", "Bengaluru",
+                                "shippingPostalCode", "560001",
+                                "paymentMethod", "COD"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String cancelOrderId = mapper.readTree(coCancel.getResponse().getContentAsString()).get("orderIds").get(0).asText();
+
+        mockMvc.perform(patch("/api/store/orders/" + cancelOrderId + "/status")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("status", "packed"))))
+                .andExpect(status().isOk());
+
+        MvcResult cancelDispList = mockMvc.perform(get("/api/delivery/dispatches?scope=all")
+                        .header("Authorization", "Bearer " + riderToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String cancelDispatchId = null;
+        for (JsonNode d : mapper.readTree(cancelDispList.getResponse().getContentAsString()).get("dispatches")) {
+            if (cancelOrderId.equals(d.get("orderId").asText())) {
+                cancelDispatchId = d.get("dispatchId").asText();
+                break;
+            }
+        }
+        assertEquals(true, cancelDispatchId != null);
+
+        mockMvc.perform(patch("/api/delivery/dispatches/" + cancelDispatchId)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "picked"))))
+                .andExpect(status().isOk());
+
+        // Buyer cancels packed/picked order -> transitions to returning_to_seller, stock STILL 9 until Seller confirms parcel back
+        mockMvc.perform(post("/api/store/orders/" + cancelOrderId + "/cancel")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("returning_to_seller"));
+
+        mockMvc.perform(get("/api/store/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.productId=='" + prodId + "')].stock").value(9));
+
+        // Delivery Boy brings cancelled parcel back to Seller -> returned_to_seller; Delivery Boy CANNOT close
+        mockMvc.perform(patch("/api/delivery/dispatches/" + cancelDispatchId)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "returned_to_seller"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.stage").value("returned_to_seller"));
+
+        mockMvc.perform(patch("/api/delivery/dispatches/" + cancelDispatchId)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "closed_cancelled"))))
+                .andExpect(status().isForbidden());
+
+        // Seller confirms parcel back & closes cancelled order -> status 'cancelled', stock restored to 10
+        mockMvc.perform(post("/api/store/orders/" + cancelOrderId + "/close-return")
+                        .header("Authorization", "Bearer " + sellerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("cancelled"));
+
+        mockMvc.perform(get("/api/store/products"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.productId=='" + prodId + "')].stock").value(10));
+
+        // 8. Place Order 2 (qty 1 -> stock 9), Seller packs -> Delivery Boy finishes picked/taken/delivered -> Replacement flow
         mockMvc.perform(post("/api/store/cart")
                         .header("Authorization", "Bearer " + buyerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -1925,5 +2096,105 @@ class DzoneApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.dailyAutotrainRuns").isNumber())
                 .andExpect(jsonPath("$.recentSuggestions[0].text").exists());
+    }
+
+    @Test
+    void perServiceRateCardAndTaskBookingWorks() throws Exception {
+        String proEmail = "ratepro_" + System.currentTimeMillis() + "@dzone.in";
+        MvcResult regPro = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", proEmail,
+                                "password", "Secret@123",
+                                "displayName", "Rate Card Electrician",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String proToken = mapper.readTree(regPro.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(put("/api/services/providers/me")
+                        .header("Authorization", "Bearer " + proToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("businessName", "Sparky Home Electricals"),
+                                Map.entry("ownerName", "Rate Card Electrician"),
+                                Map.entry("categories", java.util.List.of("Electrician, Plumber & Carpenter")),
+                                Map.entry("city", "Bengaluru"),
+                                Map.entry("areaName", "Indiranagar"),
+                                Map.entry("postalCode", "560038"),
+                                Map.entry("lat", 12.9784),
+                                Map.entry("lng", 77.6408),
+                                Map.entry("hasCoords", true),
+                                Map.entry("radiusKm", 15),
+                                Map.entry("experienceYears", 5),
+                                Map.entry("isOnline", true)
+                        ))))
+                .andExpect(status().isOk());
+
+        java.util.List<Map<String, Object>> tasks = java.util.List.of(
+                Map.of("label", "Checking / Inspection", "amount", 50),
+                Map.of("label", "Fixing Fan", "amount", 0),
+                Map.of("label", "Fixing Light", "amount", 100)
+        );
+        MvcResult offRes = mockMvc.perform(post("/api/services/offerings")
+                        .header("Authorization", "Bearer " + proToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("category", "Electrician, Plumber & Carpenter"),
+                                Map.entry("title", "Electrical Per-Task Rate Card"),
+                                Map.entry("description", "Checking 50rs, Fixing Fan 0rs, Fixing Light 100rs"),
+                                Map.entry("durationMins", 45),
+                                Map.entry("pricingUnit", "Per Service"),
+                                Map.entry("costItems", tasks),
+                                Map.entry("warrantyDays", 15),
+                                Map.entry("stock", 10)
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.price").value(0.0))
+                .andExpect(jsonPath("$.estimateMax").value(150.0))
+                .andExpect(jsonPath("$.costItems.length()").value(3))
+                .andReturn();
+        String offeringId = mapper.readTree(offRes.getResponse().getContentAsString()).get("offeringId").asText();
+
+        String buyerEmail = "taskbuyer_" + System.currentTimeMillis() + "@dzone.in";
+        MvcResult regBuyer = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", buyerEmail,
+                                "password", "Secret@123",
+                                "displayName", "Task Buyer",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String buyerToken = mapper.readTree(regBuyer.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/services/bookings")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("buyerName", "Task Buyer"),
+                                Map.entry("buyerPhone", "9876501234"),
+                                Map.entry("serviceAddress", "100ft Rd, Indiranagar"),
+                                Map.entry("city", "Bengaluru"),
+                                Map.entry("postalCode", "560038"),
+                                Map.entry("lat", 12.9784),
+                                Map.entry("lng", 77.6408),
+                                Map.entry("hasCoords", true),
+                                Map.entry("category", "Electrician, Plumber & Carpenter"),
+                                Map.entry("serviceTitle", "Electrical Per-Task Rate Card"),
+                                Map.entry("packageId", offeringId),
+                                Map.entry("durationMins", 45),
+                                Map.entry("selectedTasks", java.util.List.of(
+                                        Map.of("label", "Fixing Fan", "amount", 0),
+                                        Map.of("label", "Fixing Light", "amount", 100),
+                                        Map.of("label", "Checking / Inspection", "amount", 50)
+                                )),
+                                Map.entry("paymentMethod", "COD")
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.booking.price").value(150.0))
+                .andExpect(jsonPath("$.booking.selectedTasks.length()").value(3));
     }
 }

@@ -460,6 +460,12 @@ export async function cancelOrderByBuyer(orderId: string): Promise<void> {
   });
 }
 
+export async function closeReturnedCancelledOrderBySeller(orderId: string): Promise<Order> {
+  return apiFetch<Order>(`/api/store/orders/${encodeURIComponent(orderId)}/close-return`, {
+    method: 'POST',
+  });
+}
+
 export async function requestSellerPayout(
   _sellerId: string,
   amount: number,

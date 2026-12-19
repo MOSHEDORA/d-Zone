@@ -19,9 +19,11 @@ const STATUS_LABELS: Record<ReturnRequestStatus, string> = {
   approved: 'Approved',
   pickup_scheduled: 'Pickup Sent to Delivery Boy',
   picked_up: 'Picked Up by Rider',
+  returning_to_seller: 'Rider Bringing Return to You',
+  returned_to_seller: 'Returned to Seller · Ready to Close',
   replacement_packed: 'Replacement Packed · With Rider',
   replacement_out_for_delivery: 'Replacement Out for Delivery',
-  completed: 'Completed',
+  completed: 'Closed & Completed',
   rejected: 'Declined',
 };
 
@@ -62,9 +64,9 @@ export function SellerReturnsTab({
         nextStatus === 'pickup_scheduled'
           ? `${reqItem.requestNumber} approved & return pickup routed to Delivery Boy.`
           : nextStatus === 'replacement_packed'
-            ? `Replacement ${reqItem.requestNumber} packed & routed to Delivery Boy for customer delivery!`
+            ? `Replacement ${reqItem.requestNumber} packed & routed to Delivery Boy (Delivery Boy will mark delivered).`
             : nextStatus === 'completed'
-              ? `${reqItem.requestNumber} marked completed.`
+              ? `${reqItem.requestNumber} verified & closed — refund settled & stock restored.`
               : `${reqItem.requestNumber} updated to ${STATUS_LABELS[nextStatus]}.`;
       onNotify(msg);
     } catch (err) {
@@ -233,17 +235,41 @@ export function SellerReturnsTab({
                               <Bike className="w-3.5 h-3.5 shrink-0" />
                               <span>Approve &amp; Send Rider Pickup</span>
                             </button>
-                            {item.type === 'refund' && (
-                              <button
-                                type="button"
-                                disabled={busyId === item.requestId}
-                                onClick={() => void handleTransition(item, 'completed')}
-                                className="gloss-btn flex-1 min-h-[40px] px-3 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                                <span>Approve &amp; Refund Now</span>
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              disabled={busyId === item.requestId}
+                              onClick={() => void handleTransition(item, 'rejected')}
+                              className="min-h-[40px] px-3 border border-[#DCD5CA] text-[#DC2626] hover:border-[#DC2626] text-xs font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Decline</span>
+                            </button>
+                          </>
+                        )}
+
+                        {item.type === 'refund' &&
+                          (item.status === 'approved' ||
+                            item.status === 'pickup_scheduled' ||
+                            item.status === 'picked_up' ||
+                            item.status === 'returning_to_seller') && (
+                            <div className="w-full px-3 py-2 bg-[#FFFBEB] border border-[#FDE68A] text-[11px] text-[#92400E] leading-relaxed">
+                              With Delivery Boy — waiting for rider to pick up item and bring it back
+                              to you (<strong>Returned to Seller</strong>) before you can close the
+                              refund.
+                            </div>
+                          )}
+
+                        {item.type === 'refund' && item.status === 'returned_to_seller' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyId === item.requestId}
+                              onClick={() => void handleTransition(item, 'completed')}
+                              className="gloss-btn flex-1 min-h-[40px] px-3 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Confirm Item Received &amp; Close Refund</span>
+                            </button>
                             <button
                               type="button"
                               disabled={busyId === item.requestId}
@@ -259,7 +285,8 @@ export function SellerReturnsTab({
                         {item.type === 'replacement' &&
                           (item.status === 'approved' ||
                             item.status === 'pickup_scheduled' ||
-                            item.status === 'picked_up') && (
+                            item.status === 'picked_up' ||
+                            item.status === 'returning_to_seller') && (
                             <button
                               type="button"
                               disabled={busyId === item.requestId}
@@ -274,31 +301,23 @@ export function SellerReturnsTab({
                         {item.type === 'replacement' &&
                           (item.status === 'replacement_packed' ||
                             item.status === 'replacement_out_for_delivery') && (
-                            <button
-                              type="button"
-                              disabled={busyId === item.requestId}
-                              onClick={() => void handleTransition(item, 'completed')}
-                              className="gloss-btn flex-1 min-h-[40px] px-3 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Mark Replacement Delivered</span>
-                            </button>
+                            <div className="w-full px-3 py-2 bg-[#F5F2EC] border border-[#E2DCD2] text-[11px] text-[#4A453F] leading-relaxed">
+                              With Delivery Boy — only the Delivery Boy can mark replacement delivered
+                              (or return it to you if cancelled).
+                            </div>
                           )}
 
-                        {item.type === 'refund' &&
-                          (item.status === 'approved' ||
-                            item.status === 'pickup_scheduled' ||
-                            item.status === 'picked_up') && (
-                            <button
-                              type="button"
-                              disabled={busyId === item.requestId}
-                              onClick={() => void handleTransition(item, 'completed')}
-                              className="gloss-btn flex-1 min-h-[40px] px-3 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Mark Refund Completed</span>
-                            </button>
-                          )}
+                        {item.type === 'replacement' && item.status === 'returned_to_seller' && (
+                          <button
+                            type="button"
+                            disabled={busyId === item.requestId}
+                            onClick={() => void handleTransition(item, 'rejected')}
+                            className="gloss-btn flex-1 min-h-[40px] px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Confirm Returned Parcel &amp; Close</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}

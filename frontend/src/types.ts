@@ -87,6 +87,8 @@ export type OrderStatus =
   | 'packed'
   | 'shipped'
   | 'delivered'
+  | 'returning_to_seller'
+  | 'returned_to_seller'
   | 'cancelled';
 
 export type PayoutMethod = 'Bank Transfer' | 'UPI Instant';
@@ -2501,7 +2503,11 @@ export type DeliveryDispatchStage =
   | 'ready_for_pickup'
   | 'picked'
   | 'taken'
-  | 'delivered';
+  | 'delivered'
+  | 'returning_to_seller'
+  | 'returned_to_seller'
+  | 'closed_cancelled'
+  | 'closed_returned';
 
 export type DeliveryDispatchSource = 'marketplace' | 'assisted' | 'replacement' | 'return_pickup';
 
@@ -2620,6 +2626,8 @@ export type ReturnRequestStatus =
   | 'approved'
   | 'pickup_scheduled'
   | 'picked_up'
+  | 'returning_to_seller'
+  | 'returned_to_seller'
   | 'replacement_packed'
   | 'replacement_out_for_delivery'
   | 'completed'

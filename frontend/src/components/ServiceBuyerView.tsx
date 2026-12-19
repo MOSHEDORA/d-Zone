@@ -80,6 +80,7 @@ import {
   type PaymentMethod,
   type ServiceBooking,
   type ServiceCategory,
+  type ServiceCostItem,
   type ServiceOffering,
   type ServiceProviderProfile,
   type UserProfile,
@@ -235,6 +236,7 @@ export function ServiceBuyerView({
 
   // Booking modal state
   const [selectedOffering, setSelectedOffering] = useState<ServiceOffering | null>(null);
+  const [selectedTaskIndices, setSelectedTaskIndices] = useState<number[]>([]);
   const [buyerName, setBuyerName] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
   const [serviceAddress, setServiceAddress] = useState('');
@@ -887,7 +889,29 @@ export function ServiceBuyerView({
     setServiceAddress(
       serviceAddress.trim() || userProfile?.addressLine || areaName.trim() || ''
     );
+    const items = Array.isArray(offering.costItems) ? offering.costItems : [];
+    setSelectedTaskIndices(items.length > 0 ? [0] : []);
     setSelectedOffering(offering);
+  };
+
+  const selectedTasksList = useMemo<ServiceCostItem[]>(() => {
+    if (!selectedOffering || !Array.isArray(selectedOffering.costItems)) return [];
+    return selectedOffering.costItems.filter((_, idx) => selectedTaskIndices.includes(idx));
+  }, [selectedOffering, selectedTaskIndices]);
+
+  const effectiveBookingTotal = useMemo(() => {
+    if (!selectedOffering) return 0;
+    const hasRateCard = Array.isArray(selectedOffering.costItems) && selectedOffering.costItems.length > 0;
+    if (hasRateCard && selectedTasksList.length > 0) {
+      return selectedTasksList.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    }
+    return selectedOffering.price;
+  }, [selectedOffering, selectedTasksList]);
+
+  const toggleBookingTaskIndex = (idx: number) => {
+    setSelectedTaskIndices((prev) =>
+      prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
+    );
   };
 
   const handleConfirmBooking = async (e: FormEvent) => {
@@ -907,18 +931,23 @@ export function ServiceBuyerView({
       setBookingError('Enter complete service address, city, and PIN code.');
       return;
     }
+    const hasRateCard = Array.isArray(selectedOffering.costItems) && selectedOffering.costItems.length > 0;
+    if (hasRateCard && selectedTasksList.length === 0) {
+      setBookingError('Select at least one service from the rate card above.');
+      return;
+    }
 
     setSubmitting(true);
     try {
       let verifiedReceipt: VerifiedPaymentReceipt | null = null;
-      if (paymentMethod === 'UPI' || paymentMethod === 'CARD') {
+      if (effectiveBookingTotal > 0 && (paymentMethod === 'UPI' || paymentMethod === 'CARD')) {
         setPaymentStageLabel(
           paymentMethod === 'UPI'
             ? 'Opening Real-Time UPI Checkout...'
             : 'Opening Secure Card Checkout...'
         );
         verifiedReceipt = await processRealtimePayment({
-          amountInr: selectedOffering.price,
+          amountInr: effectiveBookingTotal,
           method: paymentMethod,
           purpose: 'service_booking',
           description: `${selectedOffering.title} (${scheduledDate})`,
@@ -929,6 +958,10 @@ export function ServiceBuyerView({
       }
 
       setPaymentStageLabel('Notifying Nearby Pros...');
+      const taskSummaryText =
+        selectedTasksList.length > 0
+          ? `${scheduledDate} · ${selectedTasksList.map((t) => `${t.label} (₹${t.amount})`).join(', ')}`
+          : `${scheduledDate} · ${scheduledSlot}`;
       const result = await createServiceBookingWithAlerts({
         buyerId: firebaseUser.uid,
         buyerName,
@@ -944,7 +977,8 @@ export function ServiceBuyerView({
         packageId: selectedOffering.offeringId,
         offeringProviderId: selectedOffering.providerId,
         durationMins: selectedOffering.durationMins,
-        price: selectedOffering.price,
+        price: effectiveBookingTotal,
+        selectedTasks: selectedTasksList,
         paymentMethod,
         scheduledDate,
         scheduledSlot,
@@ -961,8 +995,8 @@ export function ServiceBuyerView({
         referenceNumber: result.bookingNumber,
         category: selectedOffering.category,
         title: selectedOffering.title,
-        itemSummary: `${scheduledDate} · ${scheduledSlot}`,
-        amount: selectedOffering.price,
+        itemSummary: taskSummaryText,
+        amount: effectiveBookingTotal,
         paymentMethod,
         preferredVendorId: selectedOffering.providerId,
         buyerName,
@@ -1753,14 +1787,19 @@ export function ServiceBuyerView({
                                 </div>
                                 {Array.isArray(svc.costItems) && svc.costItems.length > 0 && (
                                   <div className="flex flex-wrap gap-1">
-                                    {svc.costItems.slice(0, 3).map((ci, ciIdx) => (
+                                    {svc.costItems.slice(0, 4).map((ci, ciIdx) => (
                                       <span
                                         key={`${svc.offeringId}-ci-${ciIdx}`}
                                         className="px-1.5 py-0.5 bg-white border border-[#E7E3DC] text-[#57524C] text-[10px]"
                                       >
-                                        {ci.label}: {formatINR(ci.amount)}
+                                        {ci.label}: {ci.amount === 0 ? '₹0 (Free)' : formatINR(ci.amount)}
                                       </span>
                                     ))}
+                                    {svc.costItems.length > 4 && (
+                                      <span className="px-1.5 py-0.5 text-[10px] text-[#9E1B32] font-medium">
+                                        +{svc.costItems.length - 4} more
+                                      </span>
+                                    )}
                                   </div>
                                 )}
                                 {svc.estimateNote && (
@@ -1893,6 +1932,18 @@ export function ServiceBuyerView({
                         <h3 className="text-lg font-semibold text-[#171514] mt-1">
                           {b.serviceTitle}
                         </h3>
+                        {Array.isArray(b.selectedTasks) && b.selectedTasks.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {b.selectedTasks.map((t, tIdx) => (
+                              <span
+                                key={`${b.bookingId}-bt-${tIdx}`}
+                                className="px-2 py-0.5 rounded bg-[#FAF6F0] border border-[#E7E3DC] text-[11px] font-medium text-[#171514]"
+                              >
+                                {t.label}: {t.amount === 0 ? '₹0' : formatINR(t.amount)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         <p className="text-xs text-[#5C564E] mt-1">
                           {b.scheduledDate} · {b.scheduledSlot} · {b.serviceAddress}, {b.city} -{' '}
                           {b.postalCode}
@@ -1970,7 +2021,7 @@ export function ServiceBuyerView({
                             {formatINR(b.estimatedTotalMin || b.price)}–
                             {formatINR(b.estimatedTotalMax || b.price)}
                           </p>
-                          {b.quotedEstimateAmount && b.quotedEstimateAmount > 0 && (
+                          {typeof b.quotedEstimateAmount === 'number' && b.quotedEstimateAmount > 0 && (
                             <p className="text-[11px] text-[#9E1B32] font-semibold">
                               Technician Final Quote: {formatINR(b.quotedEstimateAmount)}{' '}
                               {b.estimateStatus === 'approved' ? '(Approved)' : '(Pending Approval)'}
@@ -2283,36 +2334,61 @@ export function ServiceBuyerView({
                     )}
                 </div>
 
-                {/* Transparent Cost & Estimation Summary before booking */}
-                <div className="p-3.5 rounded-lg bg-[#FAF9F7] border border-[#E7E3DC] space-y-1.5 text-xs">
+                {/* Interactive Per-Service Rate Card Selection + Breakdown */}
+                <div className="p-3.5 rounded-lg bg-[#FAF9F7] border border-[#E7E3DC] space-y-2 text-xs">
                   <div className="flex items-center justify-between font-semibold text-[#171514]">
-                    <span>Cost Breakdown &amp; Price Estimation</span>
-                    <span className="font-mono text-[#9E1B32]">
-                      Est {formatINR(selectedOffering.estimateMin || selectedOffering.price)}–
-                      {formatINR(selectedOffering.estimateMax || selectedOffering.price)}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-[#4A453F]">
-                    <span>Visiting Fee: {formatINR(selectedOffering.visitingCharge || 0)}</span>
                     <span>
-                      Service Charge:{' '}
-                      {formatINR(selectedOffering.serviceCharge || selectedOffering.price)}
+                      {Array.isArray(selectedOffering.costItems) &&
+                      selectedOffering.costItems.length > 0
+                        ? 'Select Services Needed (Rate Card)'
+                        : 'Cost Breakdown & Price Estimation'}
                     </span>
-                    {selectedOffering.pricingUnit && <span>Unit: {selectedOffering.pricingUnit}</span>}
+                    <span className="font-mono text-[#9E1B32]">
+                      Total: {effectiveBookingTotal === 0 ? '₹0' : formatINR(effectiveBookingTotal)}
+                    </span>
                   </div>
+
                   {Array.isArray(selectedOffering.costItems) &&
-                    selectedOffering.costItems.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {selectedOffering.costItems.map((ci, idx) => (
-                          <span
-                            key={`modal-ci-${idx}`}
-                            className="px-2 py-0.5 bg-white border border-[#E7E3DC] text-[10px] text-[#4A453F]"
+                  selectedOffering.costItems.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {selectedOffering.costItems.map((ci, idx) => {
+                        const checked = selectedTaskIndices.includes(idx);
+                        return (
+                          <label
+                            key={`modal-task-${idx}`}
+                            className={`flex items-center justify-between gap-3 px-3 py-2 rounded-md border cursor-pointer transition-colors ${
+                              checked
+                                ? 'bg-[#FFF7ED] border-[#9E1B32] text-[#171514]'
+                                : 'bg-white border-[#E7E3DC] text-[#4A453F] hover:border-[#171514]'
+                            }`}
                           >
-                            {ci.label}: {formatINR(ci.amount)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleBookingTaskIndex(idx)}
+                                className="accent-[#9E1B32] w-4 h-4 shrink-0"
+                              />
+                              <span className="font-medium truncate">{ci.label}</span>
+                            </span>
+                            <span className="font-mono font-semibold shrink-0 text-[#171514]">
+                              {ci.amount === 0 ? '₹0 (Free)' : formatINR(ci.amount)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-[#4A453F]">
+                      <span>Visiting Fee: {formatINR(selectedOffering.visitingCharge || 0)}</span>
+                      <span>
+                        Service Charge:{' '}
+                        {formatINR(selectedOffering.serviceCharge || selectedOffering.price)}
+                      </span>
+                      {selectedOffering.pricingUnit && <span>Unit: {selectedOffering.pricingUnit}</span>}
+                    </div>
+                  )}
+
                   {selectedOffering.estimateNote && (
                     <p className="text-[11px] text-[#6A625A]">{selectedOffering.estimateNote}</p>
                   )}
@@ -2354,9 +2430,9 @@ export function ServiceBuyerView({
                   >
                     {submitting
                       ? paymentStageLabel || 'Notifying Nearby Pros...'
-                      : paymentMethod === 'COD'
-                        ? `Confirm & Alert Pros · ${formatINR(selectedOffering.price)}`
-                        : `Pay ${formatINR(selectedOffering.price)} via ${paymentMethod} & Book`}
+                      : effectiveBookingTotal === 0 || paymentMethod === 'COD'
+                        ? `Confirm & Alert Pros · ${effectiveBookingTotal === 0 ? '₹0' : formatINR(effectiveBookingTotal)}`
+                        : `Pay ${formatINR(effectiveBookingTotal)} via ${paymentMethod} & Book`}
                   </button>
                 </div>
               </form>

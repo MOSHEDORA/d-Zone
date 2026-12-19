@@ -213,6 +213,11 @@ public class StoreController {
         return storeService.cancelOrderByBuyer(authHelper.requirePrincipal(), orderId);
     }
 
+    @PostMapping("/orders/{orderId}/close-return")
+    public OrderEntity closeReturnedCancelledOrder(@PathVariable String orderId) {
+        return storeService.closeReturnedCancelledOrder(authHelper.requirePrincipal(), orderId);
+    }
+
     // ---- Payouts ----
     @GetMapping("/payouts")
     public List<PayoutEntity> listPayouts(@RequestParam(defaultValue = "seller") String scope) {

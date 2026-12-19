@@ -8,6 +8,7 @@ import com.dzone.app.service.CatalogMlService;
 import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
 import com.dzone.app.service.ServiceMarketplaceService;
+import com.dzone.app.service.StoreService;
 import com.dzone.app.verticals.shared.VerticalAppSupportService;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +38,7 @@ public class CommerceOpsController {
     private final RealtimeEventService sse;
     private final VerticalAppSupportService verticalAppSupportService;
     private final CatalogMlService catalogMlService;
+    private final StoreService storeService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
 
     private static boolean isValidCoord(double lat, double lng) {
@@ -62,7 +64,8 @@ public class CommerceOpsController {
             GeoDispatchService geoDispatchService,
             RealtimeEventService sse,
             VerticalAppSupportService verticalAppSupportService,
-            CatalogMlService catalogMlService
+            CatalogMlService catalogMlService,
+            StoreService storeService
     ) {
         this.authHelper = authHelper;
         this.dispatchRepo = dispatchRepo;
@@ -79,6 +82,7 @@ public class CommerceOpsController {
         this.sse = sse;
         this.verticalAppSupportService = verticalAppSupportService;
         this.catalogMlService = catalogMlService;
+        this.storeService = storeService;
     }
 
     // ==================== DELIVERY DISPATCHES ====================
@@ -166,26 +170,74 @@ public class CommerceOpsController {
         boolean isStaff = access.isAdmin() || access.isEmployee();
         boolean isOwningSeller = !d.getSellerId().isBlank() && d.getSellerId().equals(p.uid());
         if (!isStaff && !isOwningSeller) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned staff or the store seller can update delivery dispatches.");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned Delivery Boy staff or the store seller can access this dispatch.");
         }
 
+        String prevStage = strOr(d.getStage(), "ready_for_pickup").toLowerCase();
         String stage = strOr(body.get("stage"), "picked").toLowerCase();
-        if (!Set.of("ready_for_pickup", "picked", "taken", "delivered").contains(stage)) {
+        if (!Set.of(
+                "ready_for_pickup",
+                "picked",
+                "taken",
+                "delivered",
+                "returning_to_seller",
+                "returned_to_seller",
+                "closed_cancelled",
+                "closed_returned"
+        ).contains(stage)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid dispatch stage: " + stage);
+        }
+
+        String src = strOr(d.getSourceType(), "marketplace");
+        boolean isSellerClosingStage = "closed_cancelled".equals(stage) || "closed_returned".equals(stage);
+        if (isSellerClosingStage) {
+            if (!isOwningSeller && !access.isAdmin()) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Only the seller can confirm parcel receipt and close a cancelled or returned order."
+                );
+            }
+            if (!"returned_to_seller".equals(prevStage)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Delivery Boy must mark Returned to Seller before the seller can close this order."
+                );
+            }
+        } else {
+            if (!isStaff) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Packed orders go to the Delivery Boy queue. Only the Delivery Boy can pick, deliver, or return parcels to the seller."
+                );
+            }
+            if ("closed_cancelled".equals(prevStage) || "closed_returned".equals(prevStage)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This parcel is already closed by the seller.");
+            }
+            if ("return_pickup".equals(src) && ("taken".equals(stage) || "delivered".equals(stage))) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Refund pickups must be brought back to the Seller (returning_to_seller -> returned_to_seller); only the Seller can close & complete the refund."
+                );
+            }
+            if ("returning_to_seller".equals(stage) && "delivered".equals(prevStage) && !"return_pickup".equals(src)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivered orders cannot be marked cancelled-in-transit. Use Refund / Replacement instead.");
+            }
         }
 
         Instant now = Instant.now();
         d.setStage(stage);
         String actorName = p.displayName().isBlank() ? p.email() : p.displayName();
-        d.setDeliveryBoyEmail(clamp(p.email(), 160));
-        d.setDeliveryBoyName(clamp(actorName, 80));
+        if (!isSellerClosingStage) {
+            d.setDeliveryBoyEmail(clamp(p.email(), 160));
+            d.setDeliveryBoyName(clamp(actorName, 80));
+        }
         if ("picked".equals(stage) || "taken".equals(stage) || "delivered".equals(stage)) {
             if (d.getPickedAt() == null) d.setPickedAt(now);
         }
         if ("taken".equals(stage) || "delivered".equals(stage)) {
             if (d.getTakenAt() == null) d.setTakenAt(now);
         }
-        if ("delivered".equals(stage) && d.getDeliveredAt() == null) {
+        if (("delivered".equals(stage) || "closed_cancelled".equals(stage) || "closed_returned".equals(stage)) && d.getDeliveredAt() == null) {
             d.setDeliveredAt(now);
         }
         if (body.containsKey("deliveryNote") && body.get("deliveryNote") != null) {
@@ -196,7 +248,6 @@ public class CommerceOpsController {
         }
         populateDispatchCoordinates(d, false);
 
-        String src = strOr(d.getSourceType(), "marketplace");
         if ("marketplace".equals(src)) {
             orderRepo.findById(d.getOrderId()).ifPresent(ord -> {
                 if ("taken".equals(stage) && !"delivered".equals(ord.getStatus()) && !"cancelled".equals(ord.getStatus())) {
@@ -209,6 +260,35 @@ public class CommerceOpsController {
                     if (!d.getTrackingCode().isBlank()) ord.setTrackingCode(clamp(d.getTrackingCode(), 40));
                     orderRepo.save(ord);
                     syncVerticalOrder(ord);
+                } else if ("returning_to_seller".equals(stage) && !"delivered".equals(ord.getStatus()) && !"cancelled".equals(ord.getStatus())) {
+                    ord.setStatus("returning_to_seller");
+                    orderRepo.save(ord);
+                    syncVerticalOrder(ord);
+                    if (cancellationRepo.findByOrderId(ord.getOrderId()).isEmpty()) {
+                        OrderCancellationEntity cancel = new OrderCancellationEntity();
+                        cancel.setCancellationId("can_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
+                        cancel.setOrderId(ord.getOrderId());
+                        cancel.setOrderNumber(clamp(ord.getOrderNumber(), 48));
+                        cancel.setProductId(clamp(ord.getProductId(), 128));
+                        cancel.setProductTitle(clamp(ord.getProductTitle(), 140));
+                        cancel.setSellerId(clamp(ord.getSellerId(), 128));
+                        cancel.setStoreName(clamp(ord.getStoreName(), 80));
+                        cancel.setBuyerId(clamp(ord.getBuyerId(), 128));
+                        cancel.setBuyerName(clamp(ord.getBuyerName(), 80));
+                        cancel.setCancelledBy("delivery");
+                        cancel.setReasonCategory("Cancelled before delivery");
+                        cancel.setReasonDetail(clamp(strOr(d.getDeliveryNote(), "Cancelled during delivery — Delivery Boy returning parcel to seller."), 500));
+                        cancellationRepo.save(cancel);
+                    }
+                } else if ("returned_to_seller".equals(stage) && !"delivered".equals(ord.getStatus()) && !"cancelled".equals(ord.getStatus())) {
+                    ord.setStatus("returned_to_seller");
+                    orderRepo.save(ord);
+                    syncVerticalOrder(ord);
+                } else if ("closed_cancelled".equals(stage) && !"cancelled".equals(ord.getStatus())) {
+                    ord.setStatus("cancelled");
+                    orderRepo.save(ord);
+                    syncVerticalOrder(ord);
+                    storeService.restockProductQuantity(ord.getProductId(), ord.getSize(), ord.getQuantity(), true);
                 }
             });
         } else if ("assisted".equals(src)) {
@@ -221,21 +301,38 @@ public class CommerceOpsController {
                     ao.setStatus("delivered");
                     if (!d.getTrackingCode().isBlank()) ao.setTrackingCode(clamp(d.getTrackingCode(), 40));
                     assistedOrderRepo.save(ao);
+                } else if ("returning_to_seller".equals(stage) || "returned_to_seller".equals(stage)) {
+                    ao.setStatus(stage);
+                    assistedOrderRepo.save(ao);
+                } else if ("closed_cancelled".equals(stage)) {
+                    ao.setStatus("cancelled");
+                    assistedOrderRepo.save(ao);
                 }
             });
         } else if (("return_pickup".equals(src) || "replacement".equals(src)) && !d.getReturnRequestId().isBlank()) {
             returnRepo.findById(d.getReturnRequestId()).ifPresent(ret -> {
                 String prevStatus = ret.getStatus();
                 if ("return_pickup".equals(src)) {
-                    if (("picked".equals(stage) || "taken".equals(stage))
-                            && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                    if ("picked".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
                         ret.setStatus("picked_up");
+                        ret.setUpdatedAt(now);
                         returnRepo.save(ret);
-                    } else if ("delivered".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                    } else if ("returning_to_seller".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("returning_to_seller");
+                        ret.setUpdatedAt(now);
+                        returnRepo.save(ret);
+                    } else if ("returned_to_seller".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("returned_to_seller");
+                        ret.setUpdatedAt(now);
+                        if (ret.getResolutionNote().isBlank()) {
+                            ret.setResolutionNote(clamp("Return item handed back to Seller by " + actorName + ". Awaiting Seller confirmation.", 400));
+                        }
+                        returnRepo.save(ret);
+                    } else if ("closed_returned".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
                         ret.setStatus("completed");
                         ret.setUpdatedAt(now);
                         if (ret.getResolutionNote().isBlank()) {
-                            ret.setResolutionNote(clamp("Return pickup completed by " + actorName + " & settled.", 400));
+                            ret.setResolutionNote(clamp("Returned parcel confirmed by Seller & refund settled to " + ret.getRefundMethod() + ".", 400));
                         }
                         returnRepo.save(ret);
                         applyRefundCompletionEffects(ret);
@@ -244,14 +341,29 @@ public class CommerceOpsController {
                     // replacement dispatch
                     if (("picked".equals(stage) || "taken".equals(stage))
                             && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
-                        ret.setStatus("delivered".equals(stage) ? "completed" : "replacement_out_for_delivery");
+                        ret.setStatus("replacement_out_for_delivery");
+                        ret.setUpdatedAt(now);
                         returnRepo.save(ret);
-                    }
-                    if ("delivered".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                    } else if ("delivered".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
                         ret.setStatus("completed");
                         ret.setUpdatedAt(now);
                         if (ret.getResolutionNote().isBlank()) {
                             ret.setResolutionNote(clamp("Replacement delivered to customer by " + actorName + ".", 400));
+                        }
+                        returnRepo.save(ret);
+                    } else if ("returning_to_seller".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("returning_to_seller");
+                        ret.setUpdatedAt(now);
+                        returnRepo.save(ret);
+                    } else if ("returned_to_seller".equals(stage) && !"completed".equals(prevStatus) && !"rejected".equals(prevStatus)) {
+                        ret.setStatus("returned_to_seller");
+                        ret.setUpdatedAt(now);
+                        returnRepo.save(ret);
+                    } else if ("closed_cancelled".equals(stage) && !"completed".equals(prevStatus)) {
+                        ret.setStatus("rejected");
+                        ret.setUpdatedAt(now);
+                        if (ret.getResolutionNote().isBlank()) {
+                            ret.setResolutionNote(clamp("Cancelled replacement returned to Seller & closed.", 400));
                         }
                         returnRepo.save(ret);
                     }
@@ -481,13 +593,17 @@ public class CommerceOpsController {
         double riderLng = trackEntity.getRiderLng();
         String stage = strOr(trackEntity.getStage(), "placed");
         boolean hasLiveGpsPing = trackEntity.getLastLocationUpdatedAt() != null && isValidCoord(riderLat, riderLng);
+        boolean isTerminalStage = "delivered".equals(stage)
+                || "returned_to_seller".equals(stage)
+                || "closed_cancelled".equals(stage)
+                || "closed_returned".equals(stage);
         boolean gpsLiveActive = hasLiveGpsPing
-                && !"delivered".equals(stage)
+                && !isTerminalStage
                 && trackEntity.getLastLocationUpdatedAt().isAfter(Instant.now().minusSeconds(180));
 
         if (!hasLiveGpsPing && !waypoints.isEmpty()) {
             int idx = switch (stage) {
-                case "picked" -> Math.max(0, (waypoints.size() - 1) / 3);
+                case "picked", "returning_to_seller" -> Math.max(0, (waypoints.size() - 1) / 3);
                 case "taken", "shipped", "out_for_delivery" -> Math.max(1, ((waypoints.size() - 1) * 2) / 3);
                 case "delivered" -> waypoints.size() - 1;
                 default -> 0;
@@ -502,7 +618,7 @@ public class CommerceOpsController {
         int routeEtaFromRider = 0;
         String activeRouteSource = String.valueOf(route.getOrDefault("source", "interpolated_route"));
 
-        if (hasLiveGpsPing && !"delivered".equals(stage) && isValidCoord(trackEntity.getDropLat(), trackEntity.getDropLng())) {
+        if (hasLiveGpsPing && !isTerminalStage && isValidCoord(trackEntity.getDropLat(), trackEntity.getDropLng())) {
             Map<String, Object> remainingRoute = geoDispatchService.getDrivingRoute(
                     riderLat,
                     riderLng,
@@ -892,8 +1008,40 @@ public class CommerceOpsController {
 
         String prevStatus = r.getStatus();
         String status = strOr(body.get("status"), r.getStatus());
-        if (!Set.of("requested", "pickup_scheduled", "picked_up", "replacement_packed", "replacement_out_for_delivery", "completed", "rejected").contains(status)) {
+        if (!Set.of(
+                "requested",
+                "approved",
+                "pickup_scheduled",
+                "picked_up",
+                "returning_to_seller",
+                "returned_to_seller",
+                "replacement_packed",
+                "replacement_out_for_delivery",
+                "completed",
+                "rejected"
+        ).contains(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported return status: " + status);
+        }
+
+        if ("completed".equals(status)) {
+            if (!isOwningSeller && !access.isAdmin()) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Only the seller can close & complete a refund or return after receiving the parcel back."
+                );
+            }
+            if ("refund".equals(r.getType()) && !"returned_to_seller".equals(prevStatus)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Delivery Boy must pick up the item and mark it Returned to Seller before Seller can close the refund."
+                );
+            }
+            if ("replacement".equals(r.getType()) && !"returned_to_seller".equals(prevStatus)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Packed replacement parcels must be marked Delivered by the Delivery Boy."
+                );
+            }
         }
 
         Instant now = Instant.now();
@@ -908,7 +1056,10 @@ public class CommerceOpsController {
             Optional<DeliveryDispatchEntity> existingDispatch = r.getDispatchId().isBlank()
                     ? Optional.empty()
                     : dispatchRepo.findById(r.getDispatchId())
-                            .filter(d -> dispatchSource.equals(d.getSourceType()) && !"delivered".equals(d.getStage()));
+                            .filter(d -> dispatchSource.equals(d.getSourceType())
+                                    && !"delivered".equals(d.getStage())
+                                    && !"closed_returned".equals(d.getStage())
+                                    && !"closed_cancelled".equals(d.getStage()));
 
             if (existingDispatch.isPresent()) {
                 createdDispatch = existingDispatch.get();
@@ -954,10 +1105,25 @@ public class CommerceOpsController {
             if ("completed".equals(status) && !"completed".equals(prevStatus)) {
                 if (r.getResolutionNote().isBlank()) {
                     r.setResolutionNote("refund".equals(r.getType())
-                            ? clamp("Refund completed to " + r.getRefundMethod() + ".", 400)
+                            ? clamp("Returned item received by Seller & refund completed to " + r.getRefundMethod() + ".", 400)
                             : clamp("Replacement fulfilled and completed.", 400));
                 }
+                if (!r.getDispatchId().isBlank()) {
+                    dispatchRepo.findById(r.getDispatchId()).ifPresent(d -> {
+                        d.setStage("closed_returned");
+                        if (d.getDeliveredAt() == null) d.setDeliveredAt(now);
+                        dispatchRepo.save(d);
+                    });
+                }
                 applyRefundCompletionEffects(r);
+            } else if ("rejected".equals(status) && !r.getDispatchId().isBlank()) {
+                dispatchRepo.findById(r.getDispatchId()).ifPresent(d -> {
+                    if (!"delivered".equals(d.getStage()) && !"closed_returned".equals(d.getStage())) {
+                        d.setStage("closed_cancelled");
+                        if (d.getDeliveredAt() == null) d.setDeliveredAt(now);
+                        dispatchRepo.save(d);
+                    }
+                });
             }
         }
 
@@ -973,27 +1139,9 @@ public class CommerceOpsController {
     private void applyRefundCompletionEffects(ReturnRequestEntity ret) {
         if (!"refund".equals(ret.getType())) return;
 
-        // Restock inventory once for marketplace returns
+        // Restock inventory once for marketplace returns (synced to vertical tables too)
         if ("marketplace".equals(ret.getOrderSource()) && !ret.getProductId().isBlank()) {
-            productRepo.findById(ret.getProductId()).ifPresent(prod -> {
-                int addQty = Math.max(1, ret.getQuantity());
-                Map<String, Integer> sizeStock = new LinkedHashMap<>(prod.getSizeStock());
-                String key = ret.getSize();
-                if (!key.isBlank() && sizeStock.containsKey(key)) {
-                    sizeStock.put(key, sizeStock.getOrDefault(key, 0) + addQty);
-                    prod.setSizeStock(sizeStock);
-                }
-                int newStock = Math.max(0, prod.getStock()) + addQty;
-                prod.setStock(newStock);
-                if (newStock > 0) {
-                    prod.setOutOfStockSince(null);
-                }
-                if (newStock > 0 && "out_of_stock".equals(prod.getStatus())) {
-                    prod.setStatus("active");
-                }
-                productRepo.save(prod);
-                sse.publish("products", null);
-            });
+            storeService.restockProductQuantity(ret.getProductId(), ret.getSize(), ret.getQuantity(), false);
         }
 
         // Record finance refund ledger entry idempotently

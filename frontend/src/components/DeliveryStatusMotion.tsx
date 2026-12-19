@@ -14,7 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import type { UserRole } from '../types';
+import type { DeliveryDispatchStage, UserRole } from '../types';
 
 export type StatusTone = 'active' | 'warning' | 'success' | 'danger' | 'neutral';
 export type StatusIconMode = 'truck' | 'bike' | 'package' | 'radar' | 'check' | 'clock' | 'danger' | 'none';
@@ -221,11 +221,26 @@ export function AnimatedStatusBadge({
   const s = (status || '').toLowerCase();
   const resolvedTone: StatusTone =
     tone ||
-    (s === 'delivered' || s === 'completed' || s === 'resolved' || s === 'accepted' || s === 'verified'
+    (s === 'delivered' ||
+    s === 'completed' ||
+    s === 'resolved' ||
+    s === 'accepted' ||
+    s === 'verified' ||
+    s === 'closed_returned'
       ? 'success'
-      : s === 'cancelled' || s === 'rejected' || s === 'declined' || s === 'escalated'
+      : s === 'cancelled' ||
+          s === 'rejected' ||
+          s === 'declined' ||
+          s === 'escalated' ||
+          s === 'closed_cancelled'
         ? 'danger'
-        : s === 'picked' || s === 'searching' || s === 'ready_for_pickup' || s === 'waiting_customer'
+        : s === 'picked' ||
+            s === 'picked_up' ||
+            s === 'searching' ||
+            s === 'ready_for_pickup' ||
+            s === 'waiting_customer' ||
+            s === 'returning_to_seller' ||
+            s === 'returned_to_seller'
           ? 'warning'
           : s === 'shipped' ||
               s === 'taken' ||
@@ -245,7 +260,8 @@ export function AnimatedStatusBadge({
     s === 'taken' ||
     s === 'out_for_delivery' ||
     s === 'en_route' ||
-    s === 'replacement_out_for_delivery';
+    s === 'replacement_out_for_delivery' ||
+    s === 'returning_to_seller';
 
   const isLivePulse =
     resolvedTone === 'active' ||
@@ -448,13 +464,13 @@ export function AnimatedRiderBanner({
   stageText,
   note,
 }: {
-  stage: 'ready_for_pickup' | 'picked' | 'taken' | 'delivered';
+  stage: DeliveryDispatchStage;
   riderName?: string | null;
   stageText: string;
   note?: string | null;
 }) {
-  const isOut = stage === 'taken';
-  const isDone = stage === 'delivered';
+  const isOut = stage === 'taken' || stage === 'returning_to_seller';
+  const isDone = stage === 'delivered' || stage === 'closed_cancelled' || stage === 'closed_returned';
 
   return (
     <motion.div

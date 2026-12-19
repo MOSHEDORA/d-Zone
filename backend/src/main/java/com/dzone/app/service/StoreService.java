@@ -583,8 +583,33 @@ public class StoreService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Terminal orders cannot be modified.");
         }
         String normalizedStatus = str(nextStatus).toLowerCase();
-        if (!Set.of("confirmed", "packed", "shipped", "delivered").contains(normalizedStatus)) {
+        if ("shipped".equals(normalizedStatus) || "delivered".equals(normalizedStatus)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Packed orders go to the Delivery Boy queue. Only the Delivery Boy can mark Delivered or take cancelled parcels back to the seller."
+            );
+        }
+        if (!Set.of("confirmed", "packed", "cancelled").contains(normalizedStatus)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported order status: " + nextStatus);
+        }
+
+        if ("cancelled".equals(normalizedStatus)) {
+            String currentStatus = str(order.getStatus()).toLowerCase();
+            if ("returned_to_seller".equals(currentStatus)) {
+                return closeReturnedCancelledOrder(principal, orderId);
+            }
+            if ("packed".equals(currentStatus) || "shipped".equals(currentStatus)) {
+                return initiateReturnToSellerForCancellation(order, "Seller cancelled after packing — Delivery Boy returning parcel to seller.");
+            }
+            if ("returning_to_seller".equals(currentStatus)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery Boy must mark Returned to Seller before closing this order.");
+            }
+            order.setStatus("cancelled");
+            OrderEntity saved = orderRepo.save(order);
+            syncDedicatedOrder(saved);
+            restockProductQuantity(order.getProductId(), order.getSize(), order.getQuantity(), true);
+            sse.publish("orders", null);
+            return saved;
         }
 
         order.setStatus(normalizedStatus);
@@ -593,13 +618,13 @@ public class StoreService {
                 : (!order.getTrackingCode().isBlank()
                     ? order.getTrackingCode()
                     : "DZX" + order.getOrderNumber().replaceAll("^(DZ|DF|KRN|FOD|MED|SRV|MKT)-", ""));
-        if ("packed".equals(normalizedStatus) || "shipped".equals(normalizedStatus) || "delivered".equals(normalizedStatus)) {
+        if ("packed".equals(normalizedStatus)) {
             order.setTrackingCode(effectiveTracking);
         }
         OrderEntity saved = orderRepo.save(order);
         syncDedicatedOrder(saved);
 
-        if ("packed".equals(normalizedStatus) || "shipped".equals(normalizedStatus) || "delivered".equals(normalizedStatus)) {
+        if ("packed".equals(normalizedStatus)) {
             syncDispatchForMarketplaceOrder(principal, saved, normalizedStatus, effectiveTracking);
         }
 
@@ -655,36 +680,120 @@ public class StoreService {
                 d.setStage("ready_for_pickup");
             }
             if (d.getPackedAt() == null) d.setPackedAt(now);
-        } else if ("shipped".equals(orderStatus)) {
-            if (!"delivered".equals(d.getStage())) {
-                d.setStage("taken");
-                if (d.getPackedAt() == null) d.setPackedAt(now);
-                if (d.getPickedAt() == null) d.setPickedAt(now);
-                if (d.getTakenAt() == null) d.setTakenAt(now);
-                if (d.getDeliveryBoyName().isBlank()) {
-                    String actor = principal.displayName().isBlank() ? order.getStoreName() : principal.displayName();
-                    d.setDeliveryBoyName(clamp(actor + " (Dispatched)", 80));
-                    d.setDeliveryBoyEmail(clamp(principal.email(), 160));
-                }
-            }
-        } else if ("delivered".equals(orderStatus)) {
-            d.setStage("delivered");
-            if (d.getPackedAt() == null) d.setPackedAt(now);
-            if (d.getPickedAt() == null) d.setPickedAt(now);
-            if (d.getTakenAt() == null) d.setTakenAt(now);
-            if (d.getDeliveredAt() == null) d.setDeliveredAt(now);
-            if (d.getDeliveryBoyName().isBlank()) {
-                String actor = principal.displayName().isBlank() ? order.getStoreName() : principal.displayName();
-                d.setDeliveryBoyName(clamp(actor + " (Seller Direct)", 80));
-                d.setDeliveryBoyEmail(clamp(principal.email(), 160));
-            }
-            if (d.getDeliveryNote().isBlank()) {
-                d.setDeliveryNote("Marked delivered by seller");
-            }
         }
 
         dispatchRepo.save(d);
         sse.publish("delivery", null);
+    }
+
+    private OrderEntity initiateReturnToSellerForCancellation(OrderEntity order, String note) {
+        Instant now = Instant.now();
+        order.setStatus("returning_to_seller");
+        OrderEntity saved = orderRepo.save(order);
+        syncDedicatedOrder(saved);
+
+        DeliveryDispatchEntity d = dispatchRepo
+                .findFirstByOrderIdAndSourceType(order.getOrderId(), "marketplace")
+                .orElseGet(() -> {
+                    DeliveryDispatchEntity created = new DeliveryDispatchEntity();
+                    created.setDispatchId(genId("dsp"));
+                    created.setSourceType("marketplace");
+                    created.setOrderId(order.getOrderId());
+                    created.setOrderNumber(order.getOrderNumber());
+                    created.setReturnRequestId("");
+                    created.setSellerId(order.getSellerId());
+                    created.setStoreName(order.getStoreName());
+                    created.setPickupCity(sellerRepo.findById(order.getSellerId())
+                            .map(SellerStoreEntity::getCity)
+                            .filter(c -> !c.isBlank())
+                            .orElse(order.getShippingCity()));
+                    created.setBuyerId(order.getBuyerId());
+                    created.setBuyerName(order.getBuyerName());
+                    created.setBuyerPhone(order.getBuyerPhone());
+                    created.setShippingAddress(order.getShippingAddress());
+                    created.setShippingCity(order.getShippingCity());
+                    created.setShippingPostalCode(order.getShippingPostalCode());
+                    created.setProductId(order.getProductId());
+                    created.setProductTitle(clamp(order.getProductTitle(), 140));
+                    created.setProductImage(order.getProductImage());
+                    created.setItemSummary(clamp(order.getProductTitle() + " (" + order.getSize() + " × " + order.getQuantity() + ")", 240));
+                    created.setPaymentMethod(order.getPaymentMethod());
+                    created.setTotalAmount(order.getTotalAmount());
+                    created.setDeliverySla(order.getDeliverySla().isBlank() ? "Delivery in 2–5 Days" : order.getDeliverySla());
+                    created.setSameDayDelivery(order.isSameDayDelivery());
+                    created.setTrackingCode(order.getTrackingCode());
+                    created.setPackedAt(now);
+                    return created;
+                });
+
+        d.setStage("returning_to_seller");
+        d.setDeliveryNote(clamp(note, 300));
+        dispatchRepo.save(d);
+        sse.publish("orders", null);
+        sse.publish("delivery", null);
+        return saved;
+    }
+
+    @Transactional
+    public OrderEntity closeReturnedCancelledOrder(AuthUserPrincipal principal, String orderId) {
+        OrderEntity order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        if (!order.getSellerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can close a returned cancelled order.");
+        }
+        Optional<DeliveryDispatchEntity> dispOpt = dispatchRepo.findFirstByOrderIdAndSourceType(orderId, "marketplace");
+        boolean dispReturned = dispOpt.map(d -> "returned_to_seller".equals(d.getStage())).orElse(false);
+        if (!"returned_to_seller".equals(order.getStatus()) && !dispReturned) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Delivery Boy must mark the cancelled parcel as Returned to Seller before Seller can close it."
+            );
+        }
+
+        Instant now = Instant.now();
+        order.setStatus("cancelled");
+        OrderEntity saved = orderRepo.save(order);
+        syncDedicatedOrder(saved);
+
+        dispOpt.ifPresent(d -> {
+            d.setStage("closed_cancelled");
+            if (d.getDeliveredAt() == null) d.setDeliveredAt(now);
+            if (d.getDeliveryNote().isBlank()) {
+                d.setDeliveryNote("Parcel received back by Seller & cancelled order closed.");
+            }
+            dispatchRepo.save(d);
+        });
+
+        restockProductQuantity(order.getProductId(), order.getSize(), order.getQuantity(), true);
+        sse.publish("orders", null);
+        sse.publish("delivery", null);
+        return saved;
+    }
+
+    public void restockProductQuantity(String productId, String size, int quantity, boolean decrementSold) {
+        if (productId == null || productId.isBlank()) return;
+        int addQty = Math.max(1, quantity);
+        productRepo.findById(productId).ifPresent(prod -> {
+            int newStock = Math.max(0, prod.getStock()) + addQty;
+            prod.setStock(newStock);
+            if (newStock > 0) {
+                prod.setOutOfStockSince(null);
+                if ("out_of_stock".equals(prod.getStatus())) {
+                    prod.setStatus("active");
+                }
+            }
+            if (decrementSold) {
+                prod.setSoldCount(Math.max(0, prod.getSoldCount() - addQty));
+            }
+            Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
+            if (size != null && !size.isBlank() && ss.containsKey(size)) {
+                ss.put(size, ss.getOrDefault(size, 0) + addQty);
+                prod.setSizeStock(ss);
+            }
+            productRepo.save(prod);
+            verticalRegistryService.syncProductToVerticalTable(prod);
+            sse.publish("products", null);
+        });
     }
 
     @Transactional
@@ -694,31 +803,25 @@ public class StoreService {
         if (!order.getBuyerId().equals(principal.uid())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the buyer can cancel this order.");
         }
-        if (!"placed".equals(order.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only newly placed orders can be cancelled.");
+        String status = str(order.getStatus()).toLowerCase();
+        if ("placed".equals(status) || "confirmed".equals(status)) {
+            order.setStatus("cancelled");
+            OrderEntity saved = orderRepo.save(order);
+            syncDedicatedOrder(saved);
+            restockProductQuantity(order.getProductId(), order.getSize(), order.getQuantity(), true);
+            sse.publish("orders", null);
+            return saved;
         }
-        order.setStatus("cancelled");
-        OrderEntity saved = orderRepo.save(order);
-        syncDedicatedOrder(saved);
-
-        productRepo.findById(order.getProductId()).ifPresent(prod -> {
-            prod.setStock(prod.getStock() + order.getQuantity());
-            if (prod.getStock() > 0) {
-                prod.setOutOfStockSince(null);
-            }
-            prod.setSoldCount(Math.max(0, prod.getSoldCount() - order.getQuantity()));
-            Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
-            if (ss.containsKey(order.getSize())) {
-                ss.put(order.getSize(), ss.get(order.getSize()) + order.getQuantity());
-                prod.setSizeStock(ss);
-            }
-            productRepo.save(prod);
-            verticalRegistryService.syncProductToVerticalTable(prod);
-        });
-
-        sse.publish("orders", null);
-        sse.publish("products", null);
-        return saved;
+        if ("packed".equals(status) || "shipped".equals(status)) {
+            return initiateReturnToSellerForCancellation(
+                    order,
+                    "Buyer cancelled after packing — Delivery Boy returning parcel to seller."
+            );
+        }
+        if ("returning_to_seller".equals(status) || "returned_to_seller".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cancellation return-to-seller is already in progress.");
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivered or closed orders cannot be cancelled. Request a Refund or Replacement instead.");
     }
 
     private void syncDedicatedOrder(OrderEntity saved) {

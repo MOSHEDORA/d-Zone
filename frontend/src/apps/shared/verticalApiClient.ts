@@ -41,11 +41,11 @@ export function createVerticalApiClient(descriptor: VerticalAppDescriptor) {
       tables: { items: string; cart: string; orders: string };
       counts: Record<string, number>;
     }> {
-      return apiFetch(`${base}/health`);
+      return apiFetch(`${base}/health`, {}, false);
     },
 
     async fetchProducts(): Promise<Product[]> {
-      const rows = await apiFetch<Product[]>(`${base}/products`);
+      const rows = await apiFetch<Product[]>(`${base}/products`, {}, false);
       return Array.isArray(rows) ? rows.map(normalizeTimestamps) : [];
     },
 
@@ -55,7 +55,7 @@ export function createVerticalApiClient(descriptor: VerticalAppDescriptor) {
       if (params?.lng != null) qs.set('lng', String(params.lng));
       if (params?.city) qs.set('city', params.city);
       const query = qs.toString();
-      const rows = await apiFetch<Array<Record<string, unknown>>>(`${base}/sellers${query ? `?${query}` : ''}`);
+      const rows = await apiFetch<Array<Record<string, unknown>>>(`${base}/sellers${query ? `?${query}` : ''}`, {}, false);
       return Array.isArray(rows) ? rows : [];
     },
 
