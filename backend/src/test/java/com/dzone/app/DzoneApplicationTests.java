@@ -514,7 +514,7 @@ class DzoneApplicationTests {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
-                                "name", "Ravi Rider",
+                                "fullName", "Ravi Rider",
                                 "email", riderEmail,
                                 "phone", "9876501234",
                                 "department", "Logistics & Last Mile",

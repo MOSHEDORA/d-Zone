@@ -876,13 +876,17 @@ public class StoreService {
                 : new EmployeeEntity();
         if (emp.getEmployeeId() == null) emp.setEmployeeId(genId("emp"));
         if (body.containsKey("fullName")) emp.setFullName(clamp(str(body.get("fullName")), 80));
+        else if (emp.getFullName() == null) emp.setFullName(clamp(str(body.get("name")), 80));
         if (body.containsKey("email")) emp.setEmail(clamp(str(body.get("email")).toLowerCase(), 160));
         if (body.containsKey("phone")) emp.setPhone(clamp(str(body.get("phone")), 24));
         if (body.containsKey("roleTitle")) emp.setRoleTitle(clamp(str(body.get("roleTitle")), 80));
+        else if (emp.getRoleTitle() == null) emp.setRoleTitle("Staff");
         if (body.containsKey("department")) emp.setDepartment(clamp(strOr(body.get("department"), "Operations"), 60));
+        else if (emp.getDepartment() == null) emp.setDepartment("Operations");
         if (body.containsKey("monthlySalary")) emp.setMonthlySalary(Math.max(0, num(body.get("monthlySalary"), 0)));
         if (body.containsKey("status")) emp.setStatus(clamp(strOr(body.get("status"), "active"), 24));
-        if (body.containsKey("joinedDate")) emp.setJoinedDate(clamp(strOr(body.get("joinedDate"), "2026-01-01"), 20));
+        if (body.containsKey("joinedDate")) emp.setJoinedDate(clamp(strOr(body.get("joinedDate"), java.time.LocalDate.now().toString()), 20));
+        else if (emp.getJoinedDate() == null || emp.getJoinedDate().isBlank()) emp.setJoinedDate(java.time.LocalDate.now().toString());
         if (body.containsKey("notes")) emp.setNotes(clamp(str(body.get("notes")), 240));
         EmployeeEntity saved = employeeRepo.save(emp);
         sse.publish("admin", null);

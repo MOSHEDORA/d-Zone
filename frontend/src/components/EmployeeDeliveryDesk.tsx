@@ -806,7 +806,7 @@ export function EmployeeDeliveryDesk({
                               whileTap={{ scale: 0.97 }}
                               disabled={busyId === item.dispatchId}
                               onClick={() => void handleAdvance(item, 'picked')}
-                              className="gloss-btn flex-1 min-h-[42px] px-3.5 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              className="gloss-btn w-full min-h-[42px] px-3.5 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 text-center cursor-pointer disabled:opacity-60"
                             >
                               <PackageCheck className="w-4 h-4 shrink-0" />
                               <span>{busyId === item.dispatchId ? 'Updating...' : '1. Mark Picked'}</span>
@@ -819,7 +819,7 @@ export function EmployeeDeliveryDesk({
                               whileTap={{ scale: 0.97 }}
                               disabled={busyId === item.dispatchId}
                               onClick={() => void handleAdvance(item, 'taken')}
-                              className="gloss-btn flex-1 min-h-[42px] px-3.5 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              className="gloss-btn w-full min-h-[42px] px-3.5 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 text-center cursor-pointer disabled:opacity-60"
                             >
                               <Truck className="w-4 h-4 shrink-0" />
                               <span>
@@ -834,7 +834,7 @@ export function EmployeeDeliveryDesk({
                               whileTap={{ scale: 0.97 }}
                               disabled={busyId === item.dispatchId}
                               onClick={() => void handleAdvance(item, 'delivered')}
-                              className="gloss-btn flex-1 min-h-[42px] px-3.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              className="gloss-btn w-full min-h-[42px] px-3.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 text-center cursor-pointer disabled:opacity-60"
                             >
                               <CheckCircle2 className="w-4 h-4 shrink-0" />
                               <span>
@@ -851,7 +851,7 @@ export function EmployeeDeliveryDesk({
                               whileTap={{ scale: 0.97 }}
                               disabled={busyId === item.dispatchId}
                               onClick={() => void handleAdvance(item, 'returning_to_seller')}
-                              className="min-h-[40px] px-3 border border-[#FCA5A5] bg-white hover:bg-[#FEF2F2] text-[#DC2626] text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              className="w-full min-h-[38px] px-3 border border-[#FCA5A5] bg-white hover:bg-[#FEF2F2] text-[#DC2626] text-xs font-medium inline-flex items-center justify-center gap-1.5 text-center cursor-pointer disabled:opacity-60"
                             >
                               <XCircle className="w-3.5 h-3.5 shrink-0" />
                               <span>Cancelled · Return to Seller</span>
@@ -864,7 +864,7 @@ export function EmployeeDeliveryDesk({
                               whileTap={{ scale: 0.97 }}
                               disabled={busyId === item.dispatchId}
                               onClick={() => void handleAdvance(item, 'returned_to_seller')}
-                              className="gloss-btn flex-1 min-h-[42px] px-3.5 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              className="gloss-btn w-full min-h-[42px] px-3.5 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 text-center cursor-pointer disabled:opacity-60"
                             >
                               <RotateCcw className="w-4 h-4 shrink-0" />
                               <span>
