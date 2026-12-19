@@ -1,7 +1,11 @@
 package com.dzone.app.model;
 
+import com.dzone.app.model.converter.JsonConverters;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 @Entity
 @Table(name = "service_bookings", indexes = {
@@ -113,6 +117,10 @@ public class ServiceBookingEntity {
     @Column(nullable = false)
     private int notifiedCount = 0;
 
+    @Convert(converter = JsonConverters.ObjectListConverter.class)
+    @Column(columnDefinition = "TEXT")
+    private List<Map<String, Object>> selectedTasks = new ArrayList<>();
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -198,6 +206,8 @@ public class ServiceBookingEntity {
     public String getAssignedProviderId() { return assignedProviderId; }
     public void setAssignedProviderId(String assignedProviderId) { this.assignedProviderId = assignedProviderId; }
     public String getAssignedBusinessName() { return assignedBusinessName; }
+    public List<Map<String, Object>> getSelectedTasks() { return selectedTasks == null ? List.of() : selectedTasks; }
+    public void setSelectedTasks(List<Map<String, Object>> selectedTasks) { this.selectedTasks = selectedTasks == null ? new ArrayList<>() : selectedTasks; }
     public void setAssignedBusinessName(String assignedBusinessName) { this.assignedBusinessName = assignedBusinessName; }
     public String getCompletionOtp() { return completionOtp; }
     public void setCompletionOtp(String completionOtp) { this.completionOtp = completionOtp; }

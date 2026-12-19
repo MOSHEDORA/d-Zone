@@ -4,6 +4,7 @@ import {
   type ServiceBooking,
   type ServiceBookingStatus,
   type ServiceCategory,
+  type ServiceCostItem,
   type ServiceMatchReason,
   type ServiceOffering,
   type ServiceProviderProfile,
@@ -324,6 +325,33 @@ export async function toggleServiceOfferingStatus(offering: ServiceOffering): Pr
   });
 }
 
+export async function updateServiceOffering(
+  offeringId: string,
+  input: {
+    category?: ServiceCategory;
+    title?: string;
+    description?: string;
+    durationMins?: number;
+    price?: number;
+    mrp?: number;
+    visitingCharge?: number;
+    serviceCharge?: number;
+    estimateMin?: number;
+    estimateMax?: number;
+    pricingUnit?: string;
+    estimateNote?: string;
+    costItems?: ServiceCostItem[];
+    warrantyDays?: number;
+    stock?: number;
+    status?: 'active' | 'paused';
+  }
+): Promise<ServiceOffering> {
+  return apiFetch<ServiceOffering>(`/api/services/offerings/${encodeURIComponent(offeringId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
 export async function markServiceOfferingOutOfStock(offeringId: string): Promise<void> {
   await apiFetch(`/api/services/offerings/${encodeURIComponent(offeringId)}`, {
     method: 'PATCH',
@@ -375,6 +403,7 @@ export async function createServiceBookingWithAlerts(input: {
   notes: string;
   onlineProviders?: ServiceProviderProfile[];
   preferredProviderId?: string;
+  selectedTasks?: ServiceCostItem[];
 }): Promise<CreateServiceBookingResult> {
   const res = await apiFetch<{ booking: ServiceBooking; alertsSent: number }>(
     '/api/services/bookings',

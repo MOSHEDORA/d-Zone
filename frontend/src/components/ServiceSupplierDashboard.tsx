@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Edit3,
   LocateFixed,
   LogOut,
   MapPin,
@@ -64,6 +65,7 @@ import {
   submitServiceBookingEstimate,
   toggleServiceOfferingStatus,
   toggleServiceProviderOnline,
+  updateServiceOffering,
 } from '../lib/serviceEngine';
 import {
   getServiceOfferingStock,
@@ -194,9 +196,97 @@ export function ServiceSupplierDashboard({
   const [newCostAmount, setNewCostAmount] = useState('');
   const [offWarranty, setOffWarranty] = useState('0');
   const [offStock, setOffStock] = useState('');
+  const [editingOfferingId, setEditingOfferingId] = useState<string | null>(null);
   const [savingOffering, setSavingOffering] = useState(false);
   const [offeringError, setOfferingError] = useState<string | null>(null);
   const [showAgentModal, setShowAgentModal] = useState(false);
+
+  const buildCategoryRateCardPreset = (cat: ServiceCategory): ServiceCostItem[] => {
+    const lc = cat.toLowerCase();
+    if (lc.includes('electrician') || lc.includes('plumber') || lc.includes('carpenter')) {
+      return [
+        { label: 'Checking / Inspection', amount: 50 },
+        { label: 'Fixing Fan (Repair / Check)', amount: 0 },
+        { label: 'Fixing Light / Switch', amount: 100 },
+        { label: 'Tap / Pipe Leak Repair', amount: 150 },
+      ];
+    }
+    if (lc.includes('ac') || lc.includes('appliance') || lc.includes('ro')) {
+      return [
+        { label: 'Checking & Diagnostics', amount: 50 },
+        { label: 'Minor Wiring / Capacitor Fix', amount: 150 },
+        { label: 'Jet Wash / Deep Servicing', amount: 499 },
+        { label: 'Gas Top-Up / Filter Swap', amount: 999 },
+      ];
+    }
+    if (lc.includes('bike') || lc.includes('car') || lc.includes('mechanic')) {
+      return [
+        { label: 'Checking & Fault Scan', amount: 50 },
+        { label: 'Headlight / Indicator Bulb Fix', amount: 100 },
+        { label: 'Puncture / Tyre Patch', amount: 120 },
+        { label: 'Oil & Brake Pad Service', amount: 350 },
+      ];
+    }
+    if (lc.includes('clean') || lc.includes('maid') || lc.includes('laundry')) {
+      return [
+        { label: 'Site Visit / Inspection', amount: 50 },
+        { label: 'Fan / Fixture Dusting', amount: 0 },
+        { label: 'Room / Bathroom Deep Clean', amount: 399 },
+      ];
+    }
+    return [
+      { label: 'Checking / Inspection', amount: 50 },
+      { label: 'Minor Adjustment / Fix', amount: 0 },
+      { label: 'Standard Task Repair', amount: 100 },
+    ];
+  };
+
+  const handleLoadRateCardPreset = () => {
+    const preset = buildCategoryRateCardPreset(offCategory);
+    setOffCostItems(preset);
+    setOffPricingUnit('Per Service');
+    const positives = preset.map((p) => p.amount).filter((a) => a > 0);
+    const minPos = positives.length > 0 ? Math.min(...positives) : 50;
+    const sumAll = preset.reduce((s, p) => s + p.amount, 0);
+    setOffVisitingCharge(String(preset[0]?.amount ?? 50));
+    setOffPrice(String(minPos));
+    setOffMrp(String(Math.max(minPos + 50, sumAll)));
+    setOffEstimateMin(String(minPos));
+    setOffEstimateMax(String(Math.max(minPos, sumAll)));
+    if (!offDuration) setOffDuration('45');
+    if (!offStock) setOffStock('10');
+    if (!offTitle.trim()) setOffTitle(`${offCategory} — Rate Card Menu`);
+    if (!offDescription.trim()) {
+      setOffDescription(
+        `Per-service transparent rate card: ${preset
+          .map((p) => `${p.label} ₹${p.amount}`)
+          .join(', ')}.`
+      );
+    }
+    onNotify(`Loaded per-service rate card preset for ${offCategory}. Edit any task or ₹ amount below!`);
+  };
+
+  const handleStartEditOffering = (o: ServiceOffering) => {
+    setEditingOfferingId(o.offeringId);
+    setOffCategory(o.category);
+    setOffCategorySearch(o.category);
+    setOffTitle(o.title);
+    setOffDescription(o.description);
+    setOffDuration(String(o.durationMins));
+    setOffPrice(String(o.price));
+    setOffMrp(String(o.mrp));
+    setOffVisitingCharge(String(o.visitingCharge ?? 0));
+    setOffServiceCharge(String(o.serviceCharge ?? 0));
+    setOffEstimateMin(String(o.estimateMin ?? o.price));
+    setOffEstimateMax(String(o.estimateMax ?? o.price));
+    setOffPricingUnit(o.pricingUnit || 'Per Service');
+    setOffEstimateNote(o.estimateNote || '');
+    setOffCostItems(Array.isArray(o.costItems) && o.costItems.length > 0 ? o.costItems : []);
+    setOffWarranty(String(o.warrantyDays ?? 0));
+    setOffStock(String(o.stock ?? 10));
+    setOfferingError(null);
+    onNotify(`Editing "${o.title}" — modify tasks or prices on the left and click Save Updated.`);
+  };
 
   // Python Quick-Apply Agent & Category Search state
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -739,12 +829,20 @@ export function ServiceSupplierDashboard({
       setOfferingError('Provide a clear service title (3+ chars) and description (10+ chars).');
       return;
     }
-    const parsedPrice = Number(offPrice);
+    const validCostItems = offCostItems.filter((c) => c.label.trim() && c.amount >= 0);
+    const minFromTasks =
+      validCostItems.length > 0 ? Math.min(...validCostItems.map((c) => c.amount)) : 0;
+    const parsedPrice =
+      offPrice.trim() !== ''
+        ? Number(offPrice)
+        : validCostItems.length > 0
+          ? minFromTasks
+          : Number(offVisitingCharge || 0);
     const parsedMrp = Number(offMrp);
     const parsedDuration = Number(offDuration);
     const parsedStock = Math.floor(Number(offStock));
-    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      setOfferingError('Enter a valid service price.');
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || (parsedPrice === 0 && validCostItems.length === 0)) {
+      setOfferingError('Enter a valid starting price or add at least one service rate-card task.');
       return;
     }
     if (!Number.isFinite(parsedDuration) || parsedDuration < 15 || parsedDuration > 480) {
@@ -764,51 +862,64 @@ export function ServiceSupplierDashboard({
         offServiceCharge.trim() !== ''
           ? Math.max(0, Number(offServiceCharge) || 0)
           : Math.max(0, parsedPrice - parsedVisit);
+      const sumCostTasks = validCostItems.reduce((s, c) => s + (Number(c.amount) || 0), 0);
       const parsedEstMin =
         offEstimateMin.trim() !== '' ? Math.max(parsedPrice, Number(offEstimateMin) || parsedPrice) : parsedPrice;
       const parsedEstMax =
         offEstimateMax.trim() !== ''
           ? Math.max(parsedEstMin, Number(offEstimateMax) || parsedEstMin)
-          : parsedEstMin;
+          : Math.max(parsedEstMin, sumCostTasks);
 
-      const result = await createServiceOffering(providerProfile, {
+      const payload = {
         category: offCategory,
         title: submittedTitle,
         description: offDescription,
         durationMins: parsedDuration,
         price: parsedPrice,
-        mrp: Number.isFinite(parsedMrp) && parsedMrp >= parsedPrice ? parsedMrp : parsedPrice,
+        mrp: Number.isFinite(parsedMrp) && parsedMrp >= parsedPrice ? parsedMrp : Math.max(parsedPrice, parsedEstMax),
         visitingCharge: parsedVisit,
         serviceCharge: parsedSrvCharge,
         estimateMin: parsedEstMin,
         estimateMax: parsedEstMax,
-        pricingUnit: offPricingUnit.trim() || 'Per Visit',
+        pricingUnit: offPricingUnit.trim() || 'Per Service',
         estimateNote: offEstimateNote.trim(),
-        costItems: offCostItems.filter((c) => c.label.trim() && c.amount >= 0),
+        costItems: validCostItems,
         warrantyDays: Math.max(0, Number(offWarranty) || 0),
         stock: parsedStock,
-      });
+      };
+
+      if (editingOfferingId) {
+        await updateServiceOffering(editingOfferingId, payload);
+        setEditingOfferingId(null);
+        onNotify(`Updated "${submittedTitle}" and its per-service rate card (${validCostItems.length} tasks).`);
+      } else {
+        const result = await createServiceOffering(providerProfile, payload);
+        if (result.restocked) {
+          onNotify(
+            `Restocked existing "${submittedTitle}" — available stock increased to ${result.newStock}.`
+          );
+        } else {
+          onNotify(
+            `Published "${submittedTitle}" with ${validCostItems.length} per-service rate card task${validCostItems.length === 1 ? '' : 's'}!`
+          );
+        }
+      }
       setOffTitle('');
       setOffDescription('');
       setOffPrice('');
       setOffMrp('');
-      setOffVisitingCharge('149');
+      setOffVisitingCharge('50');
       setOffServiceCharge('');
       setOffEstimateMin('');
       setOffEstimateMax('');
       setOffEstimateNote('');
-      setOffCostItems([{ label: 'Doorstep Inspection & Diagnostics', amount: 149 }]);
+      setOffCostItems([
+        { label: 'Checking / Inspection', amount: 50 },
+        { label: 'Fixing Fan', amount: 0 },
+        { label: 'Fixing Light', amount: 100 },
+      ]);
       setOffDuration('');
       setOffStock('');
-      if (result.restocked) {
-        onNotify(
-          `Restocked existing "${submittedTitle}" — available stock increased to ${result.newStock}.`
-        );
-      } else {
-        onNotify(
-          `Published "${submittedTitle}" live with ${result.newStock} in stock!`
-        );
-      }
     } catch (err) {
       setOfferingError(formatAuthError(err));
     } finally {
@@ -1840,6 +1951,18 @@ export function ServiceSupplierDashboard({
                       />
                     </div>
                     <h3 className="text-lg font-semibold text-[#171514] mt-1">{job.serviceTitle}</h3>
+                    {Array.isArray(job.selectedTasks) && job.selectedTasks.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {job.selectedTasks.map((t, tIdx) => (
+                          <span
+                            key={`${job.bookingId}-task-${tIdx}`}
+                            className="px-2 py-0.5 text-[11px] font-medium bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412]"
+                          >
+                            {t.label}: {t.amount === 0 ? '₹0 (Free)' : formatINR(t.amount)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <p className="text-xs text-[#57524C] mt-1">
                       Slot: <strong>{job.scheduledDate}</strong> · {job.scheduledSlot} ·{' '}
                       {job.durationMins} min
@@ -2190,14 +2313,15 @@ export function ServiceSupplierDashboard({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#4A453F] mb-1">Price (₹)</label>
+                <label className="block text-xs font-medium text-[#4A453F] mb-1">
+                  Starting / Base Price (₹)
+                </label>
                 <input
                   type="number"
-                  min={1}
-                  required
+                  min={0}
                   value={offPrice}
                   onChange={(e) => setOffPrice(e.target.value)}
-                  placeholder="Enter price"
+                  placeholder="0 or auto from tasks"
                   className="w-full min-h-[42px] px-3 border border-[#DCD5CA] text-sm font-mono tabular-nums"
                 />
               </div>
@@ -2205,34 +2329,47 @@ export function ServiceSupplierDashboard({
                 <label className="block text-xs font-medium text-[#4A453F] mb-1">MRP (₹)</label>
                 <input
                   type="number"
-                  min={1}
-                  required
+                  min={0}
                   value={offMrp}
                   onChange={(e) => setOffMrp(e.target.value)}
-                  placeholder="Enter MRP"
+                  placeholder="Optional MRP"
                   className="w-full min-h-[42px] px-3 border border-[#DCD5CA] text-sm font-mono tabular-nums"
                 />
               </div>
             </div>
 
-            {/* Cost Breakdown, Service Charges & Price Estimation Builder */}
+            {/* Per-Service Rate Card, Service Charges & Price Estimation Builder */}
             <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#171514]">
-                  Service Cost, Charges &amp; Price Estimation
-                </p>
-                <select
-                  aria-label="Pricing unit"
-                  value={offPricingUnit}
-                  onChange={(e) => setOffPricingUnit(e.target.value)}
-                  className="min-h-[32px] px-2 bg-white border border-[#DCD5CA] text-[11px] font-medium"
-                >
-                  {['Per Visit', 'Per Hour', 'Per Appliance', 'Per Sq Ft', 'Per Day'].map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <p className="text-xs font-semibold text-[#171514]">
+                    Sell by Individual Service (Rate Card Menu)
+                  </p>
+                  <p className="text-[11px] text-[#6A625A]">
+                    Set exact task rates (e.g. Checking ₹50, Fixing Fan ₹0, Fixing Light ₹100) so buyers pick what they need.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleLoadRateCardPreset}
+                    className="min-h-[32px] px-2.5 bg-[#171514] hover:bg-[#9E1B32] text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    + Load Rate Card Preset
+                  </button>
+                  <select
+                    aria-label="Pricing unit"
+                    value={offPricingUnit}
+                    onChange={(e) => setOffPricingUnit(e.target.value)}
+                    className="min-h-[32px] px-2 bg-white border border-[#DCD5CA] text-[11px] font-medium"
+                  >
+                    {['Per Service', 'Per Visit', 'Per Hour', 'Per Appliance', 'Per Sq Ft', 'Per Day'].map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -2292,23 +2429,48 @@ export function ServiceSupplierDashboard({
 
               <div className="space-y-1.5">
                 <p className="text-[11px] font-medium text-[#4A453F]">
-                  Itemized Charges &amp; Parts Estimate Lines
+                  Per-Service Tasks &amp; Prices (Customers select checkboxes from this list)
                 </p>
                 {offCostItems.map((ci, idx) => (
                   <div
                     key={`${ci.label}-${idx}`}
                     className="flex items-center justify-between gap-2 bg-white border border-[#E7E3DC] px-2.5 py-1.5 text-xs"
                   >
-                    <span className="truncate text-[#171514]">{ci.label}</span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono font-semibold">{formatINR(ci.amount)}</span>
+                    <input
+                      type="text"
+                      value={ci.label}
+                      maxLength={80}
+                      onChange={(e) =>
+                        setOffCostItems((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item))
+                        )
+                      }
+                      aria-label={`Service task ${idx + 1} name`}
+                      className="flex-1 min-w-0 px-1.5 py-0.5 border border-transparent focus:border-[#DCD5CA] text-[#171514] text-xs"
+                    />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] text-[#6A625A]">₹</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={ci.amount}
+                        onChange={(e) =>
+                          setOffCostItems((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, amount: Math.max(0, Number(e.target.value) || 0) } : item
+                            )
+                          )
+                        }
+                        aria-label={`Service task ${idx + 1} price`}
+                        className="w-16 px-1.5 py-0.5 border border-[#DCD5CA] text-right font-mono font-semibold text-xs"
+                      />
                       <button
                         type="button"
                         onClick={() =>
                           setOffCostItems((prev) => prev.filter((_, i) => i !== idx))
                         }
                         className="text-[#8A8178] hover:text-[#DC2626] cursor-pointer"
-                        aria-label="Remove cost line"
+                        aria-label="Remove service task"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -2320,7 +2482,7 @@ export function ServiceSupplierDashboard({
                     type="text"
                     value={newCostLabel}
                     onChange={(e) => setNewCostLabel(e.target.value)}
-                    placeholder="e.g. Gas Top-Up / Spare Filter"
+                    placeholder="e.g. Fixing Fan / Fixing Light / Checking"
                     className="flex-1 min-h-[34px] px-2.5 bg-white border border-[#DCD5CA] text-xs"
                   />
                   <input
@@ -2335,7 +2497,7 @@ export function ServiceSupplierDashboard({
                     type="button"
                     onClick={() => {
                       const lbl = newCostLabel.trim();
-                      const amt = Math.max(0, Number(newCostAmount) || 0);
+                      const amt = newCostAmount.trim() === '' ? 0 : Math.max(0, Number(newCostAmount) || 0);
                       if (!lbl) return;
                       setOffCostItems((prev) => [...prev, { label: lbl, amount: amt }]);
                       setNewCostLabel('');
@@ -2343,7 +2505,7 @@ export function ServiceSupplierDashboard({
                     }}
                     className="min-h-[34px] px-2.5 border border-[#171514] bg-white hover:bg-[#171514] hover:text-white text-[11px] font-medium cursor-pointer"
                   >
-                    + Add
+                    + Add Task
                   </button>
                 </div>
               </div>
@@ -2410,13 +2572,39 @@ export function ServiceSupplierDashboard({
               </p>
             )}
 
-            <button
-              type="submit"
-              disabled={savingOffering}
-              className="w-full gloss-btn min-h-[44px] bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium cursor-pointer disabled:opacity-60"
-            >
-              {savingOffering ? 'Saving...' : 'Publish / Increase Service Stock'}
-            </button>
+            <div className="flex gap-2">
+              {editingOfferingId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingOfferingId(null);
+                    setOffTitle('');
+                    setOffDescription('');
+                    setOffPrice('');
+                    setOffMrp('');
+                    setOffCostItems([
+                      { label: 'Checking / Inspection', amount: 50 },
+                      { label: 'Fixing Fan', amount: 0 },
+                      { label: 'Fixing Light', amount: 100 },
+                    ]);
+                  }}
+                  className="min-h-[44px] px-4 border border-[#DCD5CA] text-xs font-medium text-[#4A453F] cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={savingOffering}
+                className="flex-1 gloss-btn min-h-[44px] bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium cursor-pointer disabled:opacity-60"
+              >
+                {savingOffering
+                  ? 'Saving...'
+                  : editingOfferingId
+                    ? 'Save Updated Service & Rate Card'
+                    : 'Publish / Increase Service Stock'}
+              </button>
+            </div>
             <p className="text-[11px] text-[#6A625A] leading-relaxed">
               Adding a service with the same title &amp; category increases its existing stock
               automatically instead of creating a duplicate.
@@ -2495,7 +2683,7 @@ export function ServiceSupplierDashboard({
                               key={`${o.offeringId}-ci-${idx}`}
                               className="px-2 py-0.5 text-[10px] bg-[#FAF9F7] border border-[#E7E3DC] text-[#4A453F]"
                             >
-                              {ci.label}: {formatINR(ci.amount)}
+                              {ci.label}: {ci.amount === 0 ? '₹0 (Free)' : formatINR(ci.amount)}
                             </span>
                           ))}
                         </div>
@@ -2503,6 +2691,13 @@ export function ServiceSupplierDashboard({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditOffering(o)}
+                        className="min-h-[38px] px-3 border border-[#DCD5CA] hover:border-[#171514] text-xs font-medium text-[#171514] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
                       <button
                         type="button"
                         onClick={async () => {

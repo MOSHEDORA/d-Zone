@@ -1931,6 +1931,7 @@ export interface ServiceBooking {
   quotedEstimateAmount?: number;
   quotedBreakdownNote?: string;
   estimateStatus?: 'initial' | 'quoted' | 'approved' | string;
+  selectedTasks?: ServiceCostItem[];
   paymentMethod: PaymentMethod;
   scheduledDate: string;
   scheduledSlot: string;

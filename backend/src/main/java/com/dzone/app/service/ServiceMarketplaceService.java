@@ -139,34 +139,10 @@ public class ServiceMarketplaceService {
         if (body.containsKey("description")) off.setDescription(clamp(str(body.get("description")), 500));
         if (body.containsKey("durationMins")) off.setDurationMins(Math.max(15, intVal(body.get("durationMins"), 60)));
 
-        double visitChg = body.containsKey("visitingCharge") ? Math.max(0, num(body.get("visitingCharge"), 0)) : off.getVisitingCharge();
-        double srvChg = body.containsKey("serviceCharge") ? Math.max(0, num(body.get("serviceCharge"), 0)) : off.getServiceCharge();
-        if (body.containsKey("price")) {
-            off.setPrice(Math.max(1, num(body.get("price"), 499)));
-            if (!body.containsKey("serviceCharge") && visitChg >= 0) {
-                srvChg = Math.max(0, off.getPrice() - visitChg);
-            }
-        } else if (visitChg + srvChg > 0) {
-            off.setPrice(visitChg + srvChg);
-        } else if (off.getPrice() <= 0) {
-            off.setPrice(499);
-        }
-        off.setVisitingCharge(visitChg);
-        off.setServiceCharge(srvChg);
-
-        double estMin = body.containsKey("estimateMin") ? Math.max(0, num(body.get("estimateMin"), off.getPrice())) : off.getEstimateMin();
-        double estMax = body.containsKey("estimateMax") ? Math.max(estMin, num(body.get("estimateMax"), Math.max(estMin, off.getPrice()))) : off.getEstimateMax();
-        if (estMin <= 0) estMin = off.getPrice();
-        if (estMax < estMin) estMax = estMin;
-        off.setEstimateMin(estMin);
-        off.setEstimateMax(estMax);
-
-        if (body.containsKey("pricingUnit")) off.setPricingUnit(clamp(strOr(body.get("pricingUnit"), "Per Visit"), 40));
-        if (body.containsKey("estimateNote")) off.setEstimateNote(clamp(str(body.get("estimateNote")), 300));
         if (body.get("costItems") instanceof List<?> rawItems) {
             List<Map<String, Object>> cleaned = new ArrayList<>();
             for (Object entryObj : rawItems) {
-                if (cleaned.size() >= 10) break;
+                if (cleaned.size() >= 25) break;
                 if (entryObj instanceof Map<?, ?> m) {
                     String label = clamp(str(m.get("label")), 80);
                     double amt = Math.max(0, num(m.get("amount"), 0));
@@ -182,6 +158,41 @@ public class ServiceMarketplaceService {
             }
             off.setCostItems(cleaned);
         }
+
+        double visitChg = body.containsKey("visitingCharge") ? Math.max(0, num(body.get("visitingCharge"), 0)) : off.getVisitingCharge();
+        double srvChg = body.containsKey("serviceCharge") ? Math.max(0, num(body.get("serviceCharge"), 0)) : off.getServiceCharge();
+        if (body.containsKey("price")) {
+            off.setPrice(Math.max(0, num(body.get("price"), 0)));
+            if (!body.containsKey("serviceCharge") && visitChg >= 0) {
+                srvChg = Math.max(0, off.getPrice() - visitChg);
+            }
+        } else if (!off.getCostItems().isEmpty()) {
+            double minTask = off.getCostItems().stream()
+                    .mapToDouble(c -> num(c.get("amount"), 0))
+                    .min()
+                    .orElse(0);
+            off.setPrice(Math.max(0, minTask));
+        } else if (visitChg + srvChg > 0) {
+            off.setPrice(visitChg + srvChg);
+        } else if (off.getPrice() <= 0) {
+            off.setPrice(499);
+        }
+        off.setVisitingCharge(visitChg);
+        off.setServiceCharge(srvChg);
+
+        double sumRateCard = off.getCostItems().stream().mapToDouble(c -> num(c.get("amount"), 0)).sum();
+        double maxRateTask = off.getCostItems().stream().mapToDouble(c -> num(c.get("amount"), 0)).max().orElse(0);
+        double estMin = body.containsKey("estimateMin") ? Math.max(0, num(body.get("estimateMin"), off.getPrice())) : off.getEstimateMin();
+        double estMax = body.containsKey("estimateMax")
+                ? Math.max(estMin, num(body.get("estimateMax"), Math.max(estMin, sumRateCard > 0 ? sumRateCard : off.getPrice())))
+                : off.getEstimateMax();
+        if (estMin <= 0) estMin = off.getPrice();
+        if (estMax < estMin) estMax = Math.max(estMin, maxRateTask);
+        off.setEstimateMin(estMin);
+        off.setEstimateMax(estMax);
+
+        if (body.containsKey("pricingUnit")) off.setPricingUnit(clamp(strOr(body.get("pricingUnit"), "Per Service"), 40));
+        if (body.containsKey("estimateNote")) off.setEstimateNote(clamp(str(body.get("estimateNote")), 300));
 
         if (body.containsKey("mrp")) off.setMrp(Math.max(off.getPrice(), num(body.get("mrp"), off.getPrice())));
         if (off.getMrp() < off.getPrice()) off.setMrp(off.getPrice());
@@ -203,7 +214,28 @@ public class ServiceMarketplaceService {
         double lat = num(body.get("lat"), 0);
         double lng = num(body.get("lng"), 0);
         boolean hasCoords = Boolean.TRUE.equals(body.get("hasCoords")) || Math.abs(lat) > 0.001;
-        double price = Math.max(1, num(body.get("price"), 499));
+        List<Map<String, Object>> parsedTasks = new ArrayList<>();
+        if (body.get("selectedTasks") instanceof List<?> rawTasks) {
+            for (Object obj : rawTasks) {
+                if (parsedTasks.size() >= 25) break;
+                if (obj instanceof Map<?, ?> m) {
+                    String label = clamp(str(m.get("label")), 80);
+                    double amt = Math.max(0, num(m.get("amount"), 0));
+                    if (!label.isBlank()) {
+                        Map<String, Object> t = new LinkedHashMap<>();
+                        t.put("label", label);
+                        t.put("amount", amt);
+                        parsedTasks.add(t);
+                    }
+                }
+            }
+        }
+        double defaultPrice = parsedTasks.isEmpty()
+                ? Math.max(0, num(body.get("price"), 499))
+                : parsedTasks.stream().mapToDouble(t -> num(t.get("amount"), 0)).sum();
+        double price = body.containsKey("price") && parsedTasks.isEmpty()
+                ? Math.max(0, num(body.get("price"), defaultPrice))
+                : defaultPrice;
         double fee = Math.round(price * properties.getCommerce().getPlatformFeeRate() * 100.0) / 100.0;
         double net = Math.round((price - fee) * 100.0) / 100.0;
 
@@ -232,6 +264,7 @@ public class ServiceMarketplaceService {
         booking.setPrice(price);
         booking.setPlatformFee(fee);
         booking.setProviderNetAmount(net);
+        booking.setSelectedTasks(parsedTasks);
         double visitChg = Math.max(0, num(body.get("visitingCharge"), 0));
         double srvChg = Math.max(0, num(body.get("serviceCharge"), price));
         double estMin = Math.max(0, num(body.get("estimatedTotalMin"), price));
