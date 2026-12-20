@@ -443,7 +443,7 @@ class DzoneApplicationTests {
                                 "tagline", "Authentic Apparel",
                                 "categoryFocus", "Apparel & Fashion",
                                 "registeredCategories", java.util.List.of("Apparel & Fashion"),
-                                "city", "Jaipur",
+                                "city", "Bengaluru",
                                 "gstVerified", false
                         ))))
                 .andExpect(status().isOk());
@@ -1010,9 +1010,9 @@ class DzoneApplicationTests {
                         .content(mapper.writeValueAsString(Map.of(
                                 "businessName", "Karthik HVAC Care",
                                 "ownerName", "Karthik",
-                                "city", "Hyderabad",
-                                "areaName", "Madhapur",
-                                "postalCode", "500081",
+                                "city", "Bengaluru",
+                                "areaName", "Indiranagar",
+                                "postalCode", "560038",
                                 "categories", java.util.List.of("AC & Appliance Repair"),
                                 "isOnline", true
                         ))))
@@ -1069,9 +1069,9 @@ class DzoneApplicationTests {
                         .content(mapper.writeValueAsString(Map.ofEntries(
                                 Map.entry("buyerName", "Divya Menon"),
                                 Map.entry("buyerPhone", "9988776655"),
-                                Map.entry("serviceAddress", "Flat 302, Jubilee Enclave"),
-                                Map.entry("city", "Hyderabad"),
-                                Map.entry("postalCode", "500081"),
+                                Map.entry("serviceAddress", "Flat 302, Indiranagar 100ft Rd"),
+                                Map.entry("city", "Bengaluru"),
+                                Map.entry("postalCode", "560038"),
                                 Map.entry("category", "AC & Appliance Repair"),
                                 Map.entry("serviceTitle", "Split AC Jet Pump + PCB Diagnostics"),
                                 Map.entry("packageId", offeringId),
@@ -2196,5 +2196,470 @@ class DzoneApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.booking.price").value(150.0))
                 .andExpect(jsonPath("$.booking.selectedTasks.length()").value(3));
+    }
+
+    @Test
+    void kakinadaToBengaluruIntercityHubAndPartnerWebhookEndToEnd() throws Exception {
+        long ts = System.currentTimeMillis();
+
+        // 1. Register Seller in Kakinada, KYC verify, create product (stock 5)
+        MvcResult sellerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "kakisel_" + ts + "@dzone.in",
+                                "password", "Seller@123",
+                                "displayName", "Godavari Silk House",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sellerToken = mapper.readTree(sellerReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(put("/api/store/seller/store")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "storeName", "Godavari Silk House",
+                                "tagline", "Kakinada Handloom Heritage",
+                                "categoryFocus", "Apparel & Fashion",
+                                "registeredCategories", java.util.List.of("Apparel & Fashion"),
+                                "city", "Kakinada",
+                                "gstVerified", false
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult kycRes = mockMvc.perform(post("/api/kyc/submit")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "vendorRole", "seller",
+                                "businessName", "Godavari Silk House",
+                                "legalName", "Sita Devi",
+                                "proofType", "PAN Card",
+                                "proofNumber", "ABCPD1234K",
+                                "documentFileName", "pan.png",
+                                "documentMimeType", "image/png",
+                                "documentDataUrl", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String kycId = mapper.readTree(kycRes.getResponse().getContentAsString()).get("record").get("kycId").asText();
+
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(patch("/api/kyc/" + kycId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("decision", "verified"))))
+                .andExpect(status().isOk());
+
+        MvcResult prodRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Kakinada Uppada Silk Saree",
+                                "brand", "Godavari Silk House",
+                                "category", "Apparel & Fashion",
+                                "subCategory", "Sarees",
+                                "description", "Pure handloom Uppada pattu",
+                                "price", 4500,
+                                "mrp", 6000,
+                                "sizeStock", Map.of("Free Size", 5),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String prodId = mapper.readTree(prodRes.getResponse().getContentAsString()).get("productId").asText();
+
+        // Create Delivery Boy in Kakinada
+        String riderEmail = "kakirider_" + ts + "@dzone.in";
+        mockMvc.perform(post("/api/store/admin/employees")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "fullName", "Raju Kakinada Rider",
+                                "email", riderEmail,
+                                "phone", "9876543001",
+                                "department", "Logistics & Last Mile",
+                                "roleTitle", "Delivery Boy",
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk());
+        MvcResult riderReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", riderEmail,
+                                "password", "Rider@123",
+                                "displayName", "Raju Kakinada Rider",
+                                "accountMode", "employee"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String riderToken = mapper.readTree(riderReg.getResponse().getContentAsString()).get("token").asText();
+
+        // 2. Customer in Bengaluru places Order 1 & Order 2
+        MvcResult buyerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "blrbuy_" + ts + "@dzone.in",
+                                "password", "Buyer@123",
+                                "displayName", "Karthik Bengaluru",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String buyerToken = mapper.readTree(buyerReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/store/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("productId", prodId, "size", "Free Size", "quantity", 2))))
+                .andExpect(status().isOk());
+
+        MvcResult co = mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Karthik Bengaluru",
+                                "buyerPhone", "9900112233",
+                                "shippingAddress", "42 Indiranagar 100ft Rd",
+                                "shippingCity", "Bengaluru",
+                                "shippingPostalCode", "560038",
+                                "paymentMethod", "UPI"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String orderId1 = mapper.readTree(co.getResponse().getContentAsString()).get("orderIds").get(0).asText();
+
+        // Verify Logistics Partner Catalog endpoint works
+        mockMvc.perform(get("/api/logistics/partners"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.partners[0].name").value("Delhivery"));
+
+        // 3. Seller confirms & packs Order -> auto-classified as "intercity_hub" (Kakinada -> Bengaluru, > 600 km)
+        mockMvc.perform(patch("/api/store/orders/" + orderId1 + "/status")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("status", "confirmed"))))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/store/orders/" + orderId1 + "/status")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("status", "packed"))))
+                .andExpect(status().isOk());
+
+        MvcResult dispRes = mockMvc.perform(get("/api/delivery/dispatches?scope=all")
+                        .header("Authorization", "Bearer " + riderToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatches[?(@.orderId=='" + orderId1 + "')].deliveryMode").value("intercity_hub"))
+                .andReturn();
+        String dispatchId1 = "";
+        for (JsonNode n : mapper.readTree(dispRes.getResponse().getContentAsString()).get("dispatches")) {
+            if (orderId1.equals(n.get("orderId").asText())) {
+                dispatchId1 = n.get("dispatchId").asText();
+                break;
+            }
+        }
+
+        // 4. Local Rider picks up from Seller in Kakinada
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId1)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "picked"))))
+                .andExpect(status().isOk());
+
+        // Strict intercity rule: Local rider CANNOT mark "taken" or "delivered" directly across cities (400)
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId1)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "taken"))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/api/delivery/dispatches/" + dispatchId1)
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("stage", "delivered"))))
+                .andExpect(status().isBadRequest());
+
+        // 5. Local Rider hands parcel to Blue Dart Origin Hub in Kakinada with AWB Tracking ID
+        String awb = "BDXKAK" + ts;
+        mockMvc.perform(post("/api/logistics/dispatches/" + dispatchId1 + "/handover-hub")
+                        .header("Authorization", "Bearer " + riderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "courierPartner", "Blue Dart",
+                                "courierTrackingId", awb,
+                                "hubName", "Blue Dart Kakinada Origin Hub"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dispatch.stage").value("handed_to_hub"))
+                .andExpect(jsonPath("$.dispatch.courierPartner").value("Blue Dart"))
+                .andExpect(jsonPath("$.dispatch.courierTrackingId").value(awb));
+
+        // 6. Logistics Partner Webhook pushes Hub-to-Hub progression until Hub marks DELIVERED in Bengaluru
+        mockMvc.perform(post("/api/logistics/webhook/bluedart")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "waybill", awb,
+                                "status", "IN_TRANSIT_TO_DEST_HUB",
+                                "hubName", "Vijayawada Line-Haul",
+                                "city", "Vijayawada"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stage").value("in_transit_hub"));
+
+        mockMvc.perform(post("/api/logistics/webhook/bluedart")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "waybill", awb,
+                                "status", "AT_DEST_HUB",
+                                "hubName", "Blue Dart Bengaluru Hub",
+                                "city", "Bengaluru"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stage").value("at_dest_hub"));
+
+        mockMvc.perform(post("/api/logistics/webhook/bluedart")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "waybill", awb,
+                                "status", "DELIVERED",
+                                "hubName", "Indiranagar Delivery Hub",
+                                "city", "Bengaluru"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stage").value("delivered"));
+
+        // Verify Buyer Realtime Tracking & Order status reflect Blue Dart Hub delivery
+        mockMvc.perform(get("/api/delivery/track/" + orderId1)
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deliveryMode").value("intercity_hub"))
+                .andExpect(jsonPath("$.courierPartner").value("Blue Dart"))
+                .andExpect(jsonPath("$.courierTrackingId").value(awb))
+                .andExpect(jsonPath("$.stage").value("delivered"))
+                .andExpect(jsonPath("$.partnerEvents.length()").value(4));
+
+        mockMvc.perform(get("/api/store/orders?scope=buyer")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.orderId=='" + orderId1 + "')].status").value("delivered"));
+    }
+
+    @Test
+    void adminServiceRegionRestrictionAndExpansionEndToEnd() throws Exception {
+        long ts = System.currentTimeMillis();
+
+        // 1. Anyone from anywhere can open & browse public endpoints + region status
+        mockMvc.perform(get("/api/service-regions/public"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.restrictToConfiguredRegions").value(true))
+                .andExpect(jsonPath("$.activeCities[0]").value("Bengaluru"));
+
+        mockMvc.perform(get("/api/store/products")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/services/offerings")).andExpect(status().isOk());
+
+        // Availability pre-check blocks unexpanded cities and allows configured city (including alias)
+        mockMvc.perform(get("/api/service-regions/check").param("city", "Hyderabad"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.serviceable").value(false))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("We have not expanded to Hyderabad yet")));
+
+        mockMvc.perform(get("/api/service-regions/check").param("city", "Bangalore"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.serviceable").value(true));
+
+        // 2. Register Buyer and create an active product from a Seller
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        MvcResult sellerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "regsel_" + ts + "@dzone.in",
+                                "password", "Seller@123",
+                                "displayName", "Region Test Seller",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sellerToken = mapper.readTree(sellerReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(put("/api/store/seller/store")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "storeName", "Region Test Mart",
+                                "tagline", "Fresh City Groceries",
+                                "categoryFocus", "Groceries & Essentials",
+                                "registeredCategories", java.util.List.of("Groceries & Essentials"),
+                                "city", "Bengaluru",
+                                "gstVerified", false
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult kycRes = mockMvc.perform(post("/api/kyc/submit")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "vendorRole", "seller",
+                                "businessName", "Region Test Mart",
+                                "legalName", "Region Test Seller",
+                                "proofType", "PAN Card",
+                                "proofNumber", "RGXYZ1234K",
+                                "documentFileName", "pan.png",
+                                "documentMimeType", "image/png",
+                                "documentDataUrl", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String kycId = mapper.readTree(kycRes.getResponse().getContentAsString()).get("record").get("kycId").asText();
+        mockMvc.perform(patch("/api/kyc/" + kycId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("decision", "verified"))))
+                .andExpect(status().isOk());
+
+        MvcResult prodRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "City Rollout Coffee Pack",
+                                "brand", "Region Test Mart",
+                                "category", "Groceries & Essentials",
+                                "subCategory", "Beverages",
+                                "description", "Fresh filter coffee",
+                                "price", 340,
+                                "mrp", 400,
+                                "sizeStock", Map.of("500g", 10),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String prodId = mapper.readTree(prodRes.getResponse().getContentAsString()).get("productId").asText();
+
+        MvcResult buyerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "regbuy_" + ts + "@dzone.in",
+                                "password", "Buyer@123",
+                                "displayName", "Region Buyer",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String buyerToken = mapper.readTree(buyerReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/store/cart")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("productId", prodId, "size", "500g", "quantity", 1))))
+                .andExpect(status().isOk());
+
+        // 3. Checkout in Hyderabad fails until Admin adds Hyderabad
+        mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Region Buyer",
+                                "buyerPhone", "9988776655",
+                                "shippingAddress", "10 Banjara Hills",
+                                "shippingCity", "Hyderabad",
+                                "shippingPostalCode", "500034",
+                                "paymentMethod", "COD"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("We have not expanded to Hyderabad yet")));
+
+        // Service booking in Hyderabad also fails until Admin expands
+        mockMvc.perform(post("/api/services/bookings")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Region Buyer",
+                                "buyerPhone", "9988776655",
+                                "serviceAddress", "10 Banjara Hills",
+                                "city", "Hyderabad",
+                                "postalCode", "500034",
+                                "category", "AC & Appliance Repair",
+                                "serviceTitle", "AC Checkup",
+                                "durationMins", 45,
+                                "price", 199,
+                                "paymentMethod", "COD"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.containsString("We have not expanded to Hyderabad yet")));
+
+        // 4. Non-admin cannot change service regions (403)
+        mockMvc.perform(put("/api/service-regions/admin")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("activeCities", java.util.List.of("Bengaluru", "Hyderabad")))))
+                .andExpect(status().isForbidden());
+
+        // 5. Admin adds Hyderabad -> checkout & booking in Hyderabad succeed, while Mumbai is still blocked
+        mockMvc.perform(put("/api/service-regions/admin")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "restrictToConfiguredRegions", true,
+                                "activeCities", java.util.List.of("Bengaluru", "Hyderabad")
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeCities.length()").value(2));
+
+        mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Region Buyer",
+                                "buyerPhone", "9988776655",
+                                "shippingAddress", "10 Banjara Hills",
+                                "shippingCity", "Hyderabad",
+                                "shippingPostalCode", "500034",
+                                "paymentMethod", "COD"
+                        ))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/services/bookings")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Region Buyer",
+                                "buyerPhone", "9988776655",
+                                "serviceAddress", "10 Banjara Hills",
+                                "city", "Hyderabad",
+                                "postalCode", "500034",
+                                "category", "AC & Appliance Repair",
+                                "serviceTitle", "AC Checkup",
+                                "durationMins", 45,
+                                "price", 199,
+                                "paymentMethod", "COD"
+                        ))))
+                .andExpect(status().isOk());
+
+        // Restore default 1-city config ("Bengaluru") cleanly
+        mockMvc.perform(put("/api/service-regions/admin")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "restrictToConfiguredRegions", true,
+                                "activeCities", java.util.List.of("Bengaluru")
+                        ))))
+                .andExpect(status().isOk());
     }
 }

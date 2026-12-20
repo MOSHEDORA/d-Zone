@@ -1,6 +1,9 @@
 import {
+  AlertTriangle,
   Bike,
+  Building2,
   CheckCircle2,
+  Link2,
   MapPin,
   Navigation,
   Package,
@@ -16,7 +19,11 @@ import { motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   dispatchPackedOrderToDelivery,
+  fetchCourierPartners,
+  handoverDispatchToHub,
   pushRiderLiveLocation,
+  sendHubPartnerEvent,
+  syncHubPartnerTracking,
   updateDeliveryDispatchStage,
 } from '../lib/commerceOpsClient';
 import { formatINR } from '../lib/format';
@@ -27,6 +34,8 @@ import {
   type LiveGpsFix,
 } from '../lib/geoDispatchClient';
 import type {
+  CourierPartnerMeta,
+  CourierPartnerScanEvent,
   DeliveryDispatchRecord,
   DeliveryDispatchStage,
   Order,
@@ -49,7 +58,7 @@ interface EmployeeDeliveryDeskProps {
   mode?: 'delivery_boy' | 'seller_monitor';
 }
 
-type StageFilter = 'all' | DeliveryDispatchStage | 'returning' | 'returns';
+type StageFilter = 'all' | DeliveryDispatchStage | 'hub' | 'returning' | 'returns';
 
 const STAGE_STEPS: { id: DeliveryDispatchStage; label: string }[] = [
   { id: 'ready_for_pickup', label: 'Packed' },
@@ -57,6 +66,53 @@ const STAGE_STEPS: { id: DeliveryDispatchStage; label: string }[] = [
   { id: 'taken', label: 'Taken' },
   { id: 'delivered', label: 'Delivered' },
 ];
+
+const INTERCITY_STEPS: { id: DeliveryDispatchStage; label: string }[] = [
+  { id: 'ready_for_pickup', label: 'Packed' },
+  { id: 'picked', label: 'Local Pickup' },
+  { id: 'handed_to_hub', label: 'Origin Hub' },
+  { id: 'in_transit_hub', label: 'Hub Transit' },
+  { id: 'at_dest_hub', label: 'Dest Hub' },
+  { id: 'hub_out_for_delivery', label: 'Hub Out' },
+  { id: 'delivered', label: 'Hub Delivered' },
+];
+
+const DEFAULT_PARTNERS: CourierPartnerMeta[] = [
+  { code: 'delhivery', name: 'Delhivery', awbPrefix: 'DLV', trackBaseUrl: '', webhookEndpoint: '/api/logistics/webhook/delhivery', liveApiConfigured: false, connectionMethod: 'Webhook Push + Hub Bridge' },
+  { code: 'bluedart', name: 'Blue Dart', awbPrefix: 'BDX', trackBaseUrl: '', webhookEndpoint: '/api/logistics/webhook/bluedart', liveApiConfigured: false, connectionMethod: 'Webhook Push + Hub Bridge' },
+  { code: 'dtdc', name: 'DTDC', awbPrefix: 'DTD', trackBaseUrl: '', webhookEndpoint: '/api/logistics/webhook/dtdc', liveApiConfigured: false, connectionMethod: 'Webhook Push + Hub Bridge' },
+  { code: 'xpressbees', name: 'XpressBees', awbPrefix: 'XPB', trackBaseUrl: '', webhookEndpoint: '/api/logistics/webhook/xpressbees', liveApiConfigured: false, connectionMethod: 'Webhook Push + Hub Bridge' },
+  { code: 'ecom', name: 'Ecom Express', awbPrefix: 'ECM', trackBaseUrl: '', webhookEndpoint: '/api/logistics/webhook/ecom', liveApiConfigured: false, connectionMethod: 'Webhook Push + Hub Bridge' },
+  { code: 'indiapost', name: 'India Post', awbPrefix: 'INP', trackBaseUrl: '', webhookEndpoint: '/api/logistics/webhook/indiapost', liveApiConfigured: false, connectionMethod: 'Webhook Push + Hub Bridge' },
+];
+
+function isIntercityDispatch(d: DeliveryDispatchRecord): boolean {
+  if (d.deliveryMode === 'intercity_hub') return true;
+  if (d.courierTrackingId && d.courierTrackingId.trim().length > 0) return true;
+  if (typeof d.routeDistanceKm === 'number' && d.routeDistanceKm > 35) return true;
+  const p = (d.pickupCity || '').trim().toLowerCase();
+  const s = (d.shippingCity || '').trim().toLowerCase();
+  return Boolean(p && s && p !== s && (d.routeDistanceKm ?? 0) <= 0);
+}
+
+function isHubTransitStage(stage: DeliveryDispatchStage): boolean {
+  return (
+    stage === 'handed_to_hub' ||
+    stage === 'in_transit_hub' ||
+    stage === 'at_dest_hub' ||
+    stage === 'hub_out_for_delivery'
+  );
+}
+
+function parsePartnerScanEvents(json?: string): CourierPartnerScanEvent[] {
+  if (!json) return [];
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 const RETURN_PICKUP_STEPS: { id: DeliveryDispatchStage; label: string }[] = [
   { id: 'ready_for_pickup', label: 'Pickup Ready' },
@@ -106,6 +162,10 @@ export function EmployeeDeliveryDesk({
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
   const [search, setSearch] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [courierPartners, setCourierPartners] = useState<CourierPartnerMeta[]>(DEFAULT_PARTNERS);
+  const [hubDrafts, setHubDrafts] = useState<
+    Record<string, { partner: string; trackingId: string; hubName: string }>
+  >({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [liveGpsDispatchIds, setLiveGpsDispatchIds] = useState<string[]>([]);
   const [liveGpsTelemetry, setLiveGpsTelemetry] = useState<
@@ -124,6 +184,16 @@ export function EmployeeDeliveryDesk({
   useEffect(() => {
     noteDraftsRef.current = noteDrafts;
   }, [noteDrafts]);
+
+  useEffect(() => {
+    void fetchCourierPartners()
+      .then((list) => {
+        if (list.length > 0) setCourierPartners(list);
+      })
+      .catch(() => {
+        // Fallback to DEFAULT_PARTNERS
+      });
+  }, []);
 
   // Automatically remove delivered shipments from live GPS broadcast and clean up watcher
   useEffect(() => {
@@ -240,20 +310,44 @@ export function EmployeeDeliveryDesk({
     let ready = 0;
     let picked = 0;
     let taken = 0;
+    let hub = 0;
     let delivered = 0;
     let returning = 0;
     let returns = 0;
+    let localAlerts = 0;
+    let intercityAlerts = 0;
     for (const d of dispatches) {
       if (d.stage === 'ready_for_pickup') ready += 1;
       else if (d.stage === 'picked') picked += 1;
       else if (d.stage === 'taken') taken += 1;
+      else if (isHubTransitStage(d.stage)) hub += 1;
       else if (d.stage === 'delivered' || d.stage === 'closed_returned') delivered += 1;
       else if (d.stage === 'returning_to_seller' || d.stage === 'returned_to_seller') returning += 1;
       if (d.sourceType === 'replacement' || d.sourceType === 'return_pickup') {
         returns += 1;
       }
+      const open =
+        d.stage !== 'delivered' &&
+        d.stage !== 'closed_cancelled' &&
+        d.stage !== 'closed_returned' &&
+        d.stage !== 'returned_to_seller';
+      if (open) {
+        if (isIntercityDispatch(d)) intercityAlerts += 1;
+        else localAlerts += 1;
+      }
     }
-    return { ready, picked, taken, delivered, returning, returns, total: dispatches.length };
+    return {
+      ready,
+      picked,
+      taken,
+      hub,
+      delivered,
+      returning,
+      returns,
+      localAlerts,
+      intercityAlerts,
+      total: dispatches.length,
+    };
   }, [dispatches]);
 
   const filtered = useMemo(() => {
@@ -261,6 +355,8 @@ export function EmployeeDeliveryDesk({
     return dispatches.filter((d) => {
       if (stageFilter === 'returns') {
         if (d.sourceType !== 'replacement' && d.sourceType !== 'return_pickup') return false;
+      } else if (stageFilter === 'hub') {
+        if (!isHubTransitStage(d.stage) && !isIntercityDispatch(d)) return false;
       } else if (stageFilter === 'returning') {
         if (d.stage !== 'returning_to_seller' && d.stage !== 'returned_to_seller') return false;
       } else if (stageFilter !== 'all' && d.stage !== stageFilter) {
@@ -270,13 +366,93 @@ export function EmployeeDeliveryDesk({
       return (
         d.orderNumber.toLowerCase().includes(q) ||
         d.trackingCode.toLowerCase().includes(q) ||
+        (d.courierTrackingId || '').toLowerCase().includes(q) ||
+        (d.courierPartner || '').toLowerCase().includes(q) ||
         d.buyerName.toLowerCase().includes(q) ||
         d.storeName.toLowerCase().includes(q) ||
+        d.pickupCity.toLowerCase().includes(q) ||
         d.shippingCity.toLowerCase().includes(q) ||
         d.productTitle.toLowerCase().includes(q)
       );
     });
   }, [dispatches, stageFilter, search]);
+
+  const handleHubHandover = async (dispatch: DeliveryDispatchRecord) => {
+    const draft = hubDrafts[dispatch.dispatchId] || {
+      partner: courierPartners[0]?.name || 'Delhivery',
+      trackingId: '',
+      hubName: '',
+    };
+    const awb = draft.trackingId.trim();
+    if (!awb) {
+      onNotify(`Please enter the ${draft.partner} Tracking / AWB ID before handing over to Hub.`);
+      return;
+    }
+    setBusyId(dispatch.dispatchId);
+    try {
+      const note = (noteDrafts[dispatch.dispatchId] ?? dispatch.deliveryNote ?? '').trim();
+      const updated = await handoverDispatchToHub(dispatch.dispatchId, {
+        courierPartner: draft.partner,
+        courierTrackingId: awb,
+        hubName: draft.hubName.trim() || undefined,
+        deliveryNote: note || undefined,
+      });
+      onDispatchUpdated(updated);
+      setLiveGpsDispatchIds((prev) => prev.filter((id) => id !== dispatch.dispatchId));
+      onNotify(
+        `Parcel ${dispatch.orderNumber} handed over to ${updated.courierPartner || draft.partner} Hub (AWB: ${updated.courierTrackingId || awb}). Hub Partner will update transit until Delivered.`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to hand over parcel to Courier Hub.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleHubStatusScan = async (
+    dispatch: DeliveryDispatchRecord,
+    status: string,
+    label: string
+  ) => {
+    setBusyId(dispatch.dispatchId);
+    try {
+      const updated = await sendHubPartnerEvent(dispatch.dispatchId, {
+        courierPartner: dispatch.courierPartner || 'Delhivery',
+        status,
+        hubName:
+          status === 'AT_DEST_HUB' || status === 'OUT_FOR_DELIVERY'
+            ? `${dispatch.courierPartner || 'Courier'} ${dispatch.shippingCity || 'Destination'} Hub`
+            : dispatch.hubName,
+        city:
+          status === 'AT_DEST_HUB' || status === 'OUT_FOR_DELIVERY' || status === 'DELIVERED'
+            ? dispatch.shippingCity
+            : dispatch.pickupCity,
+      });
+      onDispatchUpdated(updated);
+      onNotify(`${dispatch.orderNumber}: ${label}`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to update Courier Hub scan.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSyncPartnerApi = async (dispatch: DeliveryDispatchRecord) => {
+    setBusyId(dispatch.dispatchId);
+    try {
+      const res = await syncHubPartnerTracking(dispatch.dispatchId);
+      onDispatchUpdated(res.dispatch);
+      onNotify(
+        res.liveApiUsed
+          ? `Live ${dispatch.courierPartner} API synced!`
+          : `Synced (${res.connectionMode}). Webhook ready: ${res.webhookUrl}`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to sync partner tracking.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleAdvance = async (
     dispatch: DeliveryDispatchRecord,
@@ -411,7 +587,7 @@ export function EmployeeDeliveryDesk({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 pt-5">
           <div className="border-r border-[#EFECE6] pr-3">
             <p className="text-xs text-[#6A625A]">Ready for Pickup</p>
             <p className="text-2xl font-mono font-semibold tabular-nums text-[#9E1B32] mt-1">
@@ -425,9 +601,15 @@ export function EmployeeDeliveryDesk({
             </p>
           </div>
           <div className="border-r border-[#EFECE6] pr-3">
-            <p className="text-xs text-[#6A625A]">Taken (Out for Delivery)</p>
+            <p className="text-xs text-[#6A625A]">Local Out / Taken</p>
             <p className="text-2xl font-mono font-semibold tabular-nums text-[#171514] mt-1">
               {counts.taken}
+            </p>
+          </div>
+          <div className="border-r border-[#EFECE6] pr-3">
+            <p className="text-xs text-[#6A625A]">At Courier Hub</p>
+            <p className="text-2xl font-mono font-semibold tabular-nums text-[#1D4ED8] mt-1">
+              {counts.hub}
             </p>
           </div>
           <div>
@@ -437,6 +619,37 @@ export function EmployeeDeliveryDesk({
             </p>
           </div>
         </div>
+
+        {(counts.localAlerts > 0 || counts.intercityAlerts > 0) && (
+          <div className="mt-4 pt-4 border-t border-[#EFECE6] grid grid-cols-1 md:grid-cols-2 gap-3">
+            {counts.localAlerts > 0 && (
+              <div className="bg-[#ECFDF5] border border-[#A7F3D0] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#065F46]">
+                <Bike className="w-4 h-4 text-[#047857] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    Local Same-City Delivery Alert ({counts.localAlerts})
+                  </p>
+                  <p className="text-[11px] mt-0.5">
+                    Buyer is in the same city (&le; 35 km). Local Delivery Boy delivers directly to the customer.
+                  </p>
+                </div>
+              </div>
+            )}
+            {counts.intercityAlerts > 0 && (
+              <div className="bg-[#EFF6FF] border border-[#BFDBFE] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#1E40AF]">
+                <AlertTriangle className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">
+                    Intercity Courier Hub Alert ({counts.intercityAlerts})
+                  </p>
+                  <p className="text-[11px] mt-0.5">
+                    Cross-city orders (e.g. Kakinada &rarr; Bengaluru) go to a Courier Hub (Delhivery / Blue Dart / DTDC). Pick up from Seller, enter AWB Tracking ID &amp; hand over to Hub; Hub handles transit &amp; final delivery.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Filter Tabs & Search */}
@@ -447,7 +660,8 @@ export function EmployeeDeliveryDesk({
               { id: 'all', label: `All (${counts.total})` },
               { id: 'ready_for_pickup', label: `Ready (${counts.ready})` },
               { id: 'picked', label: `Picked (${counts.picked})` },
-              { id: 'taken', label: `Taken (${counts.taken})` },
+              { id: 'taken', label: `Local Out (${counts.taken})` },
+              { id: 'hub', label: `Intercity Hub (${counts.hub})` },
               { id: 'returning', label: `Return to Seller (${counts.returning})` },
               { id: 'delivered', label: `Delivered (${counts.delivered})` },
               { id: 'returns', label: `Refund / Replace (${counts.returns})` },
@@ -506,6 +720,14 @@ export function EmployeeDeliveryDesk({
         <div className="space-y-4">
           {filtered.map((item, idx) => {
             const isReturnPickup = item.sourceType === 'return_pickup';
+            const isIntercity = !isReturnPickup && isIntercityDispatch(item);
+            const isHubStage = isHubTransitStage(item.stage);
+            const partnerEvents = parsePartnerScanEvents(item.partnerSyncJson);
+            const draftHub = hubDrafts[item.dispatchId] || {
+              partner: item.courierPartner || courierPartners[0]?.name || 'Delhivery',
+              trackingId: item.courierTrackingId || '',
+              hubName: item.hubName || '',
+            };
             const isCancelReturnFlow =
               !isReturnPickup &&
               (item.stage === 'returning_to_seller' ||
@@ -515,7 +737,9 @@ export function EmployeeDeliveryDesk({
               ? RETURN_PICKUP_STEPS
               : isCancelReturnFlow
                 ? CANCEL_RETURN_STEPS
-                : STAGE_STEPS;
+                : isIntercity
+                  ? INTERCITY_STEPS
+                  : STAGE_STEPS;
             const stepIdx = Math.max(
               0,
               stepsForItem.findIndex((s) => s.id === item.stage)
@@ -574,6 +798,25 @@ export function EmployeeDeliveryDesk({
                         </span>
                       </>
                     )}
+                    {!isReturnPickup && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-semibold border inline-flex items-center gap-1 ${
+                            isIntercity
+                              ? 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
+                              : 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                          }`}
+                        >
+                          {isIntercity ? <Building2 className="w-3 h-3" /> : <Bike className="w-3 h-3" />}
+                          <span>
+                            {isIntercity
+                              ? `Intercity Hub (${item.pickupCity || 'Origin'} → ${item.shippingCity || 'Dest'}${item.routeDistanceKm ? `, ~${Math.round(item.routeDistanceKm)} km` : ''})`
+                              : `Local Rider Delivery${item.routeDistanceKm ? ` (~${Math.round(item.routeDistanceKm)} km)` : ''}`}
+                          </span>
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <AnimatedStatusBadge
@@ -584,20 +827,38 @@ export function EmployeeDeliveryDesk({
                         : item.stage === 'picked'
                           ? isReturnPickup
                             ? 'Return Picked from Customer'
-                            : 'Picked from Seller'
-                          : item.stage === 'taken'
-                            ? 'Taken · Out for Delivery'
-                            : item.stage === 'returning_to_seller'
-                              ? 'Returning Back to Seller'
-                              : item.stage === 'returned_to_seller'
-                                ? 'Returned to Seller · Awaiting Seller Close'
-                                : item.stage === 'closed_cancelled'
-                                  ? 'Cancelled & Closed by Seller'
-                                  : item.stage === 'closed_returned'
-                                    ? 'Refund Returned & Closed by Seller'
-                                    : 'Delivered & Closed'
+                            : isIntercity
+                              ? 'Picked · Hand Over to Hub'
+                              : 'Picked from Seller'
+                          : item.stage === 'handed_to_hub'
+                            ? `At ${item.courierPartner || 'Courier'} Origin Hub`
+                            : item.stage === 'in_transit_hub'
+                              ? `Hub Line-Haul (${item.courierPartner || 'Courier'})`
+                              : item.stage === 'at_dest_hub'
+                                ? `At ${item.shippingCity || 'Dest'} Courier Hub`
+                                : item.stage === 'hub_out_for_delivery'
+                                  ? `${item.courierPartner || 'Hub'} Out for Delivery`
+                                  : item.stage === 'taken'
+                                    ? 'Taken · Out for Delivery'
+                                    : item.stage === 'returning_to_seller'
+                                      ? 'Returning Back to Seller'
+                                      : item.stage === 'returned_to_seller'
+                                        ? 'Returned to Seller · Awaiting Seller Close'
+                                        : item.stage === 'closed_cancelled'
+                                          ? 'Cancelled & Closed by Seller'
+                                          : item.stage === 'closed_returned'
+                                            ? 'Refund Returned & Closed by Seller'
+                                            : isIntercity && item.courierPartner
+                                              ? `Delivered by ${item.courierPartner} Hub`
+                                              : 'Delivered & Closed'
                     }
-                    iconMode={item.stage === 'taken' ? 'bike' : item.stage === 'picked' ? 'package' : 'truck'}
+                    iconMode={
+                      item.stage === 'taken' || item.stage === 'hub_out_for_delivery'
+                        ? 'bike'
+                        : item.stage === 'picked'
+                          ? 'package'
+                          : 'truck'
+                    }
                   />
                 </div>
 
@@ -813,7 +1074,7 @@ export function EmployeeDeliveryDesk({
                             </motion.button>
                           )}
 
-                          {item.stage === 'picked' && (
+                          {item.stage === 'picked' && !isIntercity && (
                             <motion.button
                               type="button"
                               whileTap={{ scale: 0.97 }}
@@ -823,9 +1084,207 @@ export function EmployeeDeliveryDesk({
                             >
                               <Truck className="w-4 h-4 shrink-0" />
                               <span>
-                                {busyId === item.dispatchId ? 'Updating...' : '2. Mark Taken (Out)'}
+                                {busyId === item.dispatchId ? 'Updating...' : '2. Mark Taken (Local Delivery)'}
                               </span>
                             </motion.button>
+                          )}
+
+                          {item.stage === 'picked' && isIntercity && (
+                            <div className="w-full bg-[#EFF6FF] border border-[#BFDBFE] p-3 space-y-2.5 text-xs">
+                              <p className="font-semibold text-[#1E3A8A] flex items-center gap-1.5">
+                                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Hand Over to Courier Hub (Intercity)</span>
+                              </p>
+                              <p className="text-[11px] text-[#1E40AF] leading-snug">
+                                Seller ({item.pickupCity}) &rarr; Buyer ({item.shippingCity}) is too far for local rider. Drop at Logistics Hub &amp; enter partner AWB ID:
+                              </p>
+                              <div className="space-y-1.5">
+                                <label className="block text-[11px] font-medium text-[#1E3A8A]">
+                                  Logistics Partner
+                                  <select
+                                    value={draftHub.partner}
+                                    onChange={(e) =>
+                                      setHubDrafts((prev) => ({
+                                        ...prev,
+                                        [item.dispatchId]: { ...draftHub, partner: e.target.value },
+                                      }))
+                                    }
+                                    className="mt-1 w-full min-h-[34px] px-2 bg-white border border-[#93C5FD] text-xs text-[#171514]"
+                                  >
+                                    {courierPartners.map((cp) => (
+                                      <option key={cp.code} value={cp.name}>
+                                        {cp.name} ({cp.connectionMethod})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <div className="flex gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={draftHub.trackingId}
+                                    onChange={(e) =>
+                                      setHubDrafts((prev) => ({
+                                        ...prev,
+                                        [item.dispatchId]: { ...draftHub, trackingId: e.target.value },
+                                      }))
+                                    }
+                                    placeholder="Courier Tracking / AWB ID"
+                                    className="flex-1 min-h-[34px] px-2.5 bg-white border border-[#93C5FD] text-xs font-mono text-[#171514]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const meta = courierPartners.find((p) => p.name === draftHub.partner);
+                                      const prefix = meta?.awbPrefix || 'HUB';
+                                      const suffix = item.orderNumber.replace(/[^A-Z0-9]/gi, '').slice(-6).toUpperCase();
+                                      setHubDrafts((prev) => ({
+                                        ...prev,
+                                        [item.dispatchId]: {
+                                          ...draftHub,
+                                          trackingId: `${prefix}${suffix}${Math.floor(100 + Math.random() * 899)}`,
+                                        },
+                                      }));
+                                    }}
+                                    className="px-2 min-h-[34px] border border-[#93C5FD] bg-white text-[11px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] cursor-pointer shrink-0"
+                                  >
+                                    Gen AWB
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={draftHub.hubName}
+                                  onChange={(e) =>
+                                    setHubDrafts((prev) => ({
+                                      ...prev,
+                                      [item.dispatchId]: { ...draftHub, hubName: e.target.value },
+                                    }))
+                                  }
+                                  placeholder={`Origin Hub (e.g. ${draftHub.partner} ${item.pickupCity || 'City'} Hub)`}
+                                  className="w-full min-h-[34px] px-2.5 bg-white border border-[#93C5FD] text-xs text-[#171514]"
+                                />
+                              </div>
+                              <motion.button
+                                type="button"
+                                whileTap={{ scale: 0.97 }}
+                                disabled={busyId === item.dispatchId}
+                                onClick={() => void handleHubHandover(item)}
+                                className="gloss-btn w-full min-h-[40px] px-3 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                              >
+                                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {busyId === item.dispatchId
+                                    ? 'Connecting Hub...'
+                                    : '2. Hand Over to Courier Hub'}
+                                </span>
+                              </motion.button>
+                            </div>
+                          )}
+
+                          {isHubStage && (
+                            <div className="w-full bg-[#EFF6FF] border border-[#BFDBFE] p-3 space-y-2.5 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-[#1E3A8A] inline-flex items-center gap-1.5">
+                                  <Building2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{item.courierPartner || 'Courier Hub'} Connected</span>
+                                </span>
+                                <span className="font-mono text-[11px] px-1.5 py-0.5 bg-white border border-[#93C5FD] text-[#1D4ED8]">
+                                  AWB: {item.courierTrackingId}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[#1E40AF]">
+                                Hub: <strong>{item.hubName || 'Origin Hub'}</strong> · Connection:{' '}
+                                <span className="font-mono">{item.hubConnectionMode || 'webhook_push'}</span>
+                              </p>
+                              <p className="text-[10px] font-mono text-[#3B82F6] break-all bg-white/80 px-2 py-1 border border-[#DBEAFE]">
+                                Webhook: POST /api/logistics/webhook/{(item.courierPartner || 'delhivery').toLowerCase().replace(/[^a-z]/g, '')}
+                              </p>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busyId === item.dispatchId}
+                                  onClick={() => void handleSyncPartnerApi(item)}
+                                  className="flex-1 min-h-[34px] px-2.5 bg-white border border-[#93C5FD] hover:border-[#1D4ED8] text-[#1E3A8A] text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                                >
+                                  <RefreshCw className="w-3 h-3" />
+                                  <span>Sync Partner API</span>
+                                </button>
+                                {item.stage === 'handed_to_hub' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyId === item.dispatchId}
+                                    onClick={() =>
+                                      void handleHubStatusScan(
+                                        item,
+                                        'IN_TRANSIT_TO_DEST_HUB',
+                                        'Line-haul transit toward destination city'
+                                      )
+                                    }
+                                    className="flex-1 min-h-[34px] px-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                                  >
+                                    Hub: In Transit &rarr;
+                                  </button>
+                                )}
+                                {item.stage === 'in_transit_hub' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyId === item.dispatchId}
+                                    onClick={() =>
+                                      void handleHubStatusScan(
+                                        item,
+                                        'AT_DEST_HUB',
+                                        `Reached ${item.shippingCity} Destination Hub`
+                                      )
+                                    }
+                                    className="flex-1 min-h-[34px] px-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                                  >
+                                    Hub: Reached {item.shippingCity || 'Dest'}
+                                  </button>
+                                )}
+                                {item.stage === 'at_dest_hub' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyId === item.dispatchId}
+                                    onClick={() =>
+                                      void handleHubStatusScan(
+                                        item,
+                                        'OUT_FOR_DELIVERY',
+                                        `${item.courierPartner || 'Hub'} agent out for delivery`
+                                      )
+                                    }
+                                    className="flex-1 min-h-[34px] px-2.5 bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                                  >
+                                    Hub: Out for Delivery
+                                  </button>
+                                )}
+                                {item.stage === 'hub_out_for_delivery' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyId === item.dispatchId}
+                                    onClick={() =>
+                                      void handleHubStatusScan(
+                                        item,
+                                        'DELIVERED',
+                                        `Delivered in ${item.shippingCity} by ${item.courierPartner || 'Hub'}`
+                                      )
+                                    }
+                                    className="flex-1 min-h-[34px] px-2.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                                  >
+                                    Hub: Mark Delivered
+                                  </button>
+                                )}
+                              </div>
+
+                              {partnerEvents.length > 0 && (
+                                <div className="bg-white border border-[#DBEAFE] p-2 space-y-1 max-h-28 overflow-y-auto">
+                                  {partnerEvents.slice(-3).reverse().map((ev, eIdx) => (
+                                    <p key={`${ev.at}-${eIdx}`} className="text-[10px] text-[#334155]">
+                                      <strong className="font-mono text-[#1D4ED8]">{ev.status}</strong> · {ev.hubName} ({ev.city}) — {ev.note}
+                                    </p>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           )}
 
                           {item.stage === 'taken' && (
@@ -845,7 +1304,8 @@ export function EmployeeDeliveryDesk({
 
                           {(item.stage === 'ready_for_pickup' ||
                             item.stage === 'picked' ||
-                            item.stage === 'taken') && (
+                            item.stage === 'taken' ||
+                            isHubStage) && (
                             <motion.button
                               type="button"
                               whileTap={{ scale: 0.97 }}

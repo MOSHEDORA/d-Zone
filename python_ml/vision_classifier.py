@@ -20,18 +20,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    from PIL import Image  # type: ignore
-    HAS_PIL = True
-except Exception:
-    HAS_PIL = False
-
-try:
-    import numpy as np  # type: ignore
-    HAS_NUMPY = True
-except Exception:
-    HAS_NUMPY = False
-
 DATA_DIR = Path(__file__).resolve().parent / "data"
 VISION_STATE_FILE = DATA_DIR / "vision_model_state.json"
 
@@ -262,7 +250,8 @@ def _pure_python_decode_png(raw: bytes) -> Optional[Tuple[int, int, List[Tuple[i
 
 
 def _load_rgb_grid(raw_bytes: bytes, target: int = 64) -> Tuple[int, int, List[List[Tuple[int, int, int]]]]:
-    if HAS_PIL:
+    try:
+        from PIL import Image  # type: ignore
         img = Image.open(io.BytesIO(raw_bytes))
         if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
             rgba = img.convert("RGBA")
@@ -275,6 +264,8 @@ def _load_rgb_grid(raw_bytes: bytes, target: int = 64) -> Tuple[int, int, List[L
         flat = list(resized.getdata())
         grid = [flat[r * target:(r + 1) * target] for r in range(target)]
         return orig_w, orig_h, grid
+    except ImportError:
+        pass
 
     decoded = _pure_python_decode_png(raw_bytes)
     if decoded:

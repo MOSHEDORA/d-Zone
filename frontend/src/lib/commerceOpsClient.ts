@@ -1,5 +1,7 @@
 import { auth } from './firebase';
 import type {
+  CourierPartnerMeta,
+  CourierPartnerScanEvent,
   CustomerReview,
   DeliveryDispatchRecord,
   DeliveryDispatchSource,
@@ -112,6 +114,97 @@ export async function updateDeliveryDispatchStage(
   return data.dispatch;
 }
 
+// ==================== COURIER HUB & PARTNER LOGISTICS API ====================
+
+export async function fetchCourierPartners(): Promise<CourierPartnerMeta[]> {
+  const res = await fetch('/api/logistics/partners', { method: 'GET' });
+  const data = (await res.json().catch(() => ({}))) as { partners?: CourierPartnerMeta[] };
+  return Array.isArray(data.partners) ? data.partners : [];
+}
+
+export async function handoverDispatchToHub(
+  dispatchId: string,
+  payload: {
+    courierPartner: string;
+    courierTrackingId: string;
+    hubName?: string;
+    deliveryNote?: string;
+  }
+): Promise<DeliveryDispatchRecord> {
+  const headers = await getBearerHeaders(true);
+  const res = await fetch(`/api/logistics/dispatches/${encodeURIComponent(dispatchId)}/handover-hub`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    dispatch?: DeliveryDispatchRecord;
+    error?: string;
+  };
+  if (!res.ok || !data.dispatch) {
+    throw new Error(data.error || 'Unable to hand over parcel to Courier Hub.');
+  }
+  return data.dispatch;
+}
+
+export async function sendHubPartnerEvent(
+  dispatchId: string,
+  payload: {
+    courierPartner?: string;
+    status: string;
+    hubName?: string;
+    city?: string;
+    note?: string;
+  }
+): Promise<DeliveryDispatchRecord> {
+  const headers = await getBearerHeaders(true);
+  const res = await fetch(`/api/logistics/dispatches/${encodeURIComponent(dispatchId)}/hub-event`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    dispatch?: DeliveryDispatchRecord;
+    error?: string;
+  };
+  if (!res.ok || !data.dispatch) {
+    throw new Error(data.error || 'Unable to record Courier Hub scan.');
+  }
+  return data.dispatch;
+}
+
+export async function syncHubPartnerTracking(dispatchId: string): Promise<{
+  liveApiUsed: boolean;
+  connectionMode: string;
+  webhookUrl: string;
+  message: string;
+  dispatch: DeliveryDispatchRecord;
+}> {
+  const headers = await getBearerHeaders(true);
+  const res = await fetch(`/api/logistics/dispatches/${encodeURIComponent(dispatchId)}/sync-hub`, {
+    method: 'POST',
+    headers,
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    liveApiUsed?: boolean;
+    connectionMode?: string;
+    webhookUrl?: string;
+    message?: string;
+    dispatch?: DeliveryDispatchRecord;
+    error?: string;
+  };
+  if (!res.ok || !data.dispatch) {
+    throw new Error(data.error || 'Unable to sync partner tracking.');
+  }
+  return {
+    liveApiUsed: Boolean(data.liveApiUsed),
+    connectionMode: data.connectionMode || 'webhook_push',
+    webhookUrl: data.webhookUrl || '',
+    message: data.message || '',
+    dispatch: data.dispatch,
+  };
+}
+
 export interface RealtimeOrderTrackData {
   ok: boolean;
   vertical?: 'kirana' | 'food' | 'medicines' | 'others' | string;
@@ -131,6 +224,16 @@ export interface RealtimeOrderTrackData {
   deliveryNote?: string;
   deliverySla?: string;
   sameDayDelivery?: boolean;
+  pickupCity?: string;
+  deliveryMode?: 'local' | 'intercity_hub' | string;
+  routeDistanceKm?: number;
+  courierPartner?: string;
+  courierTrackingId?: string;
+  hubName?: string;
+  hubStatus?: string;
+  hubHandoverAt?: string | null;
+  hubConnectionMode?: string;
+  partnerEvents?: CourierPartnerScanEvent[];
   pickupLat: number;
   pickupLng: number;
   dropLat: number;

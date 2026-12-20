@@ -38,6 +38,17 @@ public class GeoDispatchService {
             Map.entry("kochi", new double[]{9.9312, 76.2673}),
             Map.entry("visakhapatnam", new double[]{17.6868, 83.2185}),
             Map.entry("vizag", new double[]{17.6868, 83.2185}),
+            Map.entry("kakinada", new double[]{16.9891, 82.2475}),
+            Map.entry("rajahmundry", new double[]{17.0005, 81.8040}),
+            Map.entry("vijayawada", new double[]{16.5062, 80.6480}),
+            Map.entry("guntur", new double[]{16.3067, 80.4365}),
+            Map.entry("tirupati", new double[]{13.6288, 79.4192}),
+            Map.entry("warangal", new double[]{17.9689, 79.5941}),
+            Map.entry("mysuru", new double[]{12.2958, 76.6394}),
+            Map.entry("mysore", new double[]{12.2958, 76.6394}),
+            Map.entry("mangaluru", new double[]{12.9141, 74.8560}),
+            Map.entry("coimbatore", new double[]{11.0168, 76.9558}),
+            Map.entry("madurai", new double[]{9.9252, 78.1198}),
             Map.entry("indore", new double[]{22.7196, 75.8577}),
             Map.entry("chandigarh", new double[]{30.7333, 76.7794}),
             Map.entry("gurugram", new double[]{28.4595, 77.0266}),
@@ -59,6 +70,43 @@ public class GeoDispatchService {
         this.broadcastRepo = broadcastRepo;
         this.sse = sse;
         this.properties = properties;
+    }
+
+    public static String normalizeCityName(String city) {
+        if (city == null) return "";
+        String c = city.trim().toLowerCase().replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        if (c.equals("bangalore")) return "bengaluru";
+        if (c.equals("vizag")) return "visakhapatnam";
+        if (c.equals("mysore")) return "mysuru";
+        if (c.equals("new delhi")) return "delhi";
+        if (c.equals("gurgaon")) return "gurugram";
+        if (c.equals("bombay")) return "mumbai";
+        if (c.equals("madras")) return "chennai";
+        if (c.equals("calcutta")) return "kolkata";
+        return c;
+    }
+
+    public String classifyDeliveryMode(
+            String pickupCity,
+            String shippingCity,
+            double pickupLat,
+            double pickupLng,
+            double dropLat,
+            double dropLng
+    ) {
+        double maxLocalKm = Math.max(10.0, properties.getLogistics().getLocalMaxDistanceKm());
+        double distKm = (Math.abs(pickupLat) > 0.001 && Math.abs(dropLat) > 0.001)
+                ? ServiceMarketplaceService.haversineKm(pickupLat, pickupLng, dropLat, dropLng)
+                : 0.0;
+        if (distKm > maxLocalKm) {
+            return "intercity_hub";
+        }
+        String pNorm = normalizeCityName(pickupCity);
+        String dNorm = normalizeCityName(shippingCity);
+        if (!pNorm.isBlank() && !dNorm.isBlank() && !pNorm.equals(dNorm) && (distKm <= 0.1 || distKm > 20.0)) {
+            return "intercity_hub";
+        }
+        return "local";
     }
 
     public Map<String, Object> getPublicMapConfig() {

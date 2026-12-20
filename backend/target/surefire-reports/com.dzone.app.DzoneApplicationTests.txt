@@ -1,4 +1,4 @@
 -------------------------------------------------------------------------------
 Test set: com.dzone.app.DzoneApplicationTests
 -------------------------------------------------------------------------------
-Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 61.09 s -- in com.dzone.app.DzoneApplicationTests
+Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 36.22 s -- in com.dzone.app.DzoneApplicationTests

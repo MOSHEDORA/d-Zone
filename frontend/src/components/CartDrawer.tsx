@@ -15,7 +15,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatAuthError } from '../lib/firebase';
 import { formatINR } from '../lib/format';
 import {
@@ -30,6 +30,12 @@ import {
   type PaymentGatewayConfig,
   type VerifiedPaymentReceipt,
 } from '../lib/paymentClient';
+import {
+  checkServiceRegionAvailability,
+  fetchPublicServiceRegions,
+  type PublicServiceRegionConfig,
+  type RegionAvailabilityCheck,
+} from '../lib/serviceRegionClient';
 import {
   placeOrdersFromCart,
   removeCartItem,
@@ -176,6 +182,9 @@ export function CartDrawer({
   });
   const [locatingGps, setLocatingGps] = useState(false);
   const [deliveryQuote, setDeliveryQuote] = useState<DeliveryPricingQuote | null>(null);
+  const [publicRegions, setPublicRegions] = useState<PublicServiceRegionConfig | null>(null);
+  const [regionCheck, setRegionCheck] = useState<RegionAvailabilityCheck | null>(null);
+  const profileSeededKeyRef = useRef<string>('');
 
   const groupedCart = useMemo(() => {
     const groups: Record<Exclude<CartVertical, 'services'>, CartItem[]> = {
@@ -209,16 +218,25 @@ export function CartDrawer({
         setStep('bag');
       }
       void fetchPaymentGatewayConfig().then(setGatewayConfig);
+      void fetchPublicServiceRegions().then(setPublicRegions).catch(() => {});
     }
   }, [isOpen, activeSection]);
 
   useEffect(() => {
+    if (!isOpen) {
+      profileSeededKeyRef.current = '';
+      return;
+    }
     if (userProfile) {
-      setBuyerName(userProfile.displayName || '');
-      setBuyerPhone(userProfile.phone || '');
-      setShippingAddress(userProfile.addressLine || '');
-      setShippingCity(userProfile.city || '');
-      setShippingPostalCode(userProfile.postalCode || '');
+      const seedKey = `${userProfile.uid}:${isOpen}`;
+      if (profileSeededKeyRef.current !== seedKey) {
+        profileSeededKeyRef.current = seedKey;
+        setBuyerName(userProfile.displayName || '');
+        setBuyerPhone(userProfile.phone || '');
+        setShippingAddress(userProfile.addressLine || '');
+        setShippingCity(userProfile.city || '');
+        setShippingPostalCode(userProfile.postalCode || '');
+      }
     }
   }, [userProfile, isOpen]);
 
@@ -260,6 +278,24 @@ export function CartDrawer({
     subtotal,
   ]);
 
+  useEffect(() => {
+    if (!isOpen || step !== 'checkout') return;
+    let active = true;
+    const cityToCheck = shippingCity.trim();
+    if (cityToCheck.length < 2) {
+      setRegionCheck(null);
+      return;
+    }
+    void checkServiceRegionAvailability(cityToCheck, shippingPostalCode.trim())
+      .then((res) => {
+        if (active) setRegionCheck(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, step, shippingCity, shippingPostalCode]);
+
   const freeShippingThreshold =
     deliveryQuote?.freeDeliveryThreshold ??
     (selectedVertical === 'kirana' || selectedVertical === 'food' || selectedVertical === 'medicines'
@@ -296,6 +332,15 @@ export function CartDrawer({
     setSubmitting(true);
     setVerifiedReceipt(null);
     try {
+      const regRes = await checkServiceRegionAvailability(shippingCity, shippingPostalCode);
+      setRegionCheck(regRes);
+      if (!regRes.serviceable) {
+        setErrorMsg(
+          regRes.message ||
+            `We have not expanded to ${shippingCity.trim()} yet. Orders are currently open only in ${regRes.activeCities.join(', ')}.`
+        );
+        return;
+      }
       let paymentReceipt: VerifiedPaymentReceipt | null = null;
       if (paymentMethod === 'UPI' || paymentMethod === 'CARD') {
         setPaymentStageLabel(
@@ -803,6 +848,12 @@ export function CartDrawer({
                           selectedVertical === 'medicines') &&
                           ' · Strict 20 km Local Radius'}
                       </p>
+                      {publicRegions?.restrictToConfiguredRegions && (
+                        <p className="text-[11px] text-[#57524C] pt-0.5">
+                          Currently accepting bookings in:{' '}
+                          <strong className="text-[#171514]">{publicRegions.summaryLabel}</strong>
+                        </p>
+                      )}
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A]">
@@ -891,6 +942,12 @@ export function CartDrawer({
                         />
                       </div>
                     </div>
+
+                    {regionCheck && !regionCheck.serviceable && (
+                      <div className="p-3 bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#9E1B32] leading-relaxed">
+                        <strong>Expansion Notice:</strong> {regionCheck.message}
+                      </div>
+                    )}
 
                     <div className="pt-3 border-t border-[#EFECE6]">
                       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A] mb-2.5">
@@ -1015,6 +1072,12 @@ export function CartDrawer({
                   </div>
                 </div>
 
+                {errorMsg && step === 'checkout' && (
+                  <p className="text-xs text-[#9E1B32] bg-[#FFF1F2] border border-[#FECDD3] px-3 py-2">
+                    {errorMsg}
+                  </p>
+                )}
+
                 {step === 'bag' ? (
                   <motion.button
                     type="button"
@@ -1030,14 +1093,16 @@ export function CartDrawer({
                     type="submit"
                     whileTap={{ scale: 0.98 }}
                     form="checkout-form"
-                    disabled={submitting}
-                    className="gloss-btn w-full min-h-[48px] bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium disabled:opacity-60 cursor-pointer"
+                    disabled={submitting || (regionCheck !== null && !regionCheck.serviceable)}
+                    className="gloss-btn w-full min-h-[48px] bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   >
                     {submitting
                       ? paymentStageLabel || 'Confirming Order...'
-                      : paymentMethod === 'COD'
-                        ? `Place ${activeVerticalMeta.label} Order (COD) · ${formatINR(totalPayable)}`
-                        : `Pay ${formatINR(totalPayable)} via ${paymentMethod}`}
+                      : regionCheck !== null && !regionCheck.serviceable
+                        ? `Not Expanded to ${shippingCity.trim() || 'This City'} Yet`
+                        : paymentMethod === 'COD'
+                          ? `Place ${activeVerticalMeta.label} Order (COD) · ${formatINR(totalPayable)}`
+                          : `Pay ${formatINR(totalPayable)} via ${paymentMethod}`}
                   </motion.button>
                 )}
               </div>

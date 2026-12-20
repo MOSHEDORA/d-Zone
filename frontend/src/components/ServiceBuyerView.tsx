@@ -52,6 +52,12 @@ import {
   getLocationPermissionState,
 } from '../lib/geoDispatchClient';
 import {
+  checkServiceRegionAvailability,
+  fetchPublicServiceRegions,
+  type PublicServiceRegionConfig,
+  type RegionAvailabilityCheck,
+} from '../lib/serviceRegionClient';
+import {
   attachOrdersToPayment,
   fetchPaymentGatewayConfig,
   processRealtimePayment,
@@ -248,6 +254,8 @@ export function ServiceBuyerView({
   const [paymentStageLabel, setPaymentStageLabel] = useState('');
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
+  const [publicRegions, setPublicRegions] = useState<PublicServiceRegionConfig | null>(null);
+  const [regionCheck, setRegionCheck] = useState<RegionAvailabilityCheck | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [approvingEstimateId, setApprovingEstimateId] = useState<string | null>(null);
   const [serviceBroadcasts, setServiceBroadcasts] = useState<GeoVendorBroadcast[]>([]);
@@ -257,8 +265,25 @@ export function ServiceBuyerView({
   useEffect(() => {
     if (selectedOffering) {
       void fetchPaymentGatewayConfig().then(setGatewayConfig);
+      void fetchPublicServiceRegions().then(setPublicRegions).catch(() => {});
     }
   }, [selectedOffering]);
+
+  useEffect(() => {
+    if (!selectedOffering || city.trim().length < 2) {
+      setRegionCheck(null);
+      return;
+    }
+    let active = true;
+    void checkServiceRegionAvailability(city.trim(), postalCode.trim())
+      .then((res) => {
+        if (active) setRegionCheck(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedOffering, city, postalCode]);
 
   const serviceSuggestions = useMemo(
     () => buildServiceSuggestionPools(liveOfferings, onlineProviders, selectedCategory),
@@ -313,12 +338,13 @@ export function ServiceBuyerView({
   }, [serviceBroadcasts]);
 
   useEffect(() => {
-    if (userProfile?.city && !city) setCity(userProfile.city);
-    if (userProfile?.postalCode && !postalCode) setPostalCode(userProfile.postalCode);
-    if (userProfile?.displayName) setBuyerName(userProfile.displayName);
-    if (userProfile?.phone) setBuyerPhone(userProfile.phone);
-    if (userProfile?.addressLine) setServiceAddress(userProfile.addressLine);
-  }, [userProfile, city, postalCode]);
+    if (!userProfile) return;
+    if (userProfile.city) setCity((prev) => prev || userProfile.city || '');
+    if (userProfile.postalCode) setPostalCode((prev) => prev || userProfile.postalCode || '');
+    if (userProfile.displayName) setBuyerName((prev) => prev || userProfile.displayName || '');
+    if (userProfile.phone) setBuyerPhone((prev) => prev || userProfile.phone || '');
+    if (userProfile.addressLine) setServiceAddress((prev) => prev || userProfile.addressLine || '');
+  }, [userProfile]);
 
   const handleDetectGps = async () => {
     setLocatingGps(true);
@@ -939,6 +965,15 @@ export function ServiceBuyerView({
 
     setSubmitting(true);
     try {
+      const regRes = await checkServiceRegionAvailability(city, postalCode);
+      setRegionCheck(regRes);
+      if (!regRes.serviceable) {
+        setBookingError(
+          regRes.message ||
+            `We have not expanded to ${city.trim()} yet. Bookings are currently available only in ${regRes.activeCities.join(', ')}.`
+        );
+        return;
+      }
       let verifiedReceipt: VerifiedPaymentReceipt | null = null;
       if (effectiveBookingTotal > 0 && (paymentMethod === 'UPI' || paymentMethod === 'CARD')) {
         setPaymentStageLabel(
@@ -2408,6 +2443,18 @@ export function ServiceBuyerView({
                   />
                 </div>
 
+                {regionCheck && !regionCheck.serviceable && (
+                  <p className="text-xs text-[#9E1B32] bg-[#FFF1F2] border border-[#FECDD3] rounded-lg p-3">
+                    <strong>Expansion Notice:</strong> {regionCheck.message}
+                  </p>
+                )}
+
+                {(!regionCheck || regionCheck.serviceable) && publicRegions?.restrictToConfiguredRegions && (
+                  <p className="text-[11px] text-[#6A625A]">
+                    Currently accepting bookings in: <strong>{publicRegions.summaryLabel}</strong>
+                  </p>
+                )}
+
                 {bookingError && (
                   <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
                     {bookingError}
@@ -2425,14 +2472,16 @@ export function ServiceBuyerView({
                   </button>
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="h-11 px-6 rounded-lg bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium disabled:opacity-60"
+                    disabled={submitting || (regionCheck !== null && !regionCheck.serviceable)}
+                    className="h-11 px-6 rounded-lg bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {submitting
                       ? paymentStageLabel || 'Notifying Nearby Pros...'
-                      : effectiveBookingTotal === 0 || paymentMethod === 'COD'
-                        ? `Confirm & Alert Pros · ${effectiveBookingTotal === 0 ? '₹0' : formatINR(effectiveBookingTotal)}`
-                        : `Pay ${formatINR(effectiveBookingTotal)} via ${paymentMethod} & Book`}
+                      : regionCheck !== null && !regionCheck.serviceable
+                        ? `Not Expanded to ${city.trim() || 'This City'} Yet`
+                        : effectiveBookingTotal === 0 || paymentMethod === 'COD'
+                          ? `Confirm & Alert Pros · ${effectiveBookingTotal === 0 ? '₹0' : formatINR(effectiveBookingTotal)}`
+                          : `Pay ${formatINR(effectiveBookingTotal)} via ${paymentMethod} & Book`}
                   </button>
                 </div>
               </form>

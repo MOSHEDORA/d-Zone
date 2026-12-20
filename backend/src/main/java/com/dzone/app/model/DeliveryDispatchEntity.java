@@ -117,6 +117,31 @@ public class DeliveryDispatchEntity {
     private Integer etaMinutes = 0;
     private Instant lastLocationUpdatedAt;
 
+    @Column(length = 24)
+    private String deliveryMode = "local";
+
+    private Double routeDistanceKm = 0.0;
+
+    @Column(length = 48)
+    private String courierPartner = "";
+
+    @Column(length = 64)
+    private String courierTrackingId = "";
+
+    @Column(length = 120)
+    private String hubName = "";
+
+    @Column(length = 48)
+    private String hubStatus = "";
+
+    private Instant hubHandoverAt;
+
+    @Column(length = 32)
+    private String hubConnectionMode = "";
+
+    @Column(columnDefinition = "TEXT")
+    private String partnerSyncJson = "[]";
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -224,6 +249,24 @@ public class DeliveryDispatchEntity {
     public void setEtaMinutes(Integer etaMinutes) { this.etaMinutes = etaMinutes == null ? 0 : etaMinutes; }
     public Instant getLastLocationUpdatedAt() { return lastLocationUpdatedAt; }
     public void setLastLocationUpdatedAt(Instant lastLocationUpdatedAt) { this.lastLocationUpdatedAt = lastLocationUpdatedAt; }
+    public String getDeliveryMode() { return (deliveryMode == null || deliveryMode.isBlank()) ? "local" : deliveryMode; }
+    public void setDeliveryMode(String deliveryMode) { this.deliveryMode = (deliveryMode == null || deliveryMode.isBlank()) ? "local" : deliveryMode; }
+    public double getRouteDistanceKm() { return routeDistanceKm == null ? 0.0 : routeDistanceKm; }
+    public void setRouteDistanceKm(Double routeDistanceKm) { this.routeDistanceKm = routeDistanceKm == null ? 0.0 : routeDistanceKm; }
+    public String getCourierPartner() { return courierPartner == null ? "" : courierPartner; }
+    public void setCourierPartner(String courierPartner) { this.courierPartner = courierPartner == null ? "" : courierPartner; }
+    public String getCourierTrackingId() { return courierTrackingId == null ? "" : courierTrackingId; }
+    public void setCourierTrackingId(String courierTrackingId) { this.courierTrackingId = courierTrackingId == null ? "" : courierTrackingId; }
+    public String getHubName() { return hubName == null ? "" : hubName; }
+    public void setHubName(String hubName) { this.hubName = hubName == null ? "" : hubName; }
+    public String getHubStatus() { return hubStatus == null ? "" : hubStatus; }
+    public void setHubStatus(String hubStatus) { this.hubStatus = hubStatus == null ? "" : hubStatus; }
+    public Instant getHubHandoverAt() { return hubHandoverAt; }
+    public void setHubHandoverAt(Instant hubHandoverAt) { this.hubHandoverAt = hubHandoverAt; }
+    public String getHubConnectionMode() { return hubConnectionMode == null ? "" : hubConnectionMode; }
+    public void setHubConnectionMode(String hubConnectionMode) { this.hubConnectionMode = hubConnectionMode == null ? "" : hubConnectionMode; }
+    public String getPartnerSyncJson() { return (partnerSyncJson == null || partnerSyncJson.isBlank()) ? "[]" : partnerSyncJson; }
+    public void setPartnerSyncJson(String partnerSyncJson) { this.partnerSyncJson = (partnerSyncJson == null || partnerSyncJson.isBlank()) ? "[]" : partnerSyncJson; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

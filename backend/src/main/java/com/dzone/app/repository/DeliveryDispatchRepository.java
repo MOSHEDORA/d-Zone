@@ -11,4 +11,6 @@ public interface DeliveryDispatchRepository extends JpaRepository<DeliveryDispat
     List<DeliveryDispatchEntity> findByBuyerIdOrderByCreatedAtDesc(String buyerId);
     List<DeliveryDispatchEntity> findAllByOrderByCreatedAtDesc();
     Optional<DeliveryDispatchEntity> findFirstByOrderIdAndSourceType(String orderId, String sourceType);
+    Optional<DeliveryDispatchEntity> findFirstByCourierTrackingIdIgnoreCase(String courierTrackingId);
+    Optional<DeliveryDispatchEntity> findFirstByTrackingCodeIgnoreCase(String trackingCode);
 }

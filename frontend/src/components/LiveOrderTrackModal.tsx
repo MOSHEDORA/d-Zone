@@ -35,6 +35,15 @@ const TRACK_STAGES = [
   { id: 'delivered', label: 'Delivered' },
 ];
 
+const INTERCITY_TRACK_STAGES = [
+  { id: 'ready_for_pickup', label: 'Packed' },
+  { id: 'picked', label: 'Local Pickup' },
+  { id: 'handed_to_hub', label: 'Origin Hub' },
+  { id: 'in_transit_hub', label: 'Hub Transit' },
+  { id: 'at_dest_hub', label: 'Dest Hub' },
+  { id: 'delivered', label: 'Hub Delivered' },
+];
+
 export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalProps) {
   const [data, setData] = useState<RealtimeOrderTrackData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -149,8 +158,26 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
         isLiveGps: Boolean(data.gpsLiveActive),
       };
     }
-    if (data.stage === 'taken' || data.stage === 'picked') {
-      const baseRatio = data.stage === 'taken' ? 0.62 : 0.28;
+    if (
+      data.stage === 'taken' ||
+      data.stage === 'picked' ||
+      data.stage === 'handed_to_hub' ||
+      data.stage === 'in_transit_hub' ||
+      data.stage === 'at_dest_hub' ||
+      data.stage === 'hub_out_for_delivery'
+    ) {
+      const baseRatio =
+        data.stage === 'hub_out_for_delivery'
+          ? 0.90
+          : data.stage === 'at_dest_hub'
+            ? 0.80
+            : data.stage === 'in_transit_hub'
+              ? 0.55
+              : data.stage === 'taken'
+                ? 0.62
+                : data.stage === 'handed_to_hub'
+                  ? 0.34
+                  : 0.28;
       const offsetRatio = Math.min(0.94, baseRatio + pulsePhase * 0.025);
       const idx = Math.min(
         data.waypoints.length - 1,
@@ -191,30 +218,64 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
     }
   };
 
+  const isIntercityHub = useMemo(() => {
+    if (!data) return false;
+    return data.deliveryMode === 'intercity_hub' || Boolean(data.courierTrackingId);
+  }, [data]);
+
+  const activeStages = isIntercityHub ? INTERCITY_TRACK_STAGES : TRACK_STAGES;
+
   const stageIdx = useMemo(() => {
     if (!data) return 0;
+    if (isIntercityHub) {
+      if (data.stage === 'hub_out_for_delivery') return 4;
+      const idx = INTERCITY_TRACK_STAGES.findIndex((s) => s.id === data.stage);
+      if (idx >= 0) return idx;
+      if (data.stage === 'placed') return 0;
+      return 0;
+    }
     const idx = TRACK_STAGES.findIndex((s) => s.id === data.stage);
     if (idx >= 0) return idx;
     if (data.stage === 'shipped' || data.stage === 'out_for_delivery') return 3;
     return 0;
-  }, [data]);
+  }, [data, isIntercityHub]);
 
   const headlineText = useMemo(() => {
     if (!data) return 'Fetching Real-Time Route...';
-    if (data.stage === 'delivered') return 'Delivered at Your Doorstep';
+    if (data.stage === 'delivered') {
+      return data.courierPartner
+        ? `Delivered via ${data.courierPartner} Hub in ${data.shippingCity}`
+        : 'Delivered at Your Doorstep';
+    }
+    if (data.stage === 'hub_out_for_delivery') {
+      return `${data.courierPartner || 'Destination Hub'} Out for Delivery in ${data.shippingCity}`;
+    }
+    if (data.stage === 'at_dest_hub') {
+      return `Arrived at ${data.courierPartner || 'Courier'} Hub (${data.shippingCity})`;
+    }
+    if (data.stage === 'in_transit_hub') {
+      return `In Intercity Transit via ${data.courierPartner || 'Courier Hub'} (${data.pickupCity || 'Origin'} → ${data.shippingCity})`;
+    }
+    if (data.stage === 'handed_to_hub') {
+      return `Handed Over to ${data.courierPartner || 'Courier'} Origin Hub · AWB ${data.courierTrackingId || data.trackingCode}`;
+    }
     if (data.stage === 'taken' || data.stage === 'out_for_delivery' || data.stage === 'shipped') {
       return isHyperlocal
         ? `On the way · Arriving in ${data.etaMinutes} mins`
         : `In Transit · ${etaDisplayText}`;
     }
     if (data.stage === 'picked') {
-      return isHyperlocal ? `Rider Picked Up · ${data.etaMinutes} mins away` : 'Picked Up by Courier Partner';
+      return isIntercityHub
+        ? `Local Rider Picked · Heading to Courier Hub`
+        : isHyperlocal
+          ? `Rider Picked Up · ${data.etaMinutes} mins away`
+          : 'Picked Up by Courier Partner';
     }
     if (data.stage === 'ready_for_pickup') {
       return isHyperlocal ? `Order Packed · Rider arriving (${data.etaMinutes} mins)` : 'Packed · Awaiting Dispatch Pickup';
     }
     return `Preparing "${data.productTitle}" at ${data.storeName}`;
-  }, [data, isHyperlocal, etaDisplayText]);
+  }, [data, isHyperlocal, isIntercityHub, etaDisplayText]);
 
   return (
     <AnimatePresence>
@@ -384,8 +445,8 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                 </div>
 
                 {/* Live Rider & Milestone Stepper */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 sm:gap-2">
-                  {TRACK_STAGES.map((st, idx) => {
+                <div className={`grid grid-cols-2 ${isIntercityHub ? 'sm:grid-cols-6' : 'sm:grid-cols-5'} gap-1.5 sm:gap-2`}>
+                  {activeStages.map((st, idx) => {
                     const done = idx <= stageIdx;
                     const active = idx === stageIdx;
                     return (
@@ -409,25 +470,47 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                   <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1">
                     <p className="font-semibold text-[#171514] inline-flex items-center gap-1.5">
                       <Store className="w-3.5 h-3.5 text-[#047857]" />
-                      {isHyperlocal ? 'Pickup & Delivery Rider' : 'Seller & Dispatch Partner'}
+                      {isHyperlocal ? 'Pickup & Delivery Rider' : isIntercityHub ? 'Intercity Courier Hub & Rider' : 'Seller & Dispatch Partner'}
                     </p>
-                    <p className="text-[#4A453F]">From: {data.storeName}</p>
+                    <p className="text-[#4A453F]">
+                      From: {data.storeName}{data.pickupCity ? ` (${data.pickupCity})` : ''}
+                    </p>
+                    {data.courierPartner && (
+                      <p className="text-[#1D4ED8] text-[11px] font-medium">
+                        Hub: {data.courierPartner} · AWB <strong className="font-mono">{data.courierTrackingId}</strong>
+                        {data.hubName ? ` (${data.hubName})` : ''}
+                      </p>
+                    )}
                     <p className="text-[#4A453F] inline-flex items-center gap-1">
                       {isHyperlocal ? (
                         <Bike className="w-3.5 h-3.5 text-[#EA580C]" />
                       ) : (
                         <Truck className="w-3.5 h-3.5 text-[#EA580C]" />
                       )}
-                      {isHyperlocal ? 'Rider: ' : 'Carrier: '}
+                      {isHyperlocal ? 'Rider: ' : isIntercityHub ? 'Local Pickup / Partner: ' : 'Carrier: '}
                       <strong>
-                        {data.deliveryBoyName ||
-                          (isHyperlocal
-                            ? 'Assigning nearest rider partner...'
-                            : 'Awaiting seller pack & carrier pickup')}
+                        {data.courierPartner
+                          ? `${data.courierPartner} Hub${data.deliveryBoyName ? ` (Picked by ${data.deliveryBoyName})` : ''}`
+                          : data.deliveryBoyName ||
+                            (isHyperlocal
+                              ? 'Assigning nearest rider partner...'
+                              : 'Awaiting seller pack & carrier pickup')}
                       </strong>
                     </p>
                     {data.deliveryNote && (
                       <p className="text-[11px] text-[#6A625A]">Note: {data.deliveryNote}</p>
+                    )}
+                    {data.partnerEvents && data.partnerEvents.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-[#E7E3DC] space-y-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#1E3A8A]">
+                          Partner Hub Scan Feed ({data.hubConnectionMode || 'webhook_push'})
+                        </p>
+                        {data.partnerEvents.slice(-3).reverse().map((ev, i) => (
+                          <p key={`${ev.at}-${i}`} className="text-[10px] text-[#4A453F]">
+                            <strong className="font-mono text-[#1D4ED8]">{ev.status}</strong> · {ev.hubName} — {ev.note}
+                          </p>
+                        ))}
+                      </div>
                     )}
                   </div>
 

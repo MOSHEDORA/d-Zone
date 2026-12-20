@@ -148,7 +148,15 @@ function resolveEffectiveOrderStatus(
   if (dispatch.stage === 'returned_to_seller') return 'returned_to_seller';
   if (dispatch.stage === 'returning_to_seller') return 'returning_to_seller';
   if (dispatch.stage === 'delivered') return 'delivered';
-  if (dispatch.stage === 'taken') return 'shipped';
+  if (
+    dispatch.stage === 'taken' ||
+    dispatch.stage === 'handed_to_hub' ||
+    dispatch.stage === 'in_transit_hub' ||
+    dispatch.stage === 'at_dest_hub' ||
+    dispatch.stage === 'hub_out_for_delivery'
+  ) {
+    return 'shipped';
+  }
   return order.status;
 }
 
@@ -1022,26 +1030,44 @@ export function BuyerAccountView({
                                   </p>
                                 )}
 
-                                {/* Live Animated Delivery Boy Handover Updates */}
+                                {/* Live Animated Delivery Boy & Courier Hub Handover Updates */}
                                 {dispatch && (
                                   <AnimatedRiderBanner
                                     stage={dispatch.stage}
-                                    riderName={dispatch.deliveryBoyName}
+                                    riderName={
+                                      dispatch.courierPartner
+                                        ? `${dispatch.courierPartner} Hub (${dispatch.courierTrackingId || dispatch.trackingCode})`
+                                        : dispatch.deliveryBoyName
+                                    }
                                     note={dispatch.deliveryNote}
                                     stageText={
                                       dispatch.stage === 'ready_for_pickup'
-                                        ? 'Packed & awaiting rider pickup'
+                                        ? dispatch.deliveryMode === 'intercity_hub'
+                                          ? `Packed · Intercity (${dispatch.pickupCity} → ${dispatch.shippingCity}) awaiting rider → hub handover`
+                                          : 'Packed & awaiting rider pickup'
                                         : dispatch.stage === 'picked'
-                                          ? `Picked from seller (${formatIsoDate(dispatch.pickedAt)})`
-                                          : dispatch.stage === 'taken'
-                                            ? `Taken for delivery (${formatIsoDate(dispatch.takenAt)})`
-                                            : dispatch.stage === 'returning_to_seller'
-                                              ? 'Cancelled · Delivery Boy taking parcel back to Seller'
-                                              : dispatch.stage === 'returned_to_seller'
-                                                ? 'Returned to Seller · Seller verifying & closing'
-                                                : dispatch.stage === 'closed_cancelled'
-                                                  ? 'Cancelled & Closed by Seller'
-                                                  : `Delivered by Delivery Boy (${formatIsoDate(dispatch.deliveredAt)})`
+                                          ? dispatch.deliveryMode === 'intercity_hub'
+                                            ? `Picked by rider (${dispatch.pickupCity}) · Going to Courier Hub`
+                                            : `Picked from seller (${formatIsoDate(dispatch.pickedAt)})`
+                                          : dispatch.stage === 'handed_to_hub'
+                                            ? `At ${dispatch.courierPartner || 'Courier'} Origin Hub (${dispatch.hubName || dispatch.pickupCity})`
+                                            : dispatch.stage === 'in_transit_hub'
+                                              ? `In Intercity Transit via ${dispatch.courierPartner || 'Courier'} (${dispatch.pickupCity} → ${dispatch.shippingCity})`
+                                              : dispatch.stage === 'at_dest_hub'
+                                                ? `Arrived at ${dispatch.shippingCity} Destination Hub (${dispatch.courierPartner || 'Courier'})`
+                                                : dispatch.stage === 'hub_out_for_delivery'
+                                                  ? `${dispatch.courierPartner || 'Hub'} agent out for delivery in ${dispatch.shippingCity}`
+                                                  : dispatch.stage === 'taken'
+                                                    ? `Taken for delivery (${formatIsoDate(dispatch.takenAt)})`
+                                                    : dispatch.stage === 'returning_to_seller'
+                                                      ? 'Cancelled · Returning parcel back to Seller'
+                                                      : dispatch.stage === 'returned_to_seller'
+                                                        ? 'Returned to Seller · Seller verifying & closing'
+                                                        : dispatch.stage === 'closed_cancelled'
+                                                          ? 'Cancelled & Closed by Seller'
+                                                          : dispatch.courierPartner
+                                                            ? `Delivered by ${dispatch.courierPartner} Hub (${formatIsoDate(dispatch.deliveredAt)})`
+                                                            : `Delivered by Delivery Boy (${formatIsoDate(dispatch.deliveredAt)})`
                                     }
                                   />
                                 )}

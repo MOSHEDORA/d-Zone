@@ -2503,11 +2503,36 @@ export type DeliveryDispatchStage =
   | 'ready_for_pickup'
   | 'picked'
   | 'taken'
+  | 'handed_to_hub'
+  | 'in_transit_hub'
+  | 'at_dest_hub'
+  | 'hub_out_for_delivery'
   | 'delivered'
   | 'returning_to_seller'
   | 'returned_to_seller'
   | 'closed_cancelled'
   | 'closed_returned';
+
+export interface CourierPartnerScanEvent {
+  partner: string;
+  awb: string;
+  status: string;
+  hubName: string;
+  city: string;
+  note: string;
+  source: string;
+  at: string;
+}
+
+export interface CourierPartnerMeta {
+  code: string;
+  name: string;
+  awbPrefix: string;
+  trackBaseUrl: string;
+  webhookEndpoint: string;
+  liveApiConfigured: boolean;
+  connectionMethod: string;
+}
 
 export type DeliveryDispatchSource = 'marketplace' | 'assisted' | 'replacement' | 'return_pickup';
 
@@ -2538,6 +2563,15 @@ export interface DeliveryDispatchRecord {
   deliveryBoyName: string;
   deliverySla?: string;
   sameDayDelivery?: boolean;
+  deliveryMode?: 'local' | 'intercity_hub' | string;
+  routeDistanceKm?: number;
+  courierPartner?: string;
+  courierTrackingId?: string;
+  hubName?: string;
+  hubStatus?: string;
+  hubHandoverAt?: string | null;
+  hubConnectionMode?: string;
+  partnerSyncJson?: string;
   pickupLat?: number;
   pickupLng?: number;
   dropLat?: number;

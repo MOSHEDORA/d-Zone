@@ -5,6 +5,7 @@ import com.dzone.app.repository.*;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
 import com.dzone.app.service.CatalogMlService;
+import com.dzone.app.service.CourierPartnerService;
 import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
 import com.dzone.app.service.ServiceMarketplaceService;
@@ -38,6 +39,7 @@ public class CommerceOpsController {
     private final RealtimeEventService sse;
     private final VerticalAppSupportService verticalAppSupportService;
     private final CatalogMlService catalogMlService;
+    private final CourierPartnerService courierPartnerService;
     private final StoreService storeService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
 
@@ -65,6 +67,7 @@ public class CommerceOpsController {
             RealtimeEventService sse,
             VerticalAppSupportService verticalAppSupportService,
             CatalogMlService catalogMlService,
+            CourierPartnerService courierPartnerService,
             StoreService storeService
     ) {
         this.authHelper = authHelper;
@@ -82,6 +85,7 @@ public class CommerceOpsController {
         this.sse = sse;
         this.verticalAppSupportService = verticalAppSupportService;
         this.catalogMlService = catalogMlService;
+        this.courierPartnerService = courierPartnerService;
         this.storeService = storeService;
     }
 
@@ -179,6 +183,10 @@ public class CommerceOpsController {
                 "ready_for_pickup",
                 "picked",
                 "taken",
+                "handed_to_hub",
+                "in_transit_hub",
+                "at_dest_hub",
+                "hub_out_for_delivery",
                 "delivered",
                 "returning_to_seller",
                 "returned_to_seller",
@@ -190,6 +198,7 @@ public class CommerceOpsController {
 
         String src = strOr(d.getSourceType(), "marketplace");
         boolean isSellerClosingStage = "closed_cancelled".equals(stage) || "closed_returned".equals(stage);
+        String actorName = p.displayName().isBlank() ? p.email() : p.displayName();
         if (isSellerClosingStage) {
             if (!isOwningSeller && !access.isAdmin()) {
                 throw new ResponseStatusException(
@@ -213,10 +222,19 @@ public class CommerceOpsController {
             if ("closed_cancelled".equals(prevStage) || "closed_returned".equals(prevStage)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This parcel is already closed by the seller.");
             }
-            if ("return_pickup".equals(src) && ("taken".equals(stage) || "delivered".equals(stage))) {
+            if ("return_pickup".equals(src) && ("taken".equals(stage) || "delivered".equals(stage) || "handed_to_hub".equals(stage))) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "Refund pickups must be brought back to the Seller (returning_to_seller -> returned_to_seller); only the Seller can close & complete the refund."
+                );
+            }
+            if ("intercity_hub".equalsIgnoreCase(strOr(d.getDeliveryMode(), "local"))
+                    && ("ready_for_pickup".equals(prevStage) || "picked".equals(prevStage))
+                    && ("taken".equals(stage) || "delivered".equals(stage))) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Intercity order (" + strOr(d.getPickupCity(), "Seller City") + " -> " + strOr(d.getShippingCity(), "Buyer City")
+                                + ") cannot be delivered directly by a local rider. Hand over to a Courier Hub (Blue Dart / Delhivery) with Tracking ID first."
                 );
             }
             if ("returning_to_seller".equals(stage) && "delivered".equals(prevStage) && !"return_pickup".equals(src)) {
@@ -224,9 +242,26 @@ public class CommerceOpsController {
             }
         }
 
+        if ("handed_to_hub".equals(stage)) {
+            if (!isStaff) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned staff can hand over parcels to a Courier Hub.");
+            }
+            d.setDeliveryBoyEmail(clamp(p.email(), 160));
+            d.setDeliveryBoyName(clamp(actorName, 80));
+            populateDispatchCoordinates(d, false);
+            DeliveryDispatchEntity handed = courierPartnerService.handoverToHub(
+                    d,
+                    body.get("courierPartner"),
+                    body.get("courierTrackingId"),
+                    body.get("hubName"),
+                    body.get("deliveryNote"),
+                    actorName
+            );
+            return Map.of("dispatch", handed);
+        }
+
         Instant now = Instant.now();
         d.setStage(stage);
-        String actorName = p.displayName().isBlank() ? p.email() : p.displayName();
         if (!isSellerClosingStage) {
             d.setDeliveryBoyEmail(clamp(p.email(), 160));
             d.setDeliveryBoyName(clamp(actorName, 80));
@@ -604,7 +639,11 @@ public class CommerceOpsController {
         if (!hasLiveGpsPing && !waypoints.isEmpty()) {
             int idx = switch (stage) {
                 case "picked", "returning_to_seller" -> Math.max(0, (waypoints.size() - 1) / 3);
+                case "handed_to_hub" -> Math.max(1, (waypoints.size() - 1) / 3);
+                case "in_transit_hub" -> Math.max(1, (waypoints.size() - 1) / 2);
                 case "taken", "shipped", "out_for_delivery" -> Math.max(1, ((waypoints.size() - 1) * 2) / 3);
+                case "at_dest_hub" -> Math.max(1, ((waypoints.size() - 1) * 4) / 5);
+                case "hub_out_for_delivery" -> Math.max(1, ((waypoints.size() - 1) * 9) / 10);
                 case "delivered" -> waypoints.size() - 1;
                 default -> 0;
             };
@@ -676,6 +715,16 @@ public class CommerceOpsController {
         out.put("deliveryNote", trackEntity.getDeliveryNote());
         out.put("deliverySla", trackEntity.getDeliverySla());
         out.put("sameDayDelivery", trackEntity.isSameDayDelivery());
+        out.put("pickupCity", trackEntity.getPickupCity());
+        out.put("deliveryMode", trackEntity.getDeliveryMode());
+        out.put("routeDistanceKm", trackEntity.getRouteDistanceKm());
+        out.put("courierPartner", trackEntity.getCourierPartner());
+        out.put("courierTrackingId", trackEntity.getCourierTrackingId());
+        out.put("hubName", trackEntity.getHubName());
+        out.put("hubStatus", trackEntity.getHubStatus());
+        out.put("hubHandoverAt", trackEntity.getHubHandoverAt() != null ? trackEntity.getHubHandoverAt().toString() : null);
+        out.put("hubConnectionMode", trackEntity.getHubConnectionMode());
+        out.put("partnerEvents", courierPartnerService.parsePartnerEvents(trackEntity.getPartnerSyncJson()));
         out.put("pickupLat", trackEntity.getPickupLat());
         out.put("pickupLng", trackEntity.getPickupLng());
         out.put("dropLat", trackEntity.getDropLat());
@@ -1195,10 +1244,28 @@ public class CommerceOpsController {
             d.setDropLat(d.getPickupLat() + 0.0165);
             d.setDropLng(d.getPickupLng() + 0.0215);
         }
+        double totalKm = ServiceMarketplaceService.haversineKm(d.getPickupLat(), d.getPickupLng(), d.getDropLat(), d.getDropLng());
+        d.setRouteDistanceKm(Math.round(totalKm * 10.0) / 10.0);
+        if (d.getCourierTrackingId().isBlank()) {
+            d.setDeliveryMode(geoDispatchService.classifyDeliveryMode(
+                    d.getPickupCity(),
+                    d.getShippingCity(),
+                    d.getPickupLat(),
+                    d.getPickupLng(),
+                    d.getDropLat(),
+                    d.getDropLng()
+            ));
+        } else {
+            d.setDeliveryMode("intercity_hub");
+        }
         if (forceRiderReset || (Math.abs(d.getRiderLat()) < 0.001 && Math.abs(d.getRiderLng()) < 0.001) || "delivered".equals(d.getStage())) {
             double progress = switch (strOr(d.getStage(), "ready_for_pickup")) {
                 case "picked" -> 0.35;
+                case "handed_to_hub" -> 0.30;
+                case "in_transit_hub" -> 0.55;
                 case "taken", "shipped", "out_for_delivery" -> 0.68;
+                case "at_dest_hub" -> 0.82;
+                case "hub_out_for_delivery" -> 0.92;
                 case "delivered" -> 1.0;
                 default -> 0.05;
             };

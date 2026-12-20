@@ -10,6 +10,7 @@ import {
   Download,
   Edit3,
   Fuel,
+  Globe,
   Landmark,
   Layers,
   LogOut,
@@ -88,6 +89,7 @@ import {
 import { AddWithAgentModal } from './AddWithAgentModal';
 import { AdminKycReviewPanel } from './AdminKycReviewPanel';
 import { AdminDeliveryPricingPanel } from './AdminDeliveryPricingPanel';
+import { AdminServiceRegionsPanel } from './AdminServiceRegionsPanel';
 import { GlossySurface, GlossyViewTransition } from './GlossySurface';
 import { InternalPythonModelPanel } from './InternalPythonModelPanel';
 import {
@@ -95,7 +97,7 @@ import {
   writePersistedWorkspaceTab,
 } from '../lib/sessionState';
 
-type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'delivery_pricing' | 'verticals' | 'pymodel';
+type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'regions' | 'delivery_pricing' | 'verticals' | 'pymodel';
 
 const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'overview',
@@ -105,6 +107,7 @@ const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'inventory',
   'kyc',
   'employees',
+  'regions',
   'delivery_pricing',
   'verticals',
   'pymodel',
@@ -1061,6 +1064,11 @@ export function AdminDashboard({
       count: analytics.activeEmployeesCount,
     },
     {
+      id: 'regions',
+      label: 'Service Regions & Cities',
+      icon: Globe,
+    },
+    {
       id: 'delivery_pricing',
       label: 'Petrol & Delivery Rates',
       icon: Fuel,
@@ -1194,15 +1202,26 @@ export function AdminDashboard({
 
             <div className="flex flex-wrap items-center gap-2.5">
               {activeTab === 'overview' && (
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handleExportPnLCsv}
-                  className="gloss-btn min-h-[44px] inline-flex items-center gap-2 px-4 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs sm:text-sm font-medium cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Export P&amp;L CSV</span>
-                </motion.button>
+                <>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => setActiveTab('regions')}
+                    className="min-h-[44px] inline-flex items-center gap-2 px-4 border border-[#DCD5CA] hover:border-[#171514] bg-white text-[#171514] text-xs sm:text-sm font-medium cursor-pointer"
+                  >
+                    <Globe className="w-4 h-4 text-[#9E1B32]" />
+                    <span>Service Regions</span>
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.97 }}
+                    onClick={handleExportPnLCsv}
+                    className="gloss-btn min-h-[44px] inline-flex items-center gap-2 px-4 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs sm:text-sm font-medium cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Export P&amp;L CSV</span>
+                  </motion.button>
+                </>
               )}
 
               {activeTab === 'earnings' && (
@@ -3005,6 +3024,13 @@ export function AdminDashboard({
                   usersById={usersById}
                   onNotify={onNotify}
                 />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== TAB 5A: SERVICE REGIONS & EXPANSION ==================== */}
+            {activeTab === 'regions' && (
+              <GlossyViewTransition key="admin-service-regions" sweep={false}>
+                <AdminServiceRegionsPanel onNotify={onNotify} />
               </GlossyViewTransition>
             )}
 

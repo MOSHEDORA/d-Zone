@@ -29,10 +29,13 @@ public class StoreService {
     private final EmployeeRepository employeeRepo;
     private final FinanceEntryRepository financeRepo;
     private final DeliveryDispatchRepository dispatchRepo;
+    private final VendorLocationRepository vendorLocationRepo;
+    private final GeoDispatchService geoDispatchService;
     private final RealtimeEventService sse;
     private final AppProperties properties;
     private final VerticalRegistryService verticalRegistryService;
     private final VerticalAppSupportService verticalAppSupportService;
+    private final ServiceRegionService serviceRegionService;
 
     public StoreService(
             AppUserRepository userRepo,
@@ -47,10 +50,13 @@ public class StoreService {
             EmployeeRepository employeeRepo,
             FinanceEntryRepository financeRepo,
             DeliveryDispatchRepository dispatchRepo,
+            VendorLocationRepository vendorLocationRepo,
+            GeoDispatchService geoDispatchService,
             RealtimeEventService sse,
             AppProperties properties,
             VerticalRegistryService verticalRegistryService,
-            VerticalAppSupportService verticalAppSupportService
+            VerticalAppSupportService verticalAppSupportService,
+            ServiceRegionService serviceRegionService
     ) {
         this.userRepo = userRepo;
         this.cartRepo = cartRepo;
@@ -64,10 +70,13 @@ public class StoreService {
         this.employeeRepo = employeeRepo;
         this.financeRepo = financeRepo;
         this.dispatchRepo = dispatchRepo;
+        this.vendorLocationRepo = vendorLocationRepo;
+        this.geoDispatchService = geoDispatchService;
         this.sse = sse;
         this.properties = properties;
         this.verticalRegistryService = verticalRegistryService;
         this.verticalAppSupportService = verticalAppSupportService;
+        this.serviceRegionService = serviceRegionService;
     }
 
     public AppUserEntity getProfile(String uid) {
@@ -479,6 +488,7 @@ public class StoreService {
         if (buyerPhone.length() < 6 || shippingAddress.length() < 4 || shippingCity.length() < 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Complete shipping phone, address, and city are required.");
         }
+        serviceRegionService.assertServiceable(shippingCity, shippingPostalCode);
 
         double feeRate = properties.getCommerce().getPlatformFeeRate();
         List<Map<String, Object>> createdSummaries = new ArrayList<>();
@@ -682,6 +692,7 @@ public class StoreService {
             if (d.getPackedAt() == null) d.setPackedAt(now);
         }
 
+        populateDispatchModeAndCoords(d);
         dispatchRepo.save(d);
         sse.publish("delivery", null);
     }
@@ -728,6 +739,7 @@ public class StoreService {
 
         d.setStage("returning_to_seller");
         d.setDeliveryNote(clamp(note, 300));
+        populateDispatchModeAndCoords(d);
         dispatchRepo.save(d);
         sse.publish("orders", null);
         sse.publish("delivery", null);
@@ -907,6 +919,51 @@ public class StoreService {
         FinanceEntryEntity saved = financeRepo.save(f);
         sse.publish("admin", null);
         return saved;
+    }
+
+    private void populateDispatchModeAndCoords(DeliveryDispatchEntity d) {
+        if (Math.abs(d.getPickupLat()) < 0.001 || Math.abs(d.getPickupLng()) < 0.001) {
+            Optional<VendorLocationEntity> vLoc = !d.getSellerId().isBlank()
+                    ? vendorLocationRepo.findByVendorIdAndVendorType(d.getSellerId(), "seller")
+                            .or(() -> vendorLocationRepo.findByVendorIdAndVendorType(d.getSellerId(), "service_provider"))
+                    : Optional.empty();
+            if (vLoc.isPresent() && vLoc.get().isHasCoords()) {
+                d.setPickupLat(vLoc.get().getLat());
+                d.setPickupLng(vLoc.get().getLng());
+            } else {
+                String pCity = !d.getPickupCity().isBlank() ? d.getPickupCity() : d.getShippingCity();
+                Map<String, Object> pLoc = geoDispatchService.locate(pCity, "", d.getStoreName());
+                d.setPickupLat(num(pLoc.get("lat"), 12.9716));
+                d.setPickupLng(num(pLoc.get("lng"), 77.5946));
+            }
+        }
+        if (Math.abs(d.getDropLat()) < 0.001 || Math.abs(d.getDropLng()) < 0.001) {
+            Map<String, Object> dLoc = geoDispatchService.locate(
+                    d.getShippingCity(),
+                    d.getShippingPostalCode(),
+                    "",
+                    d.getShippingAddress()
+            );
+            d.setDropLat(num(dLoc.get("lat"), d.getPickupLat() + 0.018));
+            d.setDropLng(num(dLoc.get("lng"), d.getPickupLng() + 0.022));
+        }
+        double km = ServiceMarketplaceService.haversineKm(d.getPickupLat(), d.getPickupLng(), d.getDropLat(), d.getDropLng());
+        d.setRouteDistanceKm(Math.round(km * 10.0) / 10.0);
+        if (d.getCourierTrackingId() != null && !d.getCourierTrackingId().isBlank()) {
+            d.setDeliveryMode("intercity_hub");
+        } else {
+            d.setDeliveryMode(geoDispatchService.classifyDeliveryMode(
+                    d.getPickupCity(),
+                    d.getShippingCity(),
+                    d.getPickupLat(),
+                    d.getPickupLng(),
+                    d.getDropLat(),
+                    d.getDropLng()
+            ));
+        }
+        if (d.getEtaMinutes() <= 0 && !"delivered".equals(d.getStage())) {
+            d.setEtaMinutes(Math.max(5, (int) Math.ceil(km * 3.2) + 4));
+        }
     }
 
     private String[] resolveDeliverySla(String category) {

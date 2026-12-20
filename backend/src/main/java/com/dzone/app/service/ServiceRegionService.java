@@ -1,0 +1,269 @@
+package com.dzone.app.service;
+
+import com.dzone.app.model.ServiceRegionConfigEntity;
+import com.dzone.app.repository.ServiceRegionConfigRepository;
+import com.dzone.app.security.AuthUserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.*;
+
+@Service
+public class ServiceRegionService {
+
+    public static final String DEFAULT_CONFIG_ID = "default";
+    public static final String DEFAULT_INITIAL_CITY = "Bengaluru";
+
+    public static final List<String> SUGGESTED_CITIES = List.of(
+            "Bengaluru",
+            "Kakinada",
+            "Hyderabad",
+            "Vijayawada",
+            "Visakhapatnam",
+            "Chennai",
+            "Mumbai",
+            "Delhi",
+            "Pune",
+            "Kolkata",
+            "Jaipur",
+            "Tirupati"
+    );
+
+    private final ServiceRegionConfigRepository configRepo;
+    private final RealtimeEventService sse;
+
+    public ServiceRegionService(ServiceRegionConfigRepository configRepo, RealtimeEventService sse) {
+        this.configRepo = configRepo;
+        this.sse = sse;
+    }
+
+    public ServiceRegionConfigEntity getOrCreateConfig() {
+        return configRepo.findById(DEFAULT_CONFIG_ID).orElseGet(() -> {
+            ServiceRegionConfigEntity created = new ServiceRegionConfigEntity();
+            created.setConfigId(DEFAULT_CONFIG_ID);
+            created.setRestrictToConfiguredRegions(true);
+            created.setActiveCitiesCsv(DEFAULT_INITIAL_CITY);
+            created.setActivePincodePrefixesCsv("");
+            created.setOutOfAreaMessage("");
+            return configRepo.save(created);
+        });
+    }
+
+    public Map<String, Object> getPublicRegionSummary() {
+        ServiceRegionConfigEntity cfg = getOrCreateConfig();
+        List<String> cities = parseCsvList(cfg.getActiveCitiesCsv());
+        List<String> pinPrefixes = parseCsvList(cfg.getActivePincodePrefixesCsv());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("restrictToConfiguredRegions", cfg.isRestrictToConfiguredRegions());
+        out.put("activeCities", cities);
+        out.put("activePincodePrefixes", pinPrefixes);
+        out.put("outOfAreaMessage", cfg.getOutOfAreaMessage());
+        out.put("summaryLabel", !cfg.isRestrictToConfiguredRegions()
+                ? "All Cities Open (Pan-India)"
+                : cities.isEmpty()
+                    ? "Paused (No active city configured)"
+                    : String.join(", ", cities));
+        out.put("updatedAt", cfg.getUpdatedAt() != null ? cfg.getUpdatedAt().toString() : null);
+        return out;
+    }
+
+    public Map<String, Object> getAdminRegionConfig() {
+        ServiceRegionConfigEntity cfg = getOrCreateConfig();
+        Map<String, Object> out = new LinkedHashMap<>(getPublicRegionSummary());
+        out.put("suggestedCities", SUGGESTED_CITIES);
+        out.put("updatedByEmail", cfg.getUpdatedByEmail());
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> updateAdminRegionConfig(AuthUserPrincipal admin, Map<String, Object> body) {
+        ServiceRegionConfigEntity cfg = getOrCreateConfig();
+        if (body.containsKey("restrictToConfiguredRegions")) {
+            cfg.setRestrictToConfiguredRegions(Boolean.TRUE.equals(body.get("restrictToConfiguredRegions")));
+        }
+
+        List<String> nextCities = parseCitiesInput(body.get("activeCities"), body.get("activeCitiesCsv"));
+        if (body.containsKey("activeCities") || body.containsKey("activeCitiesCsv")) {
+            if (cfg.isRestrictToConfiguredRegions() && nextCities.isEmpty()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Add at least one active city/region or turn off region restriction."
+                );
+            }
+            cfg.setActiveCitiesCsv(String.join(", ", nextCities));
+        }
+
+        if (body.containsKey("activePincodePrefixes") || body.containsKey("activePincodePrefixesCsv")) {
+            List<String> prefixes = parsePinsInput(body.get("activePincodePrefixes"), body.get("activePincodePrefixesCsv"));
+            cfg.setActivePincodePrefixesCsv(String.join(", ", prefixes));
+        }
+
+        if (body.containsKey("outOfAreaMessage")) {
+            String msg = body.get("outOfAreaMessage") == null ? "" : String.valueOf(body.get("outOfAreaMessage")).trim();
+            cfg.setOutOfAreaMessage(msg.length() <= 320 ? msg : msg.substring(0, 320));
+        }
+
+        cfg.setUpdatedByEmail(admin.email());
+        configRepo.save(cfg);
+        sse.publish("admin", null);
+        sse.publish("regions", null);
+        return getAdminRegionConfig();
+    }
+
+    public Map<String, Object> checkAvailability(String city, String postalCode) {
+        ServiceRegionConfigEntity cfg = getOrCreateConfig();
+        List<String> cities = parseCsvList(cfg.getActiveCitiesCsv());
+        List<String> pinPrefixes = parseCsvList(cfg.getActivePincodePrefixesCsv());
+        String cleanCity = city == null ? "" : city.trim();
+        String cleanPin = postalCode == null ? "" : postalCode.trim().replaceAll("\\s+", "");
+
+        boolean allowed = isCityAndPinAllowed(cfg, cities, pinPrefixes, cleanCity, cleanPin);
+        String msg = allowed ? "" : buildUnavailableMessage(cfg, cities, pinPrefixes, cleanCity, cleanPin);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("serviceable", allowed);
+        out.put("restrictToConfiguredRegions", cfg.isRestrictToConfiguredRegions());
+        out.put("requestedCity", cleanCity);
+        out.put("requestedPostalCode", cleanPin);
+        out.put("activeCities", cities);
+        out.put("activePincodePrefixes", pinPrefixes);
+        out.put("message", msg);
+        return out;
+    }
+
+    public void assertServiceable(String city, String postalCode) {
+        Map<String, Object> check = checkAvailability(city, postalCode);
+        if (!Boolean.TRUE.equals(check.get("serviceable"))) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    String.valueOf(check.get("message"))
+            );
+        }
+    }
+
+    private boolean isCityAndPinAllowed(
+            ServiceRegionConfigEntity cfg,
+            List<String> activeCities,
+            List<String> pinPrefixes,
+            String requestedCity,
+            String requestedPin
+    ) {
+        if (!cfg.isRestrictToConfiguredRegions()) {
+            return true;
+        }
+        if (activeCities.isEmpty() && pinPrefixes.isEmpty()) {
+            return false;
+        }
+
+        boolean cityMatches = true;
+        if (!activeCities.isEmpty()) {
+            String reqNorm = GeoDispatchService.normalizeCityName(requestedCity);
+            if (reqNorm.isBlank()) {
+                cityMatches = false;
+            } else {
+                cityMatches = false;
+                for (String allowedCity : activeCities) {
+                    String allowedNorm = GeoDispatchService.normalizeCityName(allowedCity);
+                    if (!allowedNorm.isBlank() && (
+                            reqNorm.equals(allowedNorm)
+                                    || reqNorm.startsWith(allowedNorm + " ")
+                                    || reqNorm.endsWith(" " + allowedNorm)
+                    )) {
+                        cityMatches = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        boolean pinMatches = true;
+        if (!pinPrefixes.isEmpty()) {
+            if (requestedPin.isBlank()) {
+                pinMatches = false;
+            } else {
+                pinMatches = pinPrefixes.stream().anyMatch(p -> !p.isBlank() && requestedPin.startsWith(p));
+            }
+        }
+
+        return cityMatches && pinMatches;
+    }
+
+    private String buildUnavailableMessage(
+            ServiceRegionConfigEntity cfg,
+            List<String> activeCities,
+            List<String> pinPrefixes,
+            String requestedCity,
+            String requestedPin
+    ) {
+        String place = !requestedCity.isBlank()
+                ? requestedCity
+                : (!requestedPin.isBlank() ? "PIN " + requestedPin : "your location");
+        String allowedList = activeCities.isEmpty() ? "Configured Regions" : String.join(", ", activeCities);
+        String pinHint = pinPrefixes.isEmpty() ? "" : " (PIN zones: " + String.join(", ", pinPrefixes) + ")";
+
+        String custom = cfg.getOutOfAreaMessage();
+        if (!custom.isBlank()) {
+            return custom
+                    .replace("{city}", place)
+                    .replace("{cities}", allowedList + pinHint);
+        }
+        return "We have not expanded to " + place + " yet. Bookings & orders are currently available only in: " + allowedList + pinHint + ".";
+    }
+
+    private List<String> parseCsvList(String csv) {
+        if (csv == null || csv.isBlank()) return List.of();
+        LinkedHashSet<String> set = new LinkedHashSet<>();
+        for (String part : csv.split("[,;\n]+")) {
+            String trimmed = part.trim();
+            if (!trimmed.isBlank()) {
+                set.add(trimmed);
+            }
+        }
+        return new ArrayList<>(set);
+    }
+
+    private List<String> parseCitiesInput(Object listObj, Object csvObj) {
+        LinkedHashMap<String, String> dedup = new LinkedHashMap<>();
+        if (listObj instanceof List<?> rawList) {
+            for (Object item : rawList) {
+                addCityClean(dedup, item == null ? "" : String.valueOf(item));
+            }
+        }
+        if (csvObj != null) {
+            for (String p : String.valueOf(csvObj).split("[,;\n]+")) {
+                addCityClean(dedup, p);
+            }
+        }
+        return new ArrayList<>(dedup.values());
+    }
+
+    private void addCityClean(Map<String, String> dedup, String raw) {
+        String clean = raw == null ? "" : raw.trim();
+        if (clean.length() < 2) return;
+        String key = GeoDispatchService.normalizeCityName(clean);
+        if (!key.isBlank() && !dedup.containsKey(key)) {
+            dedup.put(key, clean.length() > 60 ? clean.substring(0, 60) : clean);
+        }
+    }
+
+    private List<String> parsePinsInput(Object listObj, Object csvObj) {
+        LinkedHashSet<String> set = new LinkedHashSet<>();
+        if (listObj instanceof List<?> rawList) {
+            for (Object item : rawList) {
+                if (item != null) {
+                    String digits = String.valueOf(item).replaceAll("[^0-9]", "");
+                    if (!digits.isBlank()) set.add(digits);
+                }
+            }
+        }
+        if (csvObj != null) {
+            for (String p : String.valueOf(csvObj).split("[,;\n]+")) {
+                String digits = p.replaceAll("[^0-9]", "");
+                if (!digits.isBlank()) set.add(digits);
+            }
+        }
+        return new ArrayList<>(set);
+    }
+}

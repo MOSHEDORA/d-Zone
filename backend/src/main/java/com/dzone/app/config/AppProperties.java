@@ -17,6 +17,7 @@ public class AppProperties {
     private Cors cors = new Cors();
     private Google google = new Google();
     private PythonMl pythonMl = new PythonMl();
+    private Logistics logistics = new Logistics();
 
     public Jwt getJwt() { return jwt; }
     public void setJwt(Jwt jwt) { this.jwt = jwt; }
@@ -36,6 +37,27 @@ public class AppProperties {
     public void setGoogle(Google google) { this.google = google; }
     public PythonMl getPythonMl() { return pythonMl; }
     public void setPythonMl(PythonMl pythonMl) { this.pythonMl = pythonMl; }
+    public Logistics getLogistics() { return logistics; }
+    public void setLogistics(Logistics logistics) { this.logistics = logistics; }
+
+    public static class Logistics {
+        private double localMaxDistanceKm = 35.0;
+        private String webhookSecret = "";
+        private String delhiveryToken = "";
+        private String bluedartApiKey = "";
+        private String shiprocketToken = "";
+
+        public double getLocalMaxDistanceKm() { return localMaxDistanceKm; }
+        public void setLocalMaxDistanceKm(double localMaxDistanceKm) { this.localMaxDistanceKm = localMaxDistanceKm; }
+        public String getWebhookSecret() { return webhookSecret; }
+        public void setWebhookSecret(String webhookSecret) { this.webhookSecret = webhookSecret; }
+        public String getDelhiveryToken() { return delhiveryToken; }
+        public void setDelhiveryToken(String delhiveryToken) { this.delhiveryToken = delhiveryToken; }
+        public String getBluedartApiKey() { return bluedartApiKey; }
+        public void setBluedartApiKey(String bluedartApiKey) { this.bluedartApiKey = bluedartApiKey; }
+        public String getShiprocketToken() { return shiprocketToken; }
+        public void setShiprocketToken(String shiprocketToken) { this.shiprocketToken = shiprocketToken; }
+    }
 
     public static class PythonMl {
         private boolean enabled = true;

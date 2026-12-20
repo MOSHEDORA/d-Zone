@@ -52,6 +52,12 @@ dzone:
     enabled: ${DZONE_PYTHON_ENABLED:true}
     executable: ${DZONE_PYTHON_EXEC:}
     script-path: ${DZONE_PYTHON_SCRIPT:../python_ml/dzone_ml_engine.py}
-    timeout-seconds: ${DZONE_PYTHON_TIMEOUT_SECONDS:15}
+    timeout-seconds: ${DZONE_PYTHON_TIMEOUT_SECONDS:30}
+  logistics:
+    local-max-distance-km: ${DZONE_LOCAL_MAX_DISTANCE_KM:35.0}
+    webhook-secret: ${LOGISTICS_WEBHOOK_SECRET:}
+    delhivery-token: ${DELHIVERY_API_TOKEN:}
+    bluedart-api-key: ${BLUEDART_API_KEY:}
+    shiprocket-token: ${SHIPROCKET_API_TOKEN:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,https://*.onrender.com}

@@ -32,6 +32,7 @@ public class SupportService {
     private final RealtimeEventService sse;
     private final AppProperties properties;
     private final CatalogMlService catalogMlService;
+    private final ServiceRegionService serviceRegionService;
 
     public SupportService(
             SupportTicketRepository ticketRepo,
@@ -41,7 +42,8 @@ public class SupportService {
             AdminRecordRepository adminRepo,
             RealtimeEventService sse,
             AppProperties properties,
-            CatalogMlService catalogMlService
+            CatalogMlService catalogMlService,
+            ServiceRegionService serviceRegionService
     ) {
         this.ticketRepo = ticketRepo;
         this.attachmentRepo = attachmentRepo;
@@ -51,6 +53,7 @@ public class SupportService {
         this.sse = sse;
         this.properties = properties;
         this.catalogMlService = catalogMlService;
+        this.serviceRegionService = serviceRegionService;
     }
 
     public Map<String, Object> listTickets(AuthUserPrincipal principal, AuthHelper.CallerAccess access, String scope) {
@@ -344,8 +347,11 @@ public class SupportService {
         ao.setCustomerEmail(t.getCustomerEmail());
         ao.setCustomerPhone(clamp(strOr(body.get("customerPhone"), t.getCustomerPhone()), 24));
         ao.setShippingAddress(clamp(str(body.get("shippingAddress")), 200));
-        ao.setShippingCity(clamp(str(body.get("shippingCity")), 80));
-        ao.setShippingPostalCode(clamp(str(body.get("shippingPostalCode")), 16));
+        String assistedCity = clamp(str(body.get("shippingCity")), 80);
+        String assistedPin = clamp(str(body.get("shippingPostalCode")), 16);
+        serviceRegionService.assertServiceable(assistedCity, assistedPin);
+        ao.setShippingCity(assistedCity);
+        ao.setShippingPostalCode(assistedPin);
         ao.setPaymentMethod(clamp(strOr(body.get("paymentMethod"), "COD"), 16));
         ao.setItems(items);
         ao.setSubtotal(subtotal);

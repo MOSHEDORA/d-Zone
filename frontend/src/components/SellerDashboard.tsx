@@ -524,7 +524,14 @@ export function SellerDashboard({
         status = 'returning_to_seller';
       } else if (disp.stage === 'delivered') {
         status = 'delivered';
-      } else if (disp.stage === 'taken' && (ord.status === 'packed' || ord.status === 'confirmed')) {
+      } else if (
+        (disp.stage === 'taken' ||
+          disp.stage === 'handed_to_hub' ||
+          disp.stage === 'in_transit_hub' ||
+          disp.stage === 'at_dest_hub' ||
+          disp.stage === 'hub_out_for_delivery') &&
+        (ord.status === 'packed' || ord.status === 'confirmed')
+      ) {
         status = 'shipped';
       }
       return {
@@ -2057,22 +2064,40 @@ export function SellerDashboard({
                               {dispatch && (
                                 <AnimatedRiderBanner
                                   stage={dispatch.stage}
-                                  riderName={dispatch.deliveryBoyName}
+                                  riderName={
+                                    dispatch.courierPartner
+                                      ? `${dispatch.courierPartner} (${dispatch.courierTrackingId || dispatch.trackingCode})`
+                                      : dispatch.deliveryBoyName
+                                  }
                                   note={dispatch.deliveryNote}
                                   stageText={
                                     dispatch.stage === 'ready_for_pickup'
-                                      ? 'Queued for Rider Pickup'
+                                      ? dispatch.deliveryMode === 'intercity_hub'
+                                        ? `Queued for Rider → Courier Hub (${dispatch.pickupCity} → ${dispatch.shippingCity})`
+                                        : 'Queued for Rider Pickup'
                                       : dispatch.stage === 'picked'
-                                        ? 'Picked from Seller'
-                                        : dispatch.stage === 'taken'
-                                          ? 'Taken (Out for Delivery)'
-                                          : dispatch.stage === 'returning_to_seller'
-                                            ? 'Cancelled — Rider bringing parcel back to you'
-                                            : dispatch.stage === 'returned_to_seller'
-                                              ? 'Returned to your store — confirm receipt to close'
-                                              : dispatch.stage === 'closed_cancelled'
-                                                ? 'Cancelled & Closed by Seller'
-                                                : 'Delivered to Buyer by Delivery Boy'
+                                        ? dispatch.deliveryMode === 'intercity_hub'
+                                          ? 'Picked from Seller · Dropping at Origin Courier Hub'
+                                          : 'Picked from Seller'
+                                        : dispatch.stage === 'handed_to_hub'
+                                          ? `Handed to ${dispatch.courierPartner || 'Courier'} Hub (AWB: ${dispatch.courierTrackingId})`
+                                          : dispatch.stage === 'in_transit_hub'
+                                            ? `Intercity Hub Transit via ${dispatch.courierPartner || 'Courier'}`
+                                            : dispatch.stage === 'at_dest_hub'
+                                              ? `Arrived at ${dispatch.shippingCity} Destination Hub`
+                                              : dispatch.stage === 'hub_out_for_delivery'
+                                                ? `${dispatch.courierPartner || 'Hub'} Out for Delivery (${dispatch.shippingCity})`
+                                                : dispatch.stage === 'taken'
+                                                  ? 'Taken (Out for Delivery)'
+                                                  : dispatch.stage === 'returning_to_seller'
+                                                    ? 'Cancelled — Parcel returning back to you'
+                                                    : dispatch.stage === 'returned_to_seller'
+                                                      ? 'Returned to your store — confirm receipt to close'
+                                                      : dispatch.stage === 'closed_cancelled'
+                                                        ? 'Cancelled & Closed by Seller'
+                                                        : dispatch.courierPartner
+                                                          ? `Delivered to Buyer by ${dispatch.courierPartner} Hub`
+                                                          : 'Delivered to Buyer by Delivery Boy'
                                   }
                                 />
                               )}

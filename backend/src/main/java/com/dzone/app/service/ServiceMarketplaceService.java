@@ -30,6 +30,7 @@ public class ServiceMarketplaceService {
     private final RealtimeEventService sse;
     private final AppProperties properties;
     private final VerticalRegistryService verticalRegistryService;
+    private final ServiceRegionService serviceRegionService;
 
     public ServiceMarketplaceService(
             ServiceProviderRepository providerRepo,
@@ -39,7 +40,8 @@ public class ServiceMarketplaceService {
             VendorLocationRepository vendorLocationRepo,
             RealtimeEventService sse,
             AppProperties properties,
-            VerticalRegistryService verticalRegistryService
+            VerticalRegistryService verticalRegistryService,
+            ServiceRegionService serviceRegionService
     ) {
         this.providerRepo = providerRepo;
         this.offeringRepo = offeringRepo;
@@ -49,6 +51,7 @@ public class ServiceMarketplaceService {
         this.sse = sse;
         this.properties = properties;
         this.verticalRegistryService = verticalRegistryService;
+        this.serviceRegionService = serviceRegionService;
     }
 
     public ServiceProviderEntity saveProviderProfile(AuthUserPrincipal principal, Map<String, Object> body) {
@@ -214,6 +217,7 @@ public class ServiceMarketplaceService {
         String category = clamp(strOr(body.get("category"), "AC & Appliance Repair"), 80);
         String city = clamp(strOr(body.get("city"), "Bengaluru"), 80);
         String postalCode = clamp(str(body.get("postalCode")), 16);
+        serviceRegionService.assertServiceable(city, postalCode);
         double lat = num(body.get("lat"), 0);
         double lng = num(body.get("lng"), 0);
         boolean hasCoords = Boolean.TRUE.equals(body.get("hasCoords")) || Math.abs(lat) > 0.001;

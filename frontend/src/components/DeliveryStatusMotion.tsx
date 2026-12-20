@@ -245,6 +245,10 @@ export function AnimatedStatusBadge({
           : s === 'shipped' ||
               s === 'taken' ||
               s === 'out_for_delivery' ||
+              s === 'handed_to_hub' ||
+              s === 'in_transit_hub' ||
+              s === 'at_dest_hub' ||
+              s === 'hub_out_for_delivery' ||
               s === 'en_route' ||
               s === 'in_progress' ||
               s === 'packed' ||
@@ -259,6 +263,10 @@ export function AnimatedStatusBadge({
     s === 'shipped' ||
     s === 'taken' ||
     s === 'out_for_delivery' ||
+    s === 'handed_to_hub' ||
+    s === 'in_transit_hub' ||
+    s === 'at_dest_hub' ||
+    s === 'hub_out_for_delivery' ||
     s === 'en_route' ||
     s === 'replacement_out_for_delivery' ||
     s === 'returning_to_seller';
@@ -469,7 +477,13 @@ export function AnimatedRiderBanner({
   stageText: string;
   note?: string | null;
 }) {
-  const isOut = stage === 'taken' || stage === 'returning_to_seller';
+  const isOut =
+    stage === 'taken' ||
+    stage === 'handed_to_hub' ||
+    stage === 'in_transit_hub' ||
+    stage === 'at_dest_hub' ||
+    stage === 'hub_out_for_delivery' ||
+    stage === 'returning_to_seller';
   const isDone = stage === 'delivered' || stage === 'closed_cancelled' || stage === 'closed_returned';
 
   return (
