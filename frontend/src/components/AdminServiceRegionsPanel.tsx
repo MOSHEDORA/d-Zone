@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   fetchAdminServiceRegions,
   updateAdminServiceRegions,
+  type DetectedSellerCityZone,
 } from '../lib/serviceRegionClient';
 
 interface AdminServiceRegionsPanelProps {
@@ -29,6 +30,7 @@ export function AdminServiceRegionsPanel({ onNotify }: AdminServiceRegionsPanelP
   const [pinPrefixesText, setPinPrefixesText] = useState('');
   const [outOfAreaMessage, setOutOfAreaMessage] = useState('');
   const [suggestedCities, setSuggestedCities] = useState<string[]>(DEFAULT_SUGGESTED);
+  const [detectedSellerCities, setDetectedSellerCities] = useState<DetectedSellerCityZone[]>([]);
   const [updatedByEmail, setUpdatedByEmail] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -42,6 +44,7 @@ export function AdminServiceRegionsPanel({ onNotify }: AdminServiceRegionsPanelP
       setPinPrefixesText(cfg.activePincodePrefixes.join(', '));
       setOutOfAreaMessage(cfg.outOfAreaMessage);
       if (cfg.suggestedCities.length > 0) setSuggestedCities(cfg.suggestedCities);
+      setDetectedSellerCities(cfg.detectedSellerCities || []);
       setUpdatedByEmail(cfg.updatedByEmail || '');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to load service regions.');
@@ -233,6 +236,49 @@ export function AdminServiceRegionsPanel({ onNotify }: AdminServiceRegionsPanelP
                 <span>Add City</span>
               </button>
             </div>
+
+            {/* Detected Seller Cities in DB (1-click Switch / Add) */}
+            {detectedSellerCities.length > 0 && (
+              <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] space-y-2 text-xs">
+                <p className="font-semibold text-[#92400E]">
+                  Seller Store Locations Detected in Database (1-Click City Switch)
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {detectedSellerCities.map((zone) => {
+                    const isActive = activeCities.some(
+                      (c) => c.toLowerCase() === zone.city.toLowerCase()
+                    );
+                    return (
+                      <div
+                        key={zone.city}
+                        className="inline-flex items-center gap-2 px-2.5 py-1.5 bg-white border border-[#FCD34D]"
+                      >
+                        <span className="font-medium text-[#171514]">
+                          {zone.city} ({zone.storeCount} {zone.storeCount === 1 ? 'store' : 'stores'}
+                          {zone.postalCodes.length > 0 ? ` · PIN ${zone.postalCodes.join(', ')}` : ''})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveCities([zone.city])}
+                          className="px-2 py-0.5 bg-[#171514] hover:bg-[#9E1B32] text-white text-[10px] font-semibold cursor-pointer"
+                        >
+                          Use Only {zone.city}
+                        </button>
+                        {!isActive && (
+                          <button
+                            type="button"
+                            onClick={() => addCity(zone.city)}
+                            className="px-2 py-0.5 border border-[#171514] text-[#171514] text-[10px] font-semibold cursor-pointer"
+                          >
+                            + Add
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Quick Expand Buttons */}
             <div className="flex flex-wrap items-center gap-1.5 pt-1">

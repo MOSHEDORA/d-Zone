@@ -3,8 +3,10 @@ package com.dzone.app.security;
 import com.dzone.app.config.AppProperties;
 import com.dzone.app.model.AdminRecordEntity;
 import com.dzone.app.model.EmployeeEntity;
+import com.dzone.app.model.VendorKycEntity;
 import com.dzone.app.repository.AdminRecordRepository;
 import com.dzone.app.repository.EmployeeRepository;
+import com.dzone.app.repository.VendorKycRepository;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -18,11 +20,18 @@ public class AuthHelper {
 
     private final AdminRecordRepository adminRepo;
     private final EmployeeRepository employeeRepo;
+    private final VendorKycRepository vendorKycRepo;
     private final AppProperties properties;
 
-    public AuthHelper(AdminRecordRepository adminRepo, EmployeeRepository employeeRepo, AppProperties properties) {
+    public AuthHelper(
+            AdminRecordRepository adminRepo,
+            EmployeeRepository employeeRepo,
+            VendorKycRepository vendorKycRepo,
+            AppProperties properties
+    ) {
         this.adminRepo = adminRepo;
         this.employeeRepo = employeeRepo;
+        this.vendorKycRepo = vendorKycRepo;
         this.properties = properties;
     }
 
@@ -94,6 +103,32 @@ public class AuthHelper {
         CallerAccess access = resolveAccess(principal);
         if (!access.isAdmin() && !access.isEmployee()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Employee or Admin access required.");
+        }
+        return access;
+    }
+
+    public boolean isVerifiedDeliveryPartner(String userId) {
+        if (userId == null || userId.isBlank()) return false;
+        return vendorKycRepo.findByUserIdAndVendorRole(userId, "service_supplier")
+                .map(VendorKycEntity::getStatus)
+                .map(s -> "verified".equalsIgnoreCase(s))
+                .orElse(false);
+    }
+
+    public boolean isDeliveryAuthorized(AuthUserPrincipal principal) {
+        if (principal == null) return false;
+        CallerAccess access = resolveAccess(principal);
+        return access.isAdmin() || access.isEmployee() || isVerifiedDeliveryPartner(principal.uid());
+    }
+
+    public CallerAccess requireDeliveryAuthorized() {
+        AuthUserPrincipal principal = requirePrincipal();
+        CallerAccess access = resolveAccess(principal);
+        if (!access.isAdmin() && !access.isEmployee() && !isVerifiedDeliveryPartner(principal.uid())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Employee, Admin, or KYC-verified Delivery Partner access required."
+            );
         }
         return access;
     }

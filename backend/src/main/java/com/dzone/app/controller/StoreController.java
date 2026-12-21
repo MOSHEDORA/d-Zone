@@ -31,6 +31,7 @@ public class StoreController {
     private final PayoutRepository payoutRepo;
     private final EmployeeRepository employeeRepo;
     private final FinanceEntryRepository financeRepo;
+    private final VendorLocationRepository vendorLocationRepo;
     private final RealtimeEventService sse;
 
     public StoreController(
@@ -47,6 +48,7 @@ public class StoreController {
             PayoutRepository payoutRepo,
             EmployeeRepository employeeRepo,
             FinanceEntryRepository financeRepo,
+            VendorLocationRepository vendorLocationRepo,
             RealtimeEventService sse
     ) {
         this.storeService = storeService;
@@ -62,6 +64,7 @@ public class StoreController {
         this.payoutRepo = payoutRepo;
         this.employeeRepo = employeeRepo;
         this.financeRepo = financeRepo;
+        this.vendorLocationRepo = vendorLocationRepo;
         this.sse = sse;
     }
 
@@ -108,10 +111,10 @@ public class StoreController {
     // ---- Products & Images ----
     @GetMapping("/products")
     public List<ProductEntity> listActiveProducts(@RequestParam(required = false) String sellerId) {
-        if (sellerId != null && !sellerId.isBlank()) {
-            return productRepo.findBySellerIdOrderByCreatedAtDesc(sellerId);
-        }
-        return productRepo.findByStatusOrderByCreatedAtDesc("active");
+        List<ProductEntity> list = (sellerId != null && !sellerId.isBlank())
+                ? productRepo.findBySellerIdOrderByCreatedAtDesc(sellerId)
+                : productRepo.findByStatusOrderByCreatedAtDesc("active");
+        return com.dzone.app.verticals.shared.VerticalAppSupportService.enrichProductLocations(list, sellerRepo, vendorLocationRepo);
     }
 
     @PostMapping("/products")
@@ -186,7 +189,7 @@ public class StoreController {
             return orderRepo.findBySellerIdOrderByCreatedAtDesc(principal.uid());
         }
         if ("all".equalsIgnoreCase(scope)) {
-            authHelper.requireStaff();
+            authHelper.requireDeliveryAuthorized();
             return orderRepo.findAllByOrderByCreatedAtDesc();
         }
         return orderRepo.findByBuyerIdOrderByCreatedAtDesc(principal.uid());

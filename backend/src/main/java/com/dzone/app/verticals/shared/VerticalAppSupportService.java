@@ -43,6 +43,7 @@ public class VerticalAppSupportService {
     private final ProductRepository productRepo;
     private final CartItemRepository cartRepo;
     private final OrderRepository orderRepo;
+    private final SellerStoreRepository sellerRepo;
     private final VendorLocationRepository vendorLocationRepo;
     private final GeoDispatchService geoDispatchService;
     private final VerticalRegistryService verticalRegistryService;
@@ -65,6 +66,7 @@ public class VerticalAppSupportService {
             ProductRepository productRepo,
             CartItemRepository cartRepo,
             OrderRepository orderRepo,
+            SellerStoreRepository sellerRepo,
             VendorLocationRepository vendorLocationRepo,
             GeoDispatchService geoDispatchService,
             VerticalRegistryService verticalRegistryService,
@@ -86,6 +88,7 @@ public class VerticalAppSupportService {
         this.productRepo = productRepo;
         this.cartRepo = cartRepo;
         this.orderRepo = orderRepo;
+        this.sellerRepo = sellerRepo;
         this.vendorLocationRepo = vendorLocationRepo;
         this.geoDispatchService = geoDispatchService;
         this.verticalRegistryService = verticalRegistryService;
@@ -123,7 +126,40 @@ public class VerticalAppSupportService {
                 out.add(p);
             }
         }
-        return out;
+        return enrichProductLocations(out, sellerRepo, vendorLocationRepo);
+    }
+
+    public static List<ProductEntity> enrichProductLocations(
+            List<ProductEntity> products,
+            SellerStoreRepository sellerRepo,
+            VendorLocationRepository vendorLocationRepo
+    ) {
+        if (products == null || products.isEmpty()) return List.of();
+        Map<String, SellerStoreEntity> storeMap = new HashMap<>();
+        for (SellerStoreEntity s : sellerRepo.findAll()) {
+            storeMap.put(s.getSellerId(), s);
+        }
+        Map<String, VendorLocationEntity> locMap = new HashMap<>();
+        for (VendorLocationEntity vl : vendorLocationRepo.findAll()) {
+            if ("seller".equalsIgnoreCase(vl.getVendorType())) {
+                locMap.put(vl.getVendorId(), vl);
+            }
+        }
+        for (ProductEntity p : products) {
+            String sid = p.getSellerId() == null ? "" : p.getSellerId();
+            SellerStoreEntity store = storeMap.get(sid);
+            VendorLocationEntity loc = locMap.get(sid);
+            String city = "";
+            if (loc != null && loc.getCity() != null && !loc.getCity().isBlank()) {
+                city = loc.getCity().trim();
+            } else if (store != null && store.getCity() != null && !store.getCity().isBlank()) {
+                city = store.getCity().trim();
+            }
+            p.setSellerCity(city);
+            p.setSellerAreaName(loc != null && loc.getAreaName() != null ? loc.getAreaName().trim() : "");
+            p.setSellerPostalCode(loc != null && loc.getPostalCode() != null ? loc.getPostalCode().trim() : "");
+        }
+        return products;
     }
 
     public List<Map<String, Object>> listVerticalSellers(String vertical, Double lat, Double lng, String city) {

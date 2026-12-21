@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchDeliveryDispatches } from '../lib/commerceOpsClient';
+import { subscribeRealtimeTopic } from '../lib/firebase';
 import { formatINR } from '../lib/format';
 import { fetchGeoBroadcasts } from '../lib/geoDispatchClient';
 import type { SyncedEmployeeRecord } from '../lib/pyModelClient';
@@ -165,10 +166,16 @@ export function EmployeePortal({
     void loadSupportDesk();
     void loadDeliveryDesk();
     void loadAppTeamDispatch();
+    const unsubDelivery = subscribeRealtimeTopic(['delivery', 'orders'], () => {
+      void loadDeliveryDesk();
+    });
     const timer = window.setInterval(() => {
       void loadAppTeamDispatch();
     }, 10000);
-    return () => window.clearInterval(timer);
+    return () => {
+      unsubDelivery();
+      window.clearInterval(timer);
+    };
   }, [loadSupportDesk, loadDeliveryDesk, loadAppTeamDispatch]);
 
   const staffName =
@@ -192,7 +199,9 @@ export function EmployeePortal({
       slaSummary.inProgressCount +
       slaSummary.waitingCustomerCount +
       slaSummary.escalatedCount;
-    const pendingDeliveriesCount = dispatches.filter((d) => d.stage !== 'delivered').length;
+    const pendingDeliveriesCount = dispatches.filter(
+      (d) => d.stage !== 'delivered' && d.stage !== 'closed_cancelled' && d.stage !== 'closed_returned'
+    ).length;
     const pendingAppTeamCount = geoBroadcasts.filter(
       (b) => b.status === 'escalated_to_app_team' && b.appTeamStatus !== 'delivered'
     ).length;

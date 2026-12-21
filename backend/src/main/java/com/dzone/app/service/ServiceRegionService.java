@@ -1,7 +1,11 @@
 package com.dzone.app.service;
 
+import com.dzone.app.model.SellerStoreEntity;
 import com.dzone.app.model.ServiceRegionConfigEntity;
+import com.dzone.app.model.VendorLocationEntity;
+import com.dzone.app.repository.SellerStoreRepository;
 import com.dzone.app.repository.ServiceRegionConfigRepository;
+import com.dzone.app.repository.VendorLocationRepository;
 import com.dzone.app.security.AuthUserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,10 +36,19 @@ public class ServiceRegionService {
     );
 
     private final ServiceRegionConfigRepository configRepo;
+    private final SellerStoreRepository sellerRepo;
+    private final VendorLocationRepository vendorLocationRepo;
     private final RealtimeEventService sse;
 
-    public ServiceRegionService(ServiceRegionConfigRepository configRepo, RealtimeEventService sse) {
+    public ServiceRegionService(
+            ServiceRegionConfigRepository configRepo,
+            SellerStoreRepository sellerRepo,
+            VendorLocationRepository vendorLocationRepo,
+            RealtimeEventService sse
+    ) {
         this.configRepo = configRepo;
+        this.sellerRepo = sellerRepo;
+        this.vendorLocationRepo = vendorLocationRepo;
         this.sse = sse;
     }
 
@@ -44,7 +57,13 @@ public class ServiceRegionService {
             ServiceRegionConfigEntity created = new ServiceRegionConfigEntity();
             created.setConfigId(DEFAULT_CONFIG_ID);
             created.setRestrictToConfiguredRegions(true);
-            created.setActiveCitiesCsv(DEFAULT_INITIAL_CITY);
+            String initialCity = sellerRepo.findAll().stream()
+                    .filter(s -> s.getCity() != null && !s.getCity().isBlank())
+                    .filter(s -> !"usr_demo_seller".equals(s.getSellerId()) && !s.getSellerId().startsWith("usr_demo_"))
+                    .map(s -> s.getCity().trim())
+                    .findFirst()
+                    .orElse(DEFAULT_INITIAL_CITY);
+            created.setActiveCitiesCsv(initialCity);
             created.setActivePincodePrefixesCsv("");
             created.setOutOfAreaMessage("");
             return configRepo.save(created);
@@ -55,10 +74,12 @@ public class ServiceRegionService {
         ServiceRegionConfigEntity cfg = getOrCreateConfig();
         List<String> cities = parseCsvList(cfg.getActiveCitiesCsv());
         List<String> pinPrefixes = parseCsvList(cfg.getActivePincodePrefixesCsv());
+        List<Map<String, Object>> sellerCityZones = detectSellerCityZones();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("restrictToConfiguredRegions", cfg.isRestrictToConfiguredRegions());
         out.put("activeCities", cities);
         out.put("activePincodePrefixes", pinPrefixes);
+        out.put("detectedSellerCities", sellerCityZones);
         out.put("outOfAreaMessage", cfg.getOutOfAreaMessage());
         out.put("summaryLabel", !cfg.isRestrictToConfiguredRegions()
                 ? "All Cities Open (Pan-India)"
@@ -66,6 +87,39 @@ public class ServiceRegionService {
                     ? "Paused (No active city configured)"
                     : String.join(", ", cities));
         out.put("updatedAt", cfg.getUpdatedAt() != null ? cfg.getUpdatedAt().toString() : null);
+        return out;
+    }
+
+    private List<Map<String, Object>> detectSellerCityZones() {
+        Map<String, Set<String>> pinsByCity = new LinkedHashMap<>();
+        Map<String, Integer> countByCity = new LinkedHashMap<>();
+        Map<String, String> displayCityByKey = new LinkedHashMap<>();
+        for (SellerStoreEntity s : sellerRepo.findAll()) {
+            String rawCity = s.getCity() == null ? "" : s.getCity().trim();
+            if (rawCity.isBlank()) continue;
+            String key = GeoDispatchService.normalizeCityName(rawCity);
+            displayCityByKey.putIfAbsent(key, rawCity);
+            countByCity.merge(key, 1, Integer::sum);
+            pinsByCity.computeIfAbsent(key, k -> new LinkedHashSet<>());
+        }
+        for (VendorLocationEntity vl : vendorLocationRepo.findAll()) {
+            if (!"seller".equalsIgnoreCase(vl.getVendorType())) continue;
+            String rawCity = vl.getCity() == null ? "" : vl.getCity().trim();
+            if (rawCity.isBlank()) continue;
+            String key = GeoDispatchService.normalizeCityName(rawCity);
+            displayCityByKey.putIfAbsent(key, rawCity);
+            if (vl.getPostalCode() != null && !vl.getPostalCode().isBlank()) {
+                pinsByCity.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(vl.getPostalCode().trim());
+            }
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (String key : displayCityByKey.keySet()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("city", displayCityByKey.get(key));
+            m.put("storeCount", countByCity.getOrDefault(key, 1));
+            m.put("postalCodes", new ArrayList<>(pinsByCity.getOrDefault(key, Set.of())));
+            out.add(m);
+        }
         return out;
     }
 

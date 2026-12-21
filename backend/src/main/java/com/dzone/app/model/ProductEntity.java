@@ -92,6 +92,15 @@ public class ProductEntity {
 
     private Instant outOfStockSince;
 
+    @Transient
+    private String sellerCity = "";
+
+    @Transient
+    private String sellerAreaName = "";
+
+    @Transient
+    private String sellerPostalCode = "";
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
@@ -175,4 +184,10 @@ public class ProductEntity {
     public boolean isOutOfStockAlertOver30Days() {
         return stock <= 0 && getOutOfStockDays() >= 30L;
     }
+    public String getSellerCity() { return sellerCity == null ? "" : sellerCity; }
+    public void setSellerCity(String sellerCity) { this.sellerCity = sellerCity == null ? "" : sellerCity; }
+    public String getSellerAreaName() { return sellerAreaName == null ? "" : sellerAreaName; }
+    public void setSellerAreaName(String sellerAreaName) { this.sellerAreaName = sellerAreaName == null ? "" : sellerAreaName; }
+    public String getSellerPostalCode() { return sellerPostalCode == null ? "" : sellerPostalCode; }
+    public void setSellerPostalCode(String sellerPostalCode) { this.sellerPostalCode = sellerPostalCode == null ? "" : sellerPostalCode; }
 }

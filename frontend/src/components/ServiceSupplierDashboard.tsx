@@ -1,4 +1,4 @@
-import type { User } from '../lib/firebase';
+import { subscribeRealtimeTopic, type User } from '../lib/firebase';
 import { Timestamp } from '../lib/timestamp';
 import {
   ArrowLeft,
@@ -328,12 +328,12 @@ export function ServiceSupplierDashboard({
     try {
       const list = await fetchDeliveryDispatches('all');
       setDeliveryDispatches(list);
-    } catch {
-      // Access gated until Admin approves KYC
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to load Delivery Boy queue.');
     } finally {
       setLoadingDeliveries(false);
     }
-  }, [firebaseUser, hasValidSupplierKyc]);
+  }, [firebaseUser, hasValidSupplierKyc, onNotify]);
 
   useEffect(() => {
     if (!firebaseUser) {
@@ -352,10 +352,13 @@ export function ServiceSupplierDashboard({
   }, [firebaseUser]);
 
   useEffect(() => {
-    if (activeTab === 'delivery' && hasValidSupplierKyc) {
+    if (!hasValidSupplierKyc) return;
+    void loadDeliveryDispatches();
+    const unsubDelivery = subscribeRealtimeTopic(['delivery', 'orders'], () => {
       void loadDeliveryDispatches();
-    }
-  }, [activeTab, hasValidSupplierKyc, loadDeliveryDispatches]);
+    });
+    return () => unsubDelivery();
+  }, [hasValidSupplierKyc, loadDeliveryDispatches]);
 
   // Auto-sync Service Supplier coordinates & online state to the Geo-Dispatch expanding-radius registry
   useEffect(() => {

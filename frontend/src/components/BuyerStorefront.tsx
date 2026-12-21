@@ -36,7 +36,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { fetchSellerScores } from '../lib/commerceOpsClient';
+import { subscribeRealtimeTopic } from '../lib/firebase';
 import { formatINR, getDiscountPercent } from '../lib/format';
+import {
+  evaluateCatalogRegionAvailability,
+  fetchPublicServiceRegions,
+  type PublicServiceRegionConfig,
+} from '../lib/serviceRegionClient';
 import {
   logUserTrainingSignal,
   runPythonSmartSearch,
@@ -327,9 +333,20 @@ export function BuyerStorefront({
     lat: number;
     lng: number;
     label: string;
+    city?: string;
+    postalCode?: string;
     hasCoords: boolean;
     fromGps?: boolean;
-  }>({ lat: 12.9716, lng: 77.5946, label: userProfile?.city || 'Bengaluru', hasCoords: false, fromGps: false });
+  }>({
+    lat: 12.9716,
+    lng: 77.5946,
+    label: userProfile?.city || '',
+    city: userProfile?.city || '',
+    postalCode: userProfile?.postalCode || '',
+    hasCoords: false,
+    fromGps: false,
+  });
+  const [publicRegions, setPublicRegions] = useState<PublicServiceRegionConfig | null>(null);
   const [gpsPermission, setGpsPermission] = useState<LocationPermissionState>('prompt');
   const [gpsErrorMsg, setGpsErrorMsg] = useState('');
   const [areaFuelQuote, setAreaFuelQuote] = useState<DeliveryPricingQuote | null>(null);
@@ -347,6 +364,14 @@ export function BuyerStorefront({
       .catch(() => {});
     void getLocationPermissionState().then(setGpsPermission);
   }, [storefrontSection]);
+
+  useEffect(() => {
+    const loadRegions = () => {
+      void fetchPublicServiceRegions().then(setPublicRegions).catch(() => {});
+    };
+    loadRegions();
+    return subscribeRealtimeTopic(['regions', 'admin'], loadRegions, 20000);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -389,6 +414,8 @@ export function BuyerStorefront({
         lat: loc.lat,
         lng: loc.lng,
         label,
+        city: loc.city || '',
+        postalCode: loc.postalCode || '',
         hasCoords: true,
         fromGps: true,
       });
@@ -653,12 +680,14 @@ export function BuyerStorefront({
   const [nearbyRadiusKm, setNearbyRadiusKm] = useState<3 | 5 | 10 | 20>(10);
 
   useEffect(() => {
-    if (!isHyperlocalSection) return;
     if (skipNextSearchLocGeocodeRef.current) {
       skipNextSearchLocGeocodeRef.current = false;
       return;
     }
     const cleanLoc = searchLocation.trim();
+    if (!cleanLoc && !isHyperlocalSection) {
+      return;
+    }
     if ((!cleanLoc && buyerGeo.hasCoords) || buyerGeo.fromGps) return;
     let active = true;
     const isPin = /^\d{6}$/.test(cleanLoc);
@@ -673,6 +702,8 @@ export function BuyerStorefront({
               lat: loc.lat,
               lng: loc.lng,
               label: loc.city || loc.postalCode || cleanLoc || 'Pinned',
+              city: loc.city || (!isPin ? cleanLoc : ''),
+              postalCode: loc.postalCode || (isPin ? cleanLoc : ''),
               hasCoords: true,
             });
           }
@@ -1425,6 +1456,8 @@ export function BuyerStorefront({
                           lat: loc.lat,
                           lng: loc.lng,
                           label: loc.city || loc.postalCode || cleanLoc || 'Pinned',
+                          city: loc.city || (!isPin ? cleanLoc : ''),
+                          postalCode: loc.postalCode || (isPin ? cleanLoc : ''),
                           hasCoords: true,
                           fromGps: false,
                         });
@@ -1697,6 +1730,80 @@ export function BuyerStorefront({
             </motion.button>
           </div>
         </div>
+
+        {/* Delivery Pincode & Configured Region Availability Bar (Visible Before Opening Any Product) */}
+        {(() => {
+          const cleanLoc = searchLocation.trim();
+          const typedPin = /^\d{3,6}$/.test(cleanLoc) ? cleanLoc : '';
+          const activeBuyerPin = typedPin || buyerGeo.postalCode || userProfile?.postalCode || '';
+          const activeBuyerCity =
+            buyerGeo.city ||
+            (!typedPin && cleanLoc ? cleanLoc : '') ||
+            userProfile?.city ||
+            '';
+          const globalCheck = evaluateCatalogRegionAvailability(publicRegions, {
+            buyerCity: activeBuyerCity,
+            buyerPostalCode: activeBuyerPin,
+          });
+          return (
+            <div
+              className={`mb-5 p-3.5 border rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs ${
+                !globalCheck.deliverable
+                  ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#9E1B32]'
+                  : 'bg-[#FAF9F7] border-[#E7E3DC] text-[#171514]'
+              }`}
+            >
+              <div className="space-y-0.5">
+                <p className="font-semibold flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 shrink-0 text-[#9E1B32]" />
+                  <span>
+                    {publicRegions?.restrictToConfiguredRegions
+                      ? `Currently Delivering Only In: ${globalCheck.allowedPlaceLabel}`
+                      : 'Delivery Open Across All Configured Regions'}
+                  </span>
+                </p>
+                <p className="text-[11px] opacity-85">
+                  {!globalCheck.deliverable
+                    ? `We have not expanded to ${globalCheck.buyerPlaceLabel} yet — orders & bookings are currently accepted only in ${globalCheck.allowedPlaceLabel}.`
+                    : activeBuyerPin || activeBuyerCity
+                      ? `Showing availability for ${globalCheck.buyerPlaceLabel}. You can browse from anywhere; pincode eligibility is shown directly on each product.`
+                      : 'Open from anywhere to browse. Enter your 6-digit PIN code or city to check instant product availability without opening items.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <input
+                  type="text"
+                  value={searchLocation}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSearchLocation(val);
+                    if (/^\d{6}$/.test(val.trim())) {
+                      setBuyerGeo((prev) => ({
+                        ...prev,
+                        postalCode: val.trim(),
+                        city: '',
+                        fromGps: false,
+                      }));
+                    } else if (!val.trim()) {
+                      setBuyerGeo((prev) => ({ ...prev, city: '', postalCode: '', fromGps: false }));
+                    }
+                  }}
+                  placeholder="Check PIN (e.g. 533001) or City"
+                  className="min-h-[36px] w-48 px-3 bg-white border border-[#DCD5CA] text-xs text-[#171514] rounded-lg focus:border-[#171514] focus:outline-none font-mono"
+                />
+                <button
+                  type="button"
+                  disabled={pinningGeo}
+                  onClick={() => void handleUseBrowserGps()}
+                  className="min-h-[36px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <LocateFixed className="w-3.5 h-3.5" />
+                  <span>{pinningGeo ? 'Locating...' : 'Use My GPS'}</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Super-App Quick Filters Strip (Amazon / Flipkart / Meesho / Swiggy / Tata 1mg) */}
         <div className="mb-6 flex flex-wrap items-center gap-2 text-xs">
@@ -2043,48 +2150,79 @@ export function BuyerStorefront({
                               />
                             </div>
 
-                            {/* Unified Same-Day (Mins/Hrs) vs Multi-Day Delivery SLA + Distance + Platform Pill */}
+                            {/* Unified Same-Day (Mins/Hrs) vs Multi-Day Delivery SLA + Distance + Pincode/Region Pill */}
                             {(() => {
                               const sla = getDeliveryPromise(normalizedCat, product.attributes?.prepTimeMins);
                               const itemDistKm = liveSellerDistanceMap[product.sellerId];
+                              const cleanLoc = searchLocation.trim();
+                              const typedPin = /^\d{3,6}$/.test(cleanLoc) ? cleanLoc : '';
+                              const activeBuyerPin =
+                                typedPin || buyerGeo.postalCode || userProfile?.postalCode || '';
+                              const activeBuyerCity =
+                                buyerGeo.city ||
+                                (!typedPin && cleanLoc ? cleanLoc : '') ||
+                                userProfile?.city ||
+                                '';
+                              const cardRegion = evaluateCatalogRegionAvailability(publicRegions, {
+                                buyerCity: activeBuyerCity,
+                                buyerPostalCode: activeBuyerPin,
+                                sellerCity: product.sellerCity,
+                                sellerPostalCode: product.sellerPostalCode,
+                              });
                               return (
-                                <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                                  <span
-                                    className={`px-2 py-0.5 text-[10px] font-semibold border ${
-                                      normalizedCat === FOOD_CATEGORY
-                                        ? 'bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]'
-                                        : normalizedCat === GROCERIES_CATEGORY
-                                          ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
-                                          : normalizedCat === PHARMACY_CATEGORY
-                                            ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
-                                            : 'bg-[#F5F2EC] text-[#4A453F] border-[#E4DDD2]'
-                                    }`}
-                                  >
-                                    {sla.badgeText}
-                                  </span>
-                                  {isHyperlocalSection && typeof itemDistKm === 'number' && (
-                                    <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] inline-flex items-center gap-1">
-                                      <MapPin className="w-2.5 h-2.5" />
-                                      {itemDistKm.toFixed(1)} km away
+                                <>
+                                  <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                    <span
+                                      className={`px-2 py-0.5 text-[10px] font-semibold border ${
+                                        normalizedCat === FOOD_CATEGORY
+                                          ? 'bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]'
+                                          : normalizedCat === GROCERIES_CATEGORY
+                                            ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                            : normalizedCat === PHARMACY_CATEGORY
+                                              ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
+                                              : 'bg-[#F5F2EC] text-[#4A453F] border-[#E4DDD2]'
+                                      }`}
+                                    >
+                                      {sla.badgeText}
                                     </span>
-                                  )}
-                                  {product.verticalCode && (
-                                    <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#FAF9F7] text-[#5C564E] border border-[#E7E3DC]">
-                                      {product.verticalCode}
-                                    </span>
-                                  )}
-                                  {normalizedCat === PHARMACY_CATEGORY &&
-                                    product.attributes?.prescriptionType && (
-                                      <span className="px-2 py-0.5 text-[10px] font-semibold bg-white text-[#9E1B32] border border-[#FECDD3]">
-                                        {product.attributes.prescriptionType}
+                                    {isHyperlocalSection && typeof itemDistKm === 'number' && (
+                                      <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] inline-flex items-center gap-1">
+                                        <MapPin className="w-2.5 h-2.5" />
+                                        {itemDistKm.toFixed(1)} km away
                                       </span>
                                     )}
-                                  {!sla.isSameDay && discount >= 20 && (
-                                    <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
-                                      Super Deal · {discount}% Off
-                                    </span>
+                                    {product.verticalCode && (
+                                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#FAF9F7] text-[#5C564E] border border-[#E7E3DC]">
+                                        {product.verticalCode}
+                                      </span>
+                                    )}
+                                    {normalizedCat === PHARMACY_CATEGORY &&
+                                      product.attributes?.prescriptionType && (
+                                        <span className="px-2 py-0.5 text-[10px] font-semibold bg-white text-[#9E1B32] border border-[#FECDD3]">
+                                          {product.attributes.prescriptionType}
+                                        </span>
+                                      )}
+                                    {!sla.isSameDay && discount >= 20 && (
+                                      <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
+                                        Super Deal · {discount}% Off
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(cardRegion.restricted || product.sellerCity || product.sellerPostalCode) && (
+                                    <div
+                                      className={`mb-2 px-2 py-1 text-[10px] font-medium border flex items-center gap-1 ${
+                                        !cardRegion.deliverable
+                                          ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
+                                          : cardRegion.hasBuyerLocation
+                                            ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                            : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]'
+                                      }`}
+                                    >
+                                      <MapPin className="w-2.5 h-2.5 shrink-0" />
+                                      <span className="truncate">{cardRegion.badgeText}</span>
+                                    </div>
                                   )}
-                                </div>
+                                </>
                               );
                             })()}
 
@@ -2098,6 +2236,7 @@ export function BuyerStorefront({
 
                             <p className="text-xs text-[#6A625A] mt-1.5 leading-relaxed line-clamp-3">
                               {normalizedCat} · {product.fabric} · By {product.storeName}
+                              {product.sellerCity ? ` (${product.sellerCity}${product.sellerPostalCode ? ` · ${product.sellerPostalCode}` : ''})` : ''}
                               {sellerScores[product.sellerId] &&
                                 sellerScores[product.sellerId].totalReviews > 0 && (
                                   <span className="text-[#171514] font-mono tabular-nums">
@@ -2216,43 +2355,65 @@ export function BuyerStorefront({
                                     <Plus className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
-                              ) : (
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.97 }}
-                                  disabled={defaultSizeQty <= 0 || addingId === product.productId}
-                                  onClick={async () => {
-                                    setAddingId(product.productId);
-                                    try {
-                                      await onQuickAdd(product, defaultSize);
-                                    } finally {
-                                      setAddingId(null);
-                                    }
-                                  }}
-                                  className="flex-1 min-h-[40px] rounded-xl px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 bg-[#171514] hover:bg-[#9E1B32] text-white transition-colors cursor-pointer disabled:opacity-50"
-                                >
-                                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                                  <span>
-                                    {addingId === product.productId
-                                      ? 'Adding...'
-                                      : defaultSizeQty <= 0
-                                        ? 'Out of Stock'
-                                        : 'Add to Bag'}
-                                  </span>
-                                </motion.button>
-                              )}
+                              ) : (() => {
+                                const cleanLoc = searchLocation.trim();
+                                const typedPin = /^\d{3,6}$/.test(cleanLoc) ? cleanLoc : '';
+                                const activeBuyerPin =
+                                  typedPin || buyerGeo.postalCode || userProfile?.postalCode || '';
+                                const activeBuyerCity =
+                                  buyerGeo.city ||
+                                  (!typedPin && cleanLoc ? cleanLoc : '') ||
+                                  userProfile?.city ||
+                                  '';
+                                const ctaRegion = evaluateCatalogRegionAvailability(publicRegions, {
+                                  buyerCity: activeBuyerCity,
+                                  buyerPostalCode: activeBuyerPin,
+                                  sellerCity: product.sellerCity,
+                                  sellerPostalCode: product.sellerPostalCode,
+                                });
+                                const regionBlocked = !ctaRegion.deliverable;
+                                return (
+                                  <>
+                                    <motion.button
+                                      type="button"
+                                      whileTap={{ scale: 0.97 }}
+                                      disabled={defaultSizeQty <= 0 || regionBlocked || addingId === product.productId}
+                                      onClick={async () => {
+                                        setAddingId(product.productId);
+                                        try {
+                                          await onQuickAdd(product, defaultSize);
+                                        } finally {
+                                          setAddingId(null);
+                                        }
+                                      }}
+                                      className="flex-1 min-h-[40px] rounded-xl px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 bg-[#171514] hover:bg-[#9E1B32] text-white transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                      <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                                      <span className="truncate">
+                                        {addingId === product.productId
+                                          ? 'Adding...'
+                                          : defaultSizeQty <= 0
+                                            ? 'Out of Stock'
+                                            : regionBlocked
+                                              ? `Only in ${ctaRegion.allowedPlaceLabel}`
+                                              : 'Add to Bag'}
+                                      </span>
+                                    </motion.button>
 
-                              {onBuyNow && (
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.97 }}
-                                  disabled={defaultSizeQty <= 0}
-                                  onClick={() => void onBuyNow(product, defaultSize)}
-                                  className="min-h-[40px] rounded-xl px-3.5 text-xs font-semibold border border-[#171514] text-[#171514] hover:bg-[#FAF6F0] transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap"
-                                >
-                                  {cartMatch ? 'Checkout' : 'Buy Now'}
-                                </motion.button>
-                              )}
+                                    {onBuyNow && (
+                                      <motion.button
+                                        type="button"
+                                        whileTap={{ scale: 0.97 }}
+                                        disabled={defaultSizeQty <= 0 || regionBlocked}
+                                        onClick={() => void onBuyNow(product, defaultSize)}
+                                        className="min-h-[40px] rounded-xl px-3.5 text-xs font-semibold border border-[#171514] text-[#171514] hover:bg-[#FAF6F0] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                                      >
+                                        {regionBlocked ? 'Unavailable' : cartMatch ? 'Checkout' : 'Buy Now'}
+                                      </motion.button>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>

@@ -45,7 +45,7 @@ public class LogisticsPartnerController {
             @RequestBody Map<String, Object> body
     ) {
         AuthUserPrincipal p = authHelper.requirePrincipal();
-        authHelper.requireStaff();
+        authHelper.requireDeliveryAuthorized();
         DeliveryDispatchEntity d = dispatchRepo.findById(dispatchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery dispatch not found."));
 
@@ -66,7 +66,7 @@ public class LogisticsPartnerController {
             @PathVariable String dispatchId,
             @RequestBody Map<String, Object> body
     ) {
-        authHelper.requireStaff();
+        authHelper.requireDeliveryAuthorized();
         DeliveryDispatchEntity d = dispatchRepo.findById(dispatchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery dispatch not found."));
         String status = str(body.get("status"));
@@ -87,7 +87,7 @@ public class LogisticsPartnerController {
 
     @PostMapping("/dispatches/{dispatchId}/sync-hub")
     public Map<String, Object> syncHub(@PathVariable String dispatchId) {
-        authHelper.requireStaff();
+        authHelper.requireDeliveryAuthorized();
         DeliveryDispatchEntity d = dispatchRepo.findById(dispatchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery dispatch not found."));
         return courierPartnerService.pullLivePartnerApiIfConfigured(d);

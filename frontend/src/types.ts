@@ -1321,6 +1321,9 @@ export interface Product {
   verticalCode?: string;
   sellerId: string;
   storeName: string;
+  sellerCity?: string;
+  sellerAreaName?: string;
+  sellerPostalCode?: string;
   title: string;
   brand: string;
   category: StoredProductCategory;

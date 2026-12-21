@@ -1,12 +1,142 @@
 import { auth } from './firebase';
 
+export interface DetectedSellerCityZone {
+  city: string;
+  storeCount: number;
+  postalCodes: string[];
+}
+
 export interface PublicServiceRegionConfig {
   restrictToConfiguredRegions: boolean;
   activeCities: string[];
   activePincodePrefixes: string[];
+  detectedSellerCities?: DetectedSellerCityZone[];
   outOfAreaMessage: string;
   summaryLabel: string;
   updatedAt?: string | null;
+}
+
+export interface CatalogRegionMatch {
+  deliverable: boolean;
+  restricted: boolean;
+  hasBuyerLocation: boolean;
+  buyerPlaceLabel: string;
+  allowedPlaceLabel: string;
+  badgeText: string;
+}
+
+function normalizeCityToken(city?: string): string {
+  const c = (city || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (c === 'bangalore') return 'bengaluru';
+  if (c === 'vizag') return 'visakhapatnam';
+  if (c === 'mysore') return 'mysuru';
+  if (c === 'new delhi') return 'delhi';
+  if (c === 'gurgaon') return 'gurugram';
+  if (c === 'bombay') return 'mumbai';
+  if (c === 'madras') return 'chennai';
+  if (c === 'calcutta') return 'kolkata';
+  return c;
+}
+
+export function evaluateCatalogRegionAvailability(
+  cfg: PublicServiceRegionConfig | null | undefined,
+  opts: {
+    buyerCity?: string;
+    buyerPostalCode?: string;
+    sellerCity?: string;
+    sellerPostalCode?: string;
+  }
+): CatalogRegionMatch {
+  const buyerCityClean = (opts.buyerCity || '').trim();
+  const buyerPinClean = (opts.buyerPostalCode || '').replace(/\s+/g, '');
+  const hasBuyerLocation = buyerCityClean.length >= 2 || buyerPinClean.length >= 3;
+  const buyerPlaceLabel =
+    buyerPinClean && buyerCityClean
+      ? `${buyerCityClean} (${buyerPinClean})`
+      : buyerPinClean
+        ? `PIN ${buyerPinClean}`
+        : buyerCityClean;
+
+  if (!cfg || !cfg.restrictToConfiguredRegions) {
+    const sellerHint = opts.sellerCity
+      ? `${opts.sellerCity}${opts.sellerPostalCode ? ` · ${opts.sellerPostalCode}` : ''}`
+      : 'All India';
+    return {
+      deliverable: true,
+      restricted: false,
+      hasBuyerLocation,
+      buyerPlaceLabel,
+      allowedPlaceLabel: sellerHint,
+      badgeText: `Ships from ${sellerHint}`,
+    };
+  }
+
+  const activeCities = cfg.activeCities || [];
+  const activePins = cfg.activePincodePrefixes || [];
+  const sellerPinClean = (opts.sellerPostalCode || '').trim();
+
+  const citySummary = activeCities.length > 0 ? activeCities.join(', ') : 'Configured Region';
+  const pinSummary =
+    activePins.length > 0
+      ? `PIN ${activePins.join(', ')}`
+      : sellerPinClean && activeCities.length <= 1
+        ? `PIN ${sellerPinClean}`
+        : '';
+  const allowedPlaceLabel = pinSummary ? `${citySummary} (${pinSummary})` : citySummary;
+
+  if (!hasBuyerLocation) {
+    return {
+      deliverable: true,
+      restricted: true,
+      hasBuyerLocation: false,
+      buyerPlaceLabel: '',
+      allowedPlaceLabel,
+      badgeText: `Available only in ${allowedPlaceLabel}`,
+    };
+  }
+
+  let cityMatches = true;
+  if (activeCities.length > 0 && buyerCityClean.length >= 2) {
+    const reqNorm = normalizeCityToken(buyerCityClean);
+    cityMatches = activeCities.some((allowed) => {
+      const aNorm = normalizeCityToken(allowed);
+      return (
+        Boolean(aNorm) &&
+        (reqNorm === aNorm || reqNorm.startsWith(`${aNorm} `) || reqNorm.endsWith(` ${aNorm}`))
+      );
+    });
+  }
+
+  let pinMatches = true;
+  if (activePins.length > 0 && buyerPinClean.length >= 3) {
+    pinMatches = activePins.some((p) => p && buyerPinClean.startsWith(p));
+  } else if (
+    activePins.length === 0 &&
+    buyerCityClean.length < 2 &&
+    buyerPinClean.length >= 3 &&
+    sellerPinClean.length >= 3 &&
+    activeCities.length <= 1
+  ) {
+    // When user only typed a PIN without city resolved yet, compare 3-digit postal zone with sole seller city PIN
+    pinMatches = buyerPinClean.slice(0, 3) === sellerPinClean.slice(0, 3);
+  }
+
+  const deliverable = cityMatches && pinMatches;
+  return {
+    deliverable,
+    restricted: true,
+    hasBuyerLocation: true,
+    buyerPlaceLabel,
+    allowedPlaceLabel,
+    badgeText: deliverable
+      ? `Deliverable in ${buyerPlaceLabel} · Region: ${allowedPlaceLabel}`
+      : `Available only in ${allowedPlaceLabel} · Not in ${buyerPlaceLabel} yet`,
+  };
 }
 
 export interface AdminServiceRegionConfig extends PublicServiceRegionConfig {
@@ -41,6 +171,7 @@ export async function fetchPublicServiceRegions(): Promise<PublicServiceRegionCo
     restrictToConfiguredRegions: data.restrictToConfiguredRegions ?? true,
     activeCities: Array.isArray(data.activeCities) ? data.activeCities : ['Bengaluru'],
     activePincodePrefixes: Array.isArray(data.activePincodePrefixes) ? data.activePincodePrefixes : [],
+    detectedSellerCities: Array.isArray(data.detectedSellerCities) ? data.detectedSellerCities : [],
     outOfAreaMessage: data.outOfAreaMessage || '',
     summaryLabel: data.summaryLabel || 'Bengaluru',
     updatedAt: data.updatedAt ?? null,
@@ -80,6 +211,7 @@ export async function fetchAdminServiceRegions(): Promise<AdminServiceRegionConf
     restrictToConfiguredRegions: data.restrictToConfiguredRegions ?? true,
     activeCities: Array.isArray(data.activeCities) ? data.activeCities : ['Bengaluru'],
     activePincodePrefixes: Array.isArray(data.activePincodePrefixes) ? data.activePincodePrefixes : [],
+    detectedSellerCities: Array.isArray(data.detectedSellerCities) ? data.detectedSellerCities : [],
     outOfAreaMessage: data.outOfAreaMessage || '',
     summaryLabel: data.summaryLabel || 'Bengaluru',
     suggestedCities: Array.isArray(data.suggestedCities) ? data.suggestedCities : [],

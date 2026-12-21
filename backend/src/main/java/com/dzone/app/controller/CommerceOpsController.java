@@ -152,6 +152,7 @@ public class CommerceOpsController {
     }
 
     @GetMapping("/delivery/dispatches")
+    @Transactional
     public Map<String, Object> listDispatches(@RequestParam(defaultValue = "all") String scope) {
         AuthUserPrincipal p = authHelper.requirePrincipal();
         if ("seller".equalsIgnoreCase(scope)) {
@@ -160,8 +161,97 @@ public class CommerceOpsController {
         if ("buyer".equalsIgnoreCase(scope)) {
             return Map.of("dispatches", dispatchRepo.findByBuyerIdOrderByCreatedAtDesc(p.uid()));
         }
-        authHelper.requireStaff();
+        authHelper.requireDeliveryAuthorized();
+        backfillMissingDispatchesForReadyOrders();
         return Map.of("dispatches", dispatchRepo.findAllByOrderByCreatedAtDesc());
+    }
+
+    private void backfillMissingDispatchesForReadyOrders() {
+        List<DeliveryDispatchEntity> existing = dispatchRepo.findAllByOrderByCreatedAtDesc();
+        Set<String> trackedMarketplaceOrderIds = new HashSet<>();
+        Set<String> trackedAssistedOrderIds = new HashSet<>();
+        for (DeliveryDispatchEntity d : existing) {
+            if ("assisted".equalsIgnoreCase(d.getSourceType())) {
+                trackedAssistedOrderIds.add(d.getOrderId());
+            } else if ("marketplace".equalsIgnoreCase(d.getSourceType())) {
+                trackedMarketplaceOrderIds.add(d.getOrderId());
+            }
+        }
+        for (OrderEntity ord : orderRepo.findAll()) {
+            String st = ord.getStatus() == null ? "" : ord.getStatus().trim().toLowerCase();
+            if (!Set.of("packed", "shipped", "returning_to_seller", "returned_to_seller").contains(st)) continue;
+            if (trackedMarketplaceOrderIds.contains(ord.getOrderId())) continue;
+            DeliveryDispatchEntity d = new DeliveryDispatchEntity();
+            d.setDispatchId("dsp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
+            d.setSourceType("marketplace");
+            d.setOrderId(ord.getOrderId());
+            d.setOrderNumber(ord.getOrderNumber());
+            d.setReturnRequestId("");
+            d.setSellerId(ord.getSellerId());
+            d.setStoreName(ord.getStoreName());
+            String pCity = sellerRepo.findById(ord.getSellerId())
+                    .map(SellerStoreEntity::getCity)
+                    .filter(c -> !c.isBlank())
+                    .orElse(ord.getShippingCity());
+            d.setPickupCity(clamp(pCity, 80));
+            d.setBuyerId(ord.getBuyerId());
+            d.setBuyerName(ord.getBuyerName());
+            d.setBuyerPhone(ord.getBuyerPhone());
+            d.setShippingAddress(ord.getShippingAddress());
+            d.setShippingCity(ord.getShippingCity());
+            d.setShippingPostalCode(ord.getShippingPostalCode());
+            d.setProductId(ord.getProductId());
+            d.setProductTitle(clamp(ord.getProductTitle(), 140));
+            d.setProductImage(ord.getProductImage());
+            d.setItemSummary(clamp(ord.getProductTitle() + " (" + ord.getSize() + " × " + ord.getQuantity() + ")", 240));
+            d.setPaymentMethod(ord.getPaymentMethod());
+            d.setTotalAmount(ord.getTotalAmount());
+            d.setTrackingCode(clamp(ord.getTrackingCode(), 48));
+            d.setDeliverySla(ord.getDeliverySla().isBlank() ? "Delivery in 2–5 Days" : ord.getDeliverySla());
+            d.setSameDayDelivery(ord.isSameDayDelivery());
+            d.setStage(switch (st) {
+                case "shipped" -> "taken";
+                case "returning_to_seller" -> "returning_to_seller";
+                case "returned_to_seller" -> "returned_to_seller";
+                default -> "ready_for_pickup";
+            });
+            d.setPackedAt(ord.getUpdatedAt() != null ? ord.getUpdatedAt() : Instant.now());
+            populateDispatchCoordinates(d, false);
+            dispatchRepo.save(d);
+        }
+        for (AssistedOrderEntity ao : assistedOrderRepo.findAll()) {
+            String st = ao.getStatus() == null ? "" : ao.getStatus().trim().toLowerCase();
+            if (!Set.of("packed", "out_for_delivery", "shipped").contains(st)) continue;
+            if (trackedAssistedOrderIds.contains(ao.getOrderId())) continue;
+            DeliveryDispatchEntity d = new DeliveryDispatchEntity();
+            d.setDispatchId("dsp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
+            d.setSourceType("assisted");
+            d.setOrderId(ao.getOrderId());
+            d.setOrderNumber(ao.getOrderNumber());
+            d.setReturnRequestId("");
+            d.setSellerId("");
+            d.setStoreName("kirana".equalsIgnoreCase(ao.getDesk()) ? "D-Zone Kirana & Groceries Desk" : "D-Zone Pharmacy Desk");
+            d.setPickupCity(ao.getShippingCity());
+            d.setBuyerId(ao.getCustomerId());
+            d.setBuyerName(ao.getCustomerName());
+            d.setBuyerPhone(ao.getCustomerPhone());
+            d.setShippingAddress(ao.getShippingAddress());
+            d.setShippingCity(ao.getShippingCity());
+            d.setShippingPostalCode(ao.getShippingPostalCode());
+            String firstTitle = (ao.getItems() != null && !ao.getItems().isEmpty())
+                    ? String.valueOf(ao.getItems().get(0).getOrDefault("title", "Assisted Order"))
+                    : "Assisted Order";
+            d.setProductTitle(clamp(firstTitle, 140));
+            d.setPaymentMethod(ao.getPaymentMethod());
+            d.setTotalAmount(ao.getTotalAmount());
+            d.setTrackingCode(clamp(ao.getTrackingCode(), 48));
+            d.setDeliverySla("Same-Day · 30–90 mins");
+            d.setSameDayDelivery(true);
+            d.setStage("out_for_delivery".equals(st) || "shipped".equals(st) ? "taken" : "ready_for_pickup");
+            d.setPackedAt(ao.getUpdatedAt() != null ? ao.getUpdatedAt() : Instant.now());
+            populateDispatchCoordinates(d, false);
+            dispatchRepo.save(d);
+        }
     }
 
     @PatchMapping("/delivery/dispatches/{dispatchId}")
@@ -171,7 +261,7 @@ public class CommerceOpsController {
         DeliveryDispatchEntity d = dispatchRepo.findById(dispatchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery dispatch not found."));
         AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
-        boolean isStaff = access.isAdmin() || access.isEmployee();
+        boolean isStaff = access.isAdmin() || access.isEmployee() || authHelper.isVerifiedDeliveryPartner(p.uid());
         boolean isOwningSeller = !d.getSellerId().isBlank() && d.getSellerId().equals(p.uid());
         if (!isStaff && !isOwningSeller) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned Delivery Boy staff or the store seller can access this dispatch.");
@@ -423,7 +513,7 @@ public class CommerceOpsController {
         DeliveryDispatchEntity d = dispatchRepo.findById(dispatchId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Delivery dispatch not found."));
         AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
-        boolean isStaff = access.isAdmin() || access.isEmployee();
+        boolean isStaff = access.isAdmin() || access.isEmployee() || authHelper.isVerifiedDeliveryPartner(p.uid());
         boolean isOwningSeller = !d.getSellerId().isBlank() && d.getSellerId().equals(p.uid());
         if (!isStaff && !isOwningSeller) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned staff or the store seller can push rider GPS updates.");

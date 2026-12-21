@@ -53,10 +53,12 @@ import {
 } from '../lib/geoDispatchClient';
 import {
   checkServiceRegionAvailability,
+  evaluateCatalogRegionAvailability,
   fetchPublicServiceRegions,
   type PublicServiceRegionConfig,
   type RegionAvailabilityCheck,
 } from '../lib/serviceRegionClient';
+import { subscribeRealtimeTopic } from '../lib/firebase';
 import {
   attachOrdersToPayment,
   fetchPaymentGatewayConfig,
@@ -261,6 +263,14 @@ export function ServiceBuyerView({
   const [serviceBroadcasts, setServiceBroadcasts] = useState<GeoVendorBroadcast[]>([]);
   const [providerSearchQuery, setProviderSearchQuery] = useState('');
   const [serviceMaxRadiusKm, setServiceMaxRadiusKm] = useState<5 | 10 | 20>(10);
+
+  useEffect(() => {
+    const loadReg = () => {
+      void fetchPublicServiceRegions().then(setPublicRegions).catch(() => {});
+    };
+    loadReg();
+    return subscribeRealtimeTopic(['regions', 'admin'], loadReg, 20000);
+  }, []);
 
   useEffect(() => {
     if (selectedOffering) {
@@ -1801,6 +1811,28 @@ export function ServiceBuyerView({
                               Provider: <strong>{svc.businessName}</strong> · {svc.city}
                               {svc.warrantyDays > 0 ? ` · ${svc.warrantyDays}-day warranty` : ''}
                             </p>
+                            {(() => {
+                              const svcReg = evaluateCatalogRegionAvailability(publicRegions, {
+                                buyerCity: city || userProfile?.city || '',
+                                buyerPostalCode: postalCode || userProfile?.postalCode || '',
+                                sellerCity: svc.city,
+                              });
+                              if (!svcReg.restricted) return null;
+                              return (
+                                <p
+                                  className={`mt-2 px-2 py-1 text-[10px] font-medium border flex items-center gap-1 ${
+                                    !svcReg.deliverable
+                                      ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
+                                      : svcReg.hasBuyerLocation
+                                        ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                        : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]'
+                                  }`}
+                                >
+                                  <MapPin className="w-2.5 h-2.5 shrink-0" />
+                                  <span className="truncate">{svcReg.badgeText}</span>
+                                </p>
+                              );
+                            })()}
 
                             {/* Service Charges & Price Estimation Strip */}
                             {(Number(svc.visitingCharge) > 0 ||
