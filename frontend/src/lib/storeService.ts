@@ -401,6 +401,10 @@ export interface CheckoutInput {
   productsById: Record<string, Product>;
   vertical?: string;
   cartItemIds?: string[];
+  couponCode?: string;
+  redeemLoyaltyPoints?: boolean;
+  deliverySpeedMode?: 'quick' | 'scheduled';
+  deliverySlot?: string;
   onOrderCreated?: (order: CreatedOrderSummary) => void;
 }
 
@@ -412,10 +416,19 @@ export async function placeOrdersFromCart(input: CheckoutInput): Promise<string[
     shippingCity: input.shippingCity.trim().slice(0, SCHEMA_LIMITS.MAX_CITY),
     shippingPostalCode: input.shippingPostalCode.trim().slice(0, SCHEMA_LIMITS.MAX_POSTAL),
     paymentMethod: input.paymentMethod,
+    ...(input.couponCode ? { couponCode: input.couponCode } : {}),
+    ...(input.redeemLoyaltyPoints ? { redeemLoyaltyPoints: true } : {}),
+    ...(input.deliverySpeedMode ? { deliverySpeedMode: input.deliverySpeedMode } : {}),
+    ...(input.deliverySlot ? { deliverySlot: input.deliverySlot } : {}),
   };
 
   let res: { orders: CreatedOrderSummary[]; orderIds: string[] };
-  if (input.vertical && input.vertical !== 'services') {
+  if (
+    input.vertical &&
+    input.vertical !== 'services' &&
+    !input.couponCode &&
+    !input.redeemLoyaltyPoints
+  ) {
     const appClient = getVerticalAppForKey(input.vertical);
     res = await appClient.checkout(payload);
   } else {
@@ -596,4 +609,51 @@ export async function fetchSellerPayoutAccount(): Promise<SellerPayoutAccount | 
     method: 'GET',
   });
   return acc ? normalizeTimestamps(acc) : null;
+}
+
+export async function fetchStoreCoupons(): Promise<import('../types').CouponOffer[]> {
+  const res = await apiFetch<{ coupons?: import('../types').CouponOffer[] }>(
+    '/api/store/coupons',
+    { method: 'GET' },
+    false
+  );
+  return Array.isArray(res.coupons) ? res.coupons : [];
+}
+
+export async function validateStoreCoupon(payload: {
+  couponCode: string;
+  subtotal: number;
+  vertical?: string;
+  redeemLoyaltyPoints?: boolean;
+}): Promise<import('../types').CouponValidationResult> {
+  return apiFetch<import('../types').CouponValidationResult>('/api/store/coupons/validate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchShoppingList(): Promise<import('../types').ShoppingListItem[]> {
+  return apiFetch<import('../types').ShoppingListItem[]>('/api/store/shopping-list', {
+    method: 'GET',
+  });
+}
+
+export async function toggleShoppingListItem(payload: {
+  productId: string;
+  size?: string;
+  quantity?: number;
+}): Promise<{ saved: boolean; items: import('../types').ShoppingListItem[] }> {
+  return apiFetch<{ saved: boolean; items: import('../types').ShoppingListItem[] }>(
+    '/api/store/shopping-list/toggle',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function addShoppingListAllToCart(): Promise<{ addedCount: number }> {
+  return apiFetch<{ addedCount: number }>('/api/store/shopping-list/add-all-to-cart', {
+    method: 'POST',
+  });
 }

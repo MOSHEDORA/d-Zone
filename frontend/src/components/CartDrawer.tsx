@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Clock,
   CreditCard,
   Crosshair,
   HeartPulse,
@@ -10,10 +11,13 @@ import {
   Plus,
   ShoppingBag,
   ShoppingBasket,
+  Tag,
   Trash2,
   UtensilsCrossed,
+  Wallet,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatAuthError } from '../lib/firebase';
@@ -37,9 +41,11 @@ import {
   type RegionAvailabilityCheck,
 } from '../lib/serviceRegionClient';
 import {
+  fetchStoreCoupons,
   placeOrdersFromCart,
   removeCartItem,
   updateCartItemQuantity,
+  validateStoreCoupon,
   type CreatedOrderSummary,
 } from '../lib/storeService';
 import {
@@ -48,6 +54,7 @@ import {
   normalizeCategory,
   SCHEMA_LIMITS,
   type CartItem,
+  type CouponOffer,
   type PaymentMethod,
   type Product,
   type ProductCategory,
@@ -184,6 +191,16 @@ export function CartDrawer({
   const [deliveryQuote, setDeliveryQuote] = useState<DeliveryPricingQuote | null>(null);
   const [publicRegions, setPublicRegions] = useState<PublicServiceRegionConfig | null>(null);
   const [regionCheck, setRegionCheck] = useState<RegionAvailabilityCheck | null>(null);
+  const [coupons, setCoupons] = useState<CouponOffer[]>([]);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCouponCode, setAppliedCouponCode] = useState('');
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [couponNotice, setCouponNotice] = useState('');
+  const [couponError, setCouponError] = useState('');
+  const [redeemLoyalty, setRedeemLoyalty] = useState(false);
+  const [loyaltyDiscount, setLoyaltyDiscount] = useState(0);
+  const [deliverySpeedMode, setDeliverySpeedMode] = useState<'quick' | 'scheduled'>('quick');
+  const [deliverySlot, setDeliverySlot] = useState('Express (Same-Day)');
   const profileSeededKeyRef = useRef<string>('');
 
   const groupedCart = useMemo(() => {
@@ -219,6 +236,7 @@ export function CartDrawer({
       }
       void fetchPaymentGatewayConfig().then(setGatewayConfig);
       void fetchPublicServiceRegions().then(setPublicRegions).catch(() => {});
+      void fetchStoreCoupons().then(setCoupons).catch(() => {});
     }
   }, [isOpen, activeSection]);
 
@@ -311,7 +329,81 @@ export function CartDrawer({
           : selectedVertical === 'others'
             ? 149
             : 29;
-  const totalPayable = subtotal + deliveryFee;
+  const availableLoyaltyPoints = userProfile?.loyaltyPoints ?? 50;
+
+  useEffect(() => {
+    if (!isOpen || !userId || activeBagItems.length === 0 || selectedVertical === 'services') {
+      if (appliedCouponCode || redeemLoyalty) {
+        setCouponDiscount(0);
+        setLoyaltyDiscount(0);
+      }
+      return;
+    }
+    if (!appliedCouponCode && !redeemLoyalty) {
+      setCouponDiscount(0);
+      setLoyaltyDiscount(0);
+      return;
+    }
+    let active = true;
+    void validateStoreCoupon({
+      couponCode: appliedCouponCode,
+      subtotal,
+      vertical: selectedVertical,
+      redeemLoyaltyPoints: redeemLoyalty,
+    })
+      .then((res) => {
+        if (!active) return;
+        setCouponDiscount(res.couponDiscount || 0);
+        setLoyaltyDiscount(res.loyaltyDiscount || 0);
+        setCouponError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (appliedCouponCode) {
+          setAppliedCouponCode('');
+          setCouponDiscount(0);
+          setCouponNotice('');
+          setCouponError(err instanceof Error ? err.message : 'Coupon no longer eligible.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, userId, activeBagItems.length, selectedVertical, subtotal, appliedCouponCode, redeemLoyalty]);
+
+  const handleApplyCouponCode = async (codeOverride?: string) => {
+    const code = (codeOverride ?? couponInput).trim().toUpperCase();
+    setCouponError('');
+    setCouponNotice('');
+    if (!code) {
+      setAppliedCouponCode('');
+      setCouponDiscount(0);
+      return;
+    }
+    if (!userId) {
+      setCouponError('Please sign in first to apply promo coupons.');
+      return;
+    }
+    try {
+      const res = await validateStoreCoupon({
+        couponCode: code,
+        subtotal,
+        vertical: selectedVertical,
+        redeemLoyaltyPoints: redeemLoyalty,
+      });
+      setCouponInput(res.couponCode || code);
+      setAppliedCouponCode(res.couponCode || code);
+      setCouponDiscount(res.couponDiscount || 0);
+      setLoyaltyDiscount(res.loyaltyDiscount || 0);
+      setCouponNotice(res.message || `${code} applied!`);
+    } catch (err) {
+      setCouponError(err instanceof Error ? err.message : 'Coupon not applicable.');
+    }
+  };
+
+  const totalPayable = Math.max(0, subtotal - couponDiscount - loyaltyDiscount) + deliveryFee;
+  const totalBagSavings = Math.round((totalSavings + couponDiscount + loyaltyDiscount) * 100) / 100;
+  const estimatedPointsEarned = totalPayable >= 50 ? Math.max(1, Math.floor(Math.max(0, subtotal - couponDiscount - loyaltyDiscount) * 0.02)) : 0;
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -373,6 +465,15 @@ export function CartDrawer({
         productsById,
         vertical: selectedVertical,
         cartItemIds: activeBagItems.map((i) => i.cartItemId),
+        couponCode: appliedCouponCode || undefined,
+        redeemLoyaltyPoints: redeemLoyalty,
+        deliverySpeedMode,
+        deliverySlot:
+          deliverySpeedMode === 'scheduled'
+            ? deliverySlot
+            : selectedVertical === 'others'
+              ? 'Standard (2–5 Days)'
+              : activeVerticalMeta.sla,
         onOrderCreated: (summary) => {
           createdOrders.push(summary);
         },
@@ -821,6 +922,120 @@ export function CartDrawer({
                               );
                             })}
                           </AnimatePresence>
+
+                          {/* JioMart Promo Coupons & Rewards Points */}
+                          <div className="p-3.5 bg-[#FAF9F7] border border-[#E7E3DC] space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-semibold text-[#171514] inline-flex items-center gap-1.5">
+                                <Tag className="w-3.5 h-3.5 text-[#9E1B32]" />
+                                <span>JioMart-Style Coupons &amp; Super Savings</span>
+                              </p>
+                              {totalBagSavings > 0 && (
+                                <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
+                                  Saving {formatINR(totalBagSavings)}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                value={couponInput}
+                                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                                placeholder="Promo code (e.g. JIOMART50)"
+                                className="flex-1 min-h-[36px] px-2.5 text-xs font-mono uppercase bg-white border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                              />
+                              {appliedCouponCode ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAppliedCouponCode('');
+                                    setCouponDiscount(0);
+                                    setCouponInput('');
+                                    setCouponNotice('');
+                                    setCouponError('');
+                                  }}
+                                  className="px-3 min-h-[36px] border border-[#9E1B32] text-[#9E1B32] bg-white text-xs font-semibold cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleApplyCouponCode()}
+                                  className="px-3 min-h-[36px] bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  Apply
+                                </button>
+                              )}
+                            </div>
+
+                            {coupons.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {coupons.map((cp) => {
+                                  const isApplied = appliedCouponCode === cp.code;
+                                  const eligible = subtotal >= cp.minOrder;
+                                  return (
+                                    <button
+                                      key={cp.code}
+                                      type="button"
+                                      onClick={() => {
+                                        setCouponInput(cp.code);
+                                        void handleApplyCouponCode(cp.code);
+                                      }}
+                                      className={`px-2 py-1 text-[10px] border text-left transition-colors cursor-pointer ${
+                                        isApplied
+                                          ? 'bg-[#ECFDF5] border-[#047857] text-[#047857] font-semibold'
+                                          : eligible
+                                            ? 'bg-white border-[#DCD5CA] hover:border-[#171514] text-[#171514]'
+                                            : 'bg-[#F5F2EC] border-[#E7E3DC] text-[#8A8178]'
+                                      }`}
+                                      title={cp.description}
+                                    >
+                                      <span className="font-mono font-bold">{cp.code}</span> · {cp.title}
+                                      {!eligible ? ` (Min ₹${cp.minOrder})` : ''}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {couponNotice && (
+                              <p className="text-[11px] font-medium text-[#047857]">{couponNotice}</p>
+                            )}
+                            {couponError && (
+                              <p className="text-[11px] font-medium text-[#9E1B32]">{couponError}</p>
+                            )}
+
+                            {/* D-Zone Rewards Wallet Toggle */}
+                            <div className="pt-2 border-t border-[#E7E3DC] flex items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Wallet className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                                <div className="min-w-0">
+                                  <p className="font-medium text-[#171514] truncate">
+                                    D-Zone Rewards: <strong className="font-mono">{availableLoyaltyPoints} pts</strong> (₹{availableLoyaltyPoints})
+                                  </p>
+                                  <p className="text-[10px] text-[#6A625A]">
+                                    Redeem up to 20% off · Earn +{estimatedPointsEarned} pts on order
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={availableLoyaltyPoints <= 0}
+                                onClick={() => setRedeemLoyalty((v) => !v)}
+                                className={`px-2.5 py-1 text-[11px] font-semibold border cursor-pointer shrink-0 disabled:opacity-45 ${
+                                  redeemLoyalty
+                                    ? 'bg-[#D97706] text-white border-[#D97706]'
+                                    : 'bg-white text-[#171514] border-[#DCD5CA]'
+                                }`}
+                              >
+                                {redeemLoyalty
+                                  ? `Using -₹${loyaltyDiscount}`
+                                  : 'Use Points'}
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       )}
                     </motion.div>
@@ -949,9 +1164,84 @@ export function CartDrawer({
                       </div>
                     )}
 
+                    {/* JioMart Quick vs Scheduled Delivery Slot Selector */}
+                    <div className="pt-3 border-t border-[#EFECE6] space-y-2.5">
+                      <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A]">
+                        2. Delivery Speed &amp; Preferred Slot
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeliverySpeedMode('quick');
+                            setDeliverySlot(
+                              selectedVertical === 'others'
+                                ? 'Standard (2–5 Days)'
+                                : activeVerticalMeta.sla
+                            );
+                          }}
+                          className={`p-2.5 border text-left text-xs transition-colors cursor-pointer ${
+                            deliverySpeedMode === 'quick'
+                              ? 'border-[#047857] bg-[#ECFDF5] text-[#047857]'
+                              : 'border-[#DCD5CA] bg-white text-[#4A453F]'
+                          }`}
+                        >
+                          <p className="font-semibold inline-flex items-center gap-1">
+                            <Zap className="w-3.5 h-3.5 shrink-0" />
+                            <span>Quick Express</span>
+                          </p>
+                          <p className="text-[10px] mt-0.5 opacity-85">{activeVerticalMeta.sla}</p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeliverySpeedMode('scheduled');
+                            if (!deliverySlot || deliverySlot.includes('Express') || deliverySlot.includes('Standard')) {
+                              setDeliverySlot('Today · 6 PM – 9 PM');
+                            }
+                          }}
+                          className={`p-2.5 border text-left text-xs transition-colors cursor-pointer ${
+                            deliverySpeedMode === 'scheduled'
+                              ? 'border-[#171514] bg-[#171514] text-white'
+                              : 'border-[#DCD5CA] bg-white text-[#4A453F]'
+                          }`}
+                        >
+                          <p className="font-semibold inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Scheduled Slot</span>
+                          </p>
+                          <p className="text-[10px] mt-0.5 opacity-85">Pick exact time window</p>
+                        </button>
+                      </div>
+
+                      {deliverySpeedMode === 'scheduled' && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {[
+                            'Today · 6 PM – 9 PM',
+                            'Tomorrow · 7 AM – 10 AM',
+                            'Tomorrow · 10 AM – 1 PM',
+                            'Tomorrow · 5 PM – 8 PM',
+                          ].map((slot) => (
+                            <button
+                              key={slot}
+                              type="button"
+                              onClick={() => setDeliverySlot(slot)}
+                              className={`px-2.5 py-2 border text-[11px] font-medium cursor-pointer transition-colors ${
+                                deliverySlot === slot
+                                  ? 'border-[#9E1B32] bg-[#FFF1F2] text-[#9E1B32] font-semibold'
+                                  : 'border-[#DCD5CA] bg-white text-[#4A453F] hover:border-[#171514]'
+                              }`}
+                            >
+                              {slot}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="pt-3 border-t border-[#EFECE6]">
                       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A] mb-2.5">
-                        2. Payment Method
+                        3. Payment Method
                       </p>
                       <div className="grid grid-cols-3 gap-2">
                         {(
@@ -1026,8 +1316,20 @@ export function CartDrawer({
                   </div>
                   {totalSavings > 0 && (
                     <div className="flex justify-between text-xs text-[#16A34A]">
-                      <span>D-Zone Savings</span>
+                      <span>MRP Discount Savings</span>
                       <span className="font-mono tabular-nums">-{formatINR(totalSavings)}</span>
+                    </div>
+                  )}
+                  {couponDiscount > 0 && (
+                    <div className="flex justify-between text-xs text-[#047857] font-medium">
+                      <span>Coupon ({appliedCouponCode})</span>
+                      <span className="font-mono tabular-nums">-{formatINR(couponDiscount)}</span>
+                    </div>
+                  )}
+                  {loyaltyDiscount > 0 && (
+                    <div className="flex justify-between text-xs text-[#D97706] font-medium">
+                      <span>Rewards Wallet Points</span>
+                      <span className="font-mono tabular-nums">-{formatINR(loyaltyDiscount)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-xs text-[#57524C]">

@@ -209,6 +209,8 @@ public class CommerceOpsController {
             d.setTrackingCode(clamp(ord.getTrackingCode(), 48));
             d.setDeliverySla(ord.getDeliverySla().isBlank() ? "Delivery in 2–5 Days" : ord.getDeliverySla());
             d.setSameDayDelivery(ord.isSameDayDelivery());
+            d.setDeliverySpeedMode(ord.getDeliverySpeedMode());
+            d.setDeliverySlot(ord.getDeliverySlot());
             d.setStage(switch (st) {
                 case "shipped" -> "taken";
                 case "returning_to_seller" -> "returning_to_seller";

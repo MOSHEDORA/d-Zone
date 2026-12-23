@@ -20,6 +20,7 @@ public class StoreService {
     private final AppUserRepository userRepo;
     private final CartItemRepository cartRepo;
     private final WishlistItemRepository wishlistRepo;
+    private final ShoppingListRepository shoppingListRepo;
     private final SellerStoreRepository sellerRepo;
     private final SellerPayoutAccountRepository payoutAccountRepo;
     private final ProductRepository productRepo;
@@ -41,6 +42,7 @@ public class StoreService {
             AppUserRepository userRepo,
             CartItemRepository cartRepo,
             WishlistItemRepository wishlistRepo,
+            ShoppingListRepository shoppingListRepo,
             SellerStoreRepository sellerRepo,
             SellerPayoutAccountRepository payoutAccountRepo,
             ProductRepository productRepo,
@@ -61,6 +63,7 @@ public class StoreService {
         this.userRepo = userRepo;
         this.cartRepo = cartRepo;
         this.wishlistRepo = wishlistRepo;
+        this.shoppingListRepo = shoppingListRepo;
         this.sellerRepo = sellerRepo;
         this.payoutAccountRepo = payoutAccountRepo;
         this.productRepo = productRepo;
@@ -443,6 +446,169 @@ public class StoreService {
         return true;
     }
 
+    // ==================== JIOMART COUPONS, REWARDS & SHOPPING LIST ====================
+
+    public List<Map<String, Object>> listStoreCoupons() {
+        return List.of(
+                Map.of(
+                        "code", "JIOMART50",
+                        "title", "Flat ₹50 OFF",
+                        "description", "Instant ₹50 savings on any bag of ₹399 or above",
+                        "minOrder", 399,
+                        "discountType", "flat",
+                        "discountValue", 50,
+                        "maxDiscount", 50,
+                        "vertical", "all"
+                ),
+                Map.of(
+                        "code", "FRESH25",
+                        "title", "Fresh Basket ₹25 OFF",
+                        "description", "₹25 OFF on Groceries, Food & Pharmacy orders ₹249+",
+                        "minOrder", 249,
+                        "discountType", "flat",
+                        "discountValue", 25,
+                        "maxDiscount", 25,
+                        "vertical", "hyperlocal"
+                ),
+                Map.of(
+                        "code", "SMART10",
+                        "title", "10% Super Saver",
+                        "description", "10% OFF up to ₹200 on orders ₹999+",
+                        "minOrder", 999,
+                        "discountType", "percent",
+                        "discountValue", 10,
+                        "maxDiscount", 200,
+                        "vertical", "all"
+                ),
+                Map.of(
+                        "code", "SUPER150",
+                        "title", "Smart Bazaar ₹150 OFF",
+                        "description", "₹150 OFF on Marketplace orders ₹1,499+",
+                        "minOrder", 1499,
+                        "discountType", "flat",
+                        "discountValue", 150,
+                        "maxDiscount", 150,
+                        "vertical", "others"
+                )
+        );
+    }
+
+    public Map<String, Object> validateCouponAndRewards(
+            AuthUserPrincipal principal,
+            String rawCode,
+            double subtotal,
+            String vertical,
+            boolean redeemLoyalty
+    ) {
+        double safeSubtotal = Math.max(0.0, subtotal);
+        String code = rawCode == null ? "" : rawCode.trim().toUpperCase();
+        String normVert = vertical == null ? "all" : vertical.trim().toLowerCase();
+
+        double couponDiscount = 0.0;
+        String appliedCode = "";
+        String message = "";
+
+        if (!code.isBlank()) {
+            Map<String, Object> matched = listStoreCoupons().stream()
+                    .filter(c -> code.equalsIgnoreCase(String.valueOf(c.get("code"))))
+                    .findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid promo coupon code: " + code));
+            double minOrder = num(matched.get("minOrder"), 0.0);
+            String targetVert = String.valueOf(matched.get("vertical"));
+            if ("hyperlocal".equals(targetVert) && !"kirana".equals(normVert) && !"food".equals(normVert) && !"medicines".equals(normVert) && !"all".equals(normVert)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, code + " applies only to Groceries, Food & Pharmacy bags.");
+            }
+            if ("others".equals(targetVert) && !"others".equals(normVert) && !"marketplace".equals(normVert) && !"all".equals(normVert)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, code + " applies only to Marketplace bags.");
+            }
+            if (safeSubtotal < minOrder) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, code + " requires a minimum bag subtotal of ₹" + Math.round(minOrder) + ".");
+            }
+            double val = num(matched.get("discountValue"), 0.0);
+            double maxDisc = num(matched.get("maxDiscount"), val);
+            if ("percent".equals(matched.get("discountType"))) {
+                couponDiscount = Math.min(maxDisc, Math.round((safeSubtotal * val / 100.0) * 100.0) / 100.0);
+            } else {
+                couponDiscount = Math.min(safeSubtotal, val);
+            }
+            appliedCode = code;
+            message = "Coupon " + code + " applied: You save ₹" + Math.round(couponDiscount) + "!";
+        }
+
+        int availablePoints = principal != null
+                ? userRepo.findById(principal.uid()).map(AppUserEntity::getLoyaltyPoints).orElse(50)
+                : 0;
+        double afterCoupon = Math.max(0.0, safeSubtotal - couponDiscount);
+        int maxRedeemable = (int) Math.floor(afterCoupon * 0.20);
+        int pointsRedeemed = redeemLoyalty ? Math.min(availablePoints, maxRedeemable) : 0;
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("couponCode", appliedCode);
+        out.put("couponDiscount", Math.round(couponDiscount * 100.0) / 100.0);
+        out.put("availableLoyaltyPoints", availablePoints);
+        out.put("loyaltyPointsRedeemed", pointsRedeemed);
+        out.put("loyaltyDiscount", (double) pointsRedeemed);
+        out.put("totalDiscount", Math.round((couponDiscount + pointsRedeemed) * 100.0) / 100.0);
+        out.put("finalSubtotal", Math.round(Math.max(0.0, safeSubtotal - couponDiscount - pointsRedeemed) * 100.0) / 100.0);
+        out.put("estimatedPointsEarned", Math.max(1, (int) Math.floor(Math.max(0.0, safeSubtotal - couponDiscount - pointsRedeemed) * 0.02)));
+        out.put("message", message);
+        return out;
+    }
+
+    public List<ShoppingListItemEntity> getShoppingList(String userId) {
+        return shoppingListRepo.findByUserIdOrderByUpdatedAtDesc(userId);
+    }
+
+    @Transactional
+    public Map<String, Object> toggleShoppingListItem(AuthUserPrincipal principal, Map<String, Object> body) {
+        String productId = str(body.get("productId"));
+        String size = clamp(strOr(body.get("size"), "Free Size"), 24);
+        int qty = Math.max(1, Math.min(20, intVal(body.get("quantity"), 1)));
+        if (productId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "productId is required.");
+        }
+        Optional<ShoppingListItemEntity> existing = shoppingListRepo.findByUserIdAndProductIdAndSize(principal.uid(), productId, size);
+        if (existing.isPresent()) {
+            shoppingListRepo.delete(existing.get());
+            sse.publish("shopping_list", principal.uid());
+            return Map.of("saved", false, "items", getShoppingList(principal.uid()));
+        }
+        ProductEntity prod = productRepo.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+        ShoppingListItemEntity item = new ShoppingListItemEntity();
+        item.setListItemId(genId("sli"));
+        item.setUserId(principal.uid());
+        item.setProductId(productId);
+        item.setSize(size);
+        item.setQuantity(qty);
+        item.setTitle(clamp(prod.getTitle(), 140));
+        item.setImageUrl(clamp(prod.getImageUrl(), 500));
+        item.setCategory(clamp(prod.getCategory(), 80));
+        shoppingListRepo.save(item);
+        sse.publish("shopping_list", principal.uid());
+        return Map.of("saved", true, "items", getShoppingList(principal.uid()));
+    }
+
+    @Transactional
+    public Map<String, Object> addShoppingListToCart(AuthUserPrincipal principal) {
+        List<ShoppingListItemEntity> list = shoppingListRepo.findByUserIdOrderByUpdatedAtDesc(principal.uid());
+        int addedCount = 0;
+        for (ShoppingListItemEntity entry : list) {
+            Optional<ProductEntity> prodOpt = productRepo.findById(entry.getProductId());
+            if (prodOpt.isEmpty() || !"active".equalsIgnoreCase(prodOpt.get().getStatus()) || prodOpt.get().getStock() <= 0) {
+                continue;
+            }
+            addOrIncrementCart(principal, Map.of(
+                    "productId", entry.getProductId(),
+                    "size", entry.getSize(),
+                    "quantity", entry.getQuantity()
+            ));
+            addedCount += 1;
+        }
+        return Map.of("addedCount", addedCount, "cart", cartRepo.findByUserId(principal.uid()));
+    }
+
     @Transactional
     public List<Map<String, Object>> checkout(AuthUserPrincipal principal, Map<String, Object> body) {
         List<CartItemEntity> allCart = cartRepo.findByUserId(principal.uid());
@@ -491,8 +657,14 @@ public class StoreService {
         serviceRegionService.assertServiceable(shippingCity, shippingPostalCode);
 
         double feeRate = properties.getCommerce().getPlatformFeeRate();
-        List<Map<String, Object>> createdSummaries = new ArrayList<>();
+        String couponCodeInput = str(body.get("couponCode")).toUpperCase();
+        boolean redeemLoyalty = Boolean.TRUE.equals(body.get("redeemLoyaltyPoints"));
+        String deliverySpeedMode = "scheduled".equalsIgnoreCase(str(body.get("deliverySpeedMode"))) ? "scheduled" : "quick";
+        String deliverySlot = clamp(str(body.get("deliverySlot")), 80);
 
+        // Pre-validate stock and compute bag gross subtotal for coupon & loyalty rewards
+        double bagGrossSubtotal = 0.0;
+        List<ProductEntity> cartProducts = new ArrayList<>();
         for (CartItemEntity ci : cart) {
             ProductEntity prod = productRepo.findById(ci.getProductId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product no longer exists: " + ci.getTitle()));
@@ -504,6 +676,35 @@ public class StoreService {
             if (prod.getStock() < ci.getQuantity() || sizeAvail < ci.getQuantity()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient stock for " + prod.getTitle() + " (" + ci.getSize() + ").");
             }
+            bagGrossSubtotal += prod.getPrice() * ci.getQuantity();
+            cartProducts.add(prod);
+        }
+
+        double totalCouponDiscount = 0.0;
+        String appliedCouponCode = "";
+        int totalLoyaltyRedeemed = 0;
+        if (!couponCodeInput.isBlank() || redeemLoyalty) {
+            Map<String, Object> benefit = validateCouponAndRewards(
+                    principal,
+                    couponCodeInput,
+                    bagGrossSubtotal,
+                    requestedVertical.isBlank() ? "all" : requestedVertical,
+                    redeemLoyalty
+            );
+            appliedCouponCode = str(benefit.get("couponCode"));
+            totalCouponDiscount = num(benefit.get("couponDiscount"), 0.0);
+            totalLoyaltyRedeemed = intVal(benefit.get("loyaltyPointsRedeemed"), 0);
+        }
+
+        AppUserEntity buyerUser = userRepo.findById(principal.uid()).orElse(null);
+        int totalPointsEarnedAll = 0;
+        List<Map<String, Object>> createdSummaries = new ArrayList<>();
+
+        for (int idx = 0; idx < cart.size(); idx++) {
+            CartItemEntity ci = cart.get(idx);
+            ProductEntity prod = cartProducts.get(idx);
+            Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
+            int sizeAvail = ss.getOrDefault(ci.getSize(), prod.getStock());
             if (ss.containsKey(ci.getSize())) {
                 ss.put(ci.getSize(), Math.max(0, sizeAvail - ci.getQuantity()));
                 prod.setSizeStock(ss);
@@ -515,9 +716,15 @@ public class StoreService {
             prod.setSoldCount(prod.getSoldCount() + ci.getQuantity());
 
             double unitPrice = prod.getPrice();
-            double totalAmount = Math.round(unitPrice * ci.getQuantity() * 100.0) / 100.0;
+            double lineGross = Math.round(unitPrice * ci.getQuantity() * 100.0) / 100.0;
+            double weight = bagGrossSubtotal > 0 ? (lineGross / bagGrossSubtotal) : 0.0;
+            double lineCouponDisc = Math.round((totalCouponDiscount * weight) * 100.0) / 100.0;
+            int lineLoyaltyRedeemed = (int) Math.round(totalLoyaltyRedeemed * weight);
+            double totalAmount = Math.round(Math.max(0.0, lineGross - lineCouponDisc - lineLoyaltyRedeemed) * 100.0) / 100.0;
             double platformFee = Math.round(totalAmount * feeRate * 100.0) / 100.0;
             double sellerNet = Math.round((totalAmount - platformFee) * 100.0) / 100.0;
+            int linePointsEarned = totalAmount >= 50 ? Math.max(1, (int) Math.floor(totalAmount * 0.02)) : 0;
+            totalPointsEarnedAll += linePointsEarned;
 
             String orderId = genId("ord");
             String verticalPrefix = verticalRegistryService.prefixForCategory(prod.getCategory());
@@ -549,9 +756,21 @@ public class StoreService {
             order.setPaymentMethod(paymentMethod);
             order.setStatus("placed");
             order.setTrackingCode("");
+            order.setCouponCode(appliedCouponCode);
+            order.setCouponDiscount(lineCouponDisc);
+            order.setLoyaltyPointsRedeemed(lineLoyaltyRedeemed);
+            order.setLoyaltyPointsEarned(linePointsEarned);
+            order.setDeliverySpeedMode(deliverySpeedMode);
             String[] sla = resolveDeliverySla(prod.getCategory());
-            order.setSameDayDelivery(Boolean.parseBoolean(sla[0]));
-            order.setDeliverySla(sla[1]);
+            boolean isSameDay = Boolean.parseBoolean(sla[0]);
+            String effectiveSlot = !deliverySlot.isBlank()
+                    ? deliverySlot
+                    : (isSameDay ? "Express · Same-Day" : "Standard (2–5 Days)");
+            order.setDeliverySlot(effectiveSlot);
+            order.setSameDayDelivery(isSameDay && !"scheduled".equals(deliverySpeedMode));
+            order.setDeliverySla("scheduled".equals(deliverySpeedMode) && !deliverySlot.isBlank()
+                    ? "Scheduled · " + deliverySlot
+                    : sla[1]);
             orderRepo.save(order);
             verticalAppSupportService.saveIntoDedicatedOrderTable(
                     VerticalAppSupportService.verticalForCategory(prod.getCategory()),
@@ -568,9 +787,22 @@ public class StoreService {
             summary.put("size", ci.getSize());
             summary.put("quantity", ci.getQuantity());
             summary.put("totalAmount", totalAmount);
-            summary.put("deliverySla", sla[1]);
-            summary.put("sameDayDelivery", Boolean.parseBoolean(sla[0]));
+            summary.put("couponCode", appliedCouponCode);
+            summary.put("couponDiscount", lineCouponDisc);
+            summary.put("loyaltyPointsRedeemed", lineLoyaltyRedeemed);
+            summary.put("loyaltyPointsEarned", linePointsEarned);
+            summary.put("deliverySpeedMode", deliverySpeedMode);
+            summary.put("deliverySlot", effectiveSlot);
+            summary.put("deliverySla", order.getDeliverySla());
+            summary.put("sameDayDelivery", order.isSameDayDelivery());
             createdSummaries.add(summary);
+        }
+
+        if (buyerUser != null) {
+            int updatedPts = Math.max(0, buyerUser.getLoyaltyPoints() - totalLoyaltyRedeemed) + totalPointsEarnedAll;
+            buyerUser.setLoyaltyPoints(updatedPts);
+            userRepo.save(buyerUser);
+            sse.publish("profile", principal.uid());
         }
 
         List<String> checkedOutIds = cart.stream().map(CartItemEntity::getCartItemId).toList();
@@ -678,6 +910,8 @@ public class StoreService {
                     created.setTotalAmount(order.getTotalAmount());
                     created.setDeliverySla(order.getDeliverySla().isBlank() ? "Delivery in 2–5 Days" : order.getDeliverySla());
                     created.setSameDayDelivery(order.isSameDayDelivery());
+                    created.setDeliverySpeedMode(order.getDeliverySpeedMode());
+                    created.setDeliverySlot(order.getDeliverySlot());
                     created.setPackedAt(now);
                     return created;
                 });

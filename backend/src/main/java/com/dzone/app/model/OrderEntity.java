@@ -82,6 +82,21 @@ public class OrderEntity {
 
     private Boolean sameDayDelivery = false;
 
+    @Column(length = 32)
+    private String couponCode = "";
+
+    private Double couponDiscount = 0.0;
+
+    private Integer loyaltyPointsRedeemed = 0;
+
+    private Integer loyaltyPointsEarned = 0;
+
+    @Column(length = 24)
+    private String deliverySpeedMode = "quick";
+
+    @Column(length = 80)
+    private String deliverySlot = "";
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -148,6 +163,18 @@ public class OrderEntity {
     public void setDeliverySla(String deliverySla) { this.deliverySla = deliverySla == null ? "" : deliverySla; }
     public boolean isSameDayDelivery() { return Boolean.TRUE.equals(sameDayDelivery); }
     public void setSameDayDelivery(Boolean sameDayDelivery) { this.sameDayDelivery = Boolean.TRUE.equals(sameDayDelivery); }
+    public String getCouponCode() { return couponCode == null ? "" : couponCode; }
+    public void setCouponCode(String couponCode) { this.couponCode = couponCode == null ? "" : couponCode; }
+    public double getCouponDiscount() { return couponDiscount == null ? 0.0 : couponDiscount; }
+    public void setCouponDiscount(Double couponDiscount) { this.couponDiscount = couponDiscount == null ? 0.0 : couponDiscount; }
+    public int getLoyaltyPointsRedeemed() { return loyaltyPointsRedeemed == null ? 0 : loyaltyPointsRedeemed; }
+    public void setLoyaltyPointsRedeemed(Integer loyaltyPointsRedeemed) { this.loyaltyPointsRedeemed = loyaltyPointsRedeemed == null ? 0 : loyaltyPointsRedeemed; }
+    public int getLoyaltyPointsEarned() { return loyaltyPointsEarned == null ? 0 : loyaltyPointsEarned; }
+    public void setLoyaltyPointsEarned(Integer loyaltyPointsEarned) { this.loyaltyPointsEarned = loyaltyPointsEarned == null ? 0 : loyaltyPointsEarned; }
+    public String getDeliverySpeedMode() { return (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "quick" : deliverySpeedMode; }
+    public void setDeliverySpeedMode(String deliverySpeedMode) { this.deliverySpeedMode = (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "quick" : deliverySpeedMode; }
+    public String getDeliverySlot() { return deliverySlot == null ? "" : deliverySlot; }
+    public void setDeliverySlot(String deliverySlot) { this.deliverySlot = deliverySlot == null ? "" : deliverySlot; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

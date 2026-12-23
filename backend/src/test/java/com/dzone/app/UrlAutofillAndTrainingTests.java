@@ -13,6 +13,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -199,6 +201,23 @@ class UrlAutofillAndTrainingTests {
 
     @Test
     void pythonVisionSuggestsColorFabricClothTypeAndTrainsOnline() throws Exception {
+        Path visionStatePath = Path.of("..", "python_ml", "data", "vision_model_state.json");
+        if (!Files.exists(visionStatePath)) {
+            visionStatePath = Path.of("python_ml", "data", "vision_model_state.json");
+        }
+        byte[] backupBytes = Files.exists(visionStatePath) ? Files.readAllBytes(visionStatePath) : null;
+        try {
+            runPythonVisionSuggestsAndTrainsAssertions();
+        } finally {
+            if (backupBytes != null) {
+                Files.write(visionStatePath, backupBytes);
+            } else {
+                Files.deleteIfExists(visionStatePath);
+            }
+        }
+    }
+
+    private void runPythonVisionSuggestsAndTrainsAssertions() throws Exception {
         MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(

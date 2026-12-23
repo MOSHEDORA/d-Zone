@@ -53,6 +53,7 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\ServiceOfferingEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\ServiceProviderEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\ServiceRegionConfigEntity.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\ShoppingListItemEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\SupportAttachmentEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\SupportTicketEntity.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\model\VendorKycDocumentEntity.java
@@ -91,6 +92,7 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\ServiceOfferingRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\ServiceProviderRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\ServiceRegionConfigRepository.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\ShoppingListRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\SupportAttachmentRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\SupportTicketRepository.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\repository\VendorKycDocumentRepository.java
@@ -109,6 +111,7 @@ C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\GeoDispatchService.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\PythonMlBridge.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\RealtimeEventService.java
+C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\RenderKeepAliveService.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\ServiceMarketplaceService.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\ServiceRegionService.java
 C:\AntiGravity\antigravity-springboot-react\backend\src\main\java\com\dzone\app\service\StoreService.java

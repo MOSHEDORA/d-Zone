@@ -6,6 +6,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Database,
   Droplets,
   Dumbbell,
@@ -39,6 +40,12 @@ import { fetchSellerScores } from '../lib/commerceOpsClient';
 import { subscribeRealtimeTopic } from '../lib/firebase';
 import { formatINR, getDiscountPercent } from '../lib/format';
 import {
+  addShoppingListAllToCart,
+  fetchShoppingList,
+  fetchStoreCoupons,
+  toggleShoppingListItem,
+} from '../lib/storeService';
+import {
   evaluateCatalogRegionAvailability,
   fetchPublicServiceRegions,
   type PublicServiceRegionConfig,
@@ -71,10 +78,12 @@ import {
   normalizeCategory,
   type CartItem,
   type CategoryTileMeta,
+  type CouponOffer,
   type GarmentSize,
   type Product,
   type ProductCategory,
   type SellerScoreSummary,
+  type ShoppingListItem,
   type StorefrontSection,
   type UserProfile,
   type VendorLocationProfile,
@@ -347,6 +356,11 @@ export function BuyerStorefront({
     fromGps: false,
   });
   const [publicRegions, setPublicRegions] = useState<PublicServiceRegionConfig | null>(null);
+  const [storeCoupons, setStoreCoupons] = useState<CouponOffer[]>([]);
+  const [shoppingList, setShoppingList] = useState<ShoppingListItem[]>([]);
+  const [showShoppingListPanel, setShowShoppingListPanel] = useState(false);
+  const [busyShoppingList, setBusyShoppingList] = useState(false);
+  const [shoppingListNotice, setShoppingListNotice] = useState('');
   const [gpsPermission, setGpsPermission] = useState<LocationPermissionState>('prompt');
   const [gpsErrorMsg, setGpsErrorMsg] = useState('');
   const [areaFuelQuote, setAreaFuelQuote] = useState<DeliveryPricingQuote | null>(null);
@@ -370,8 +384,21 @@ export function BuyerStorefront({
       void fetchPublicServiceRegions().then(setPublicRegions).catch(() => {});
     };
     loadRegions();
+    void fetchStoreCoupons().then(setStoreCoupons).catch(() => {});
     return subscribeRealtimeTopic(['regions', 'admin'], loadRegions, 20000);
   }, []);
+
+  useEffect(() => {
+    if (!isSignedIn) {
+      setShoppingList([]);
+      return;
+    }
+    const loadList = () => {
+      void fetchShoppingList().then(setShoppingList).catch(() => {});
+    };
+    loadList();
+    return subscribeRealtimeTopic(['shopping_list'], loadList, 25000);
+  }, [isSignedIn]);
 
   useEffect(() => {
     let active = true;
@@ -1805,6 +1832,106 @@ export function BuyerStorefront({
           );
         })()}
 
+        {/* JioMart Offers & Monthly Shopping List Bar */}
+        {(storeCoupons.length > 0 || isSignedIn) && (
+          <div className="mb-5 p-3.5 bg-white border border-[#E7E3DC] rounded-xl space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide bg-[#9E1B32] text-white">
+                  JioMart Deals &amp; Rewards
+                </span>
+                {storeCoupons.slice(0, 3).map((cp) => (
+                  <span
+                    key={cp.code}
+                    className="px-2 py-0.5 text-[10px] bg-[#FAF9F7] border border-[#DCD5CA] text-[#171514] font-mono"
+                    title={cp.description}
+                  >
+                    <strong>{cp.code}</strong> · {cp.title}
+                  </span>
+                ))}
+                <span className="text-[11px] text-[#047857] font-medium">
+                  · Earn +2% D-Zone Rewards Pts on every order
+                </span>
+              </div>
+
+              {isSignedIn && (
+                <button
+                  type="button"
+                  onClick={() => setShowShoppingListPanel((v) => !v)}
+                  className="min-h-[32px] px-3 border border-[#171514] bg-[#FAF9F7] hover:bg-[#171514] hover:text-white text-[#171514] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span>Monthly Shopping List ({shoppingList.length})</span>
+                </button>
+              )}
+            </div>
+
+            {shoppingListNotice && (
+              <p className="text-[11px] font-medium text-[#047857]">{shoppingListNotice}</p>
+            )}
+
+            {showShoppingListPanel && isSignedIn && (
+              <div className="pt-2.5 border-t border-[#EFECE6] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-[#171514]">
+                    Saved Monthly Staples ({shoppingList.length})
+                  </p>
+                  {shoppingList.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busyShoppingList}
+                      onClick={async () => {
+                        setBusyShoppingList(true);
+                        try {
+                          const res = await addShoppingListAllToCart();
+                          setShoppingListNotice(
+                            `Added ${res.addedCount} in-stock shopping list item(s) to your Bag!`
+                          );
+                        } finally {
+                          setBusyShoppingList(false);
+                        }
+                      }}
+                      className="min-h-[32px] px-3 bg-[#047857] hover:bg-[#065F46] text-white text-[11px] font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+                    >
+                      {busyShoppingList ? 'Adding...' : 'Add All In-Stock to Bag'}
+                    </button>
+                  )}
+                </div>
+                {shoppingList.length === 0 ? (
+                  <p className="text-[11px] text-[#6A625A]">
+                    Tap the list icon on any grocery or daily item card to build your recurring monthly basket.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {shoppingList.map((entry) => (
+                      <div
+                        key={entry.listItemId}
+                        className="inline-flex items-center gap-2 px-2.5 py-1.5 bg-[#FAF9F7] border border-[#E7E3DC] rounded-lg text-[11px]"
+                      >
+                        <span className="font-medium text-[#171514]">{entry.title}</span>
+                        <span className="font-mono text-[#6A625A]">({entry.size})</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleShoppingListItem({
+                              productId: entry.productId,
+                              size: entry.size,
+                            }).then((res) => setShoppingList(res.items || []))
+                          }
+                          aria-label={`Remove ${entry.title} from shopping list`}
+                          className="text-[#9E1B32] hover:underline font-semibold cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Super-App Quick Filters Strip (Amazon / Flipkart / Meesho / Swiggy / Tata 1mg) */}
         <div className="mb-6 flex flex-wrap items-center gap-2 text-xs">
           {(
@@ -2410,6 +2537,37 @@ export function BuyerStorefront({
                                       >
                                         {regionBlocked ? 'Unavailable' : cartMatch ? 'Checkout' : 'Buy Now'}
                                       </motion.button>
+                                    )}
+
+                                    {isSignedIn && (
+                                      <button
+                                        type="button"
+                                        title="Save to Monthly Shopping List"
+                                        aria-label="Toggle Monthly Shopping List"
+                                        onClick={() =>
+                                          void toggleShoppingListItem({
+                                            productId: product.productId,
+                                            size: defaultSize,
+                                            quantity: 1,
+                                          })
+                                            .then((res) => {
+                                              setShoppingList(res.items || []);
+                                              setShoppingListNotice(
+                                                res.saved
+                                                  ? `Saved "${product.title}" to Monthly Shopping List.`
+                                                  : `Removed "${product.title}" from Monthly Shopping List.`
+                                              );
+                                            })
+                                            .catch(() => {})
+                                        }
+                                        className={`min-h-[40px] min-w-[40px] rounded-xl px-2.5 border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                                          shoppingList.some((s) => s.productId === product.productId)
+                                            ? 'bg-[#ECFDF5] border-[#047857] text-[#047857]'
+                                            : 'bg-white border-[#DCD5CA] text-[#57524C] hover:border-[#171514]'
+                                        }`}
+                                      >
+                                        <ClipboardList className="w-3.5 h-3.5" />
+                                      </button>
                                     )}
                                   </>
                                 );

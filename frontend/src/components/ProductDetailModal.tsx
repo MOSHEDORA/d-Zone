@@ -257,7 +257,7 @@ export function ProductDetailModal({
                   </span>
                 </div>
 
-                <div className="flex items-baseline gap-3 pb-4 sm:pb-5 border-b border-[#EFECE6]">
+                <div className="flex flex-wrap items-baseline gap-3 pb-4 sm:pb-5 border-b border-[#EFECE6]">
                   <span className="text-xl sm:text-2xl font-semibold text-[#171514] font-mono tabular-nums">
                     {formatINR(product.price)}
                   </span>
@@ -269,8 +269,25 @@ export function ProductDetailModal({
                       <span className="text-xs font-semibold text-[#9E1B32] tabular-nums">
                         {discount}% OFF
                       </span>
+                      <span className="px-2 py-0.5 text-[11px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
+                        You Save {formatINR(product.mrp - product.price)}
+                      </span>
                     </>
                   )}
+                </div>
+
+                <div className="mt-3 px-3 py-2 bg-[#FAF9F7] border border-[#E7E3DC] text-[11px] text-[#4A453F] space-y-0.5">
+                  <p className="font-semibold text-[#171514]">
+                    JioMart-Style Promo Offers &amp; Rewards
+                  </p>
+                  <p>
+                    Apply <strong className="font-mono">JIOMART50</strong> (Flat ₹50 OFF ₹399+) or{' '}
+                    <strong className="font-mono">SMART10</strong> (10% OFF ₹999+) in Bag · Earn{' '}
+                    <strong className="text-[#047857]">
+                      +{Math.max(1, Math.floor(product.price * 0.02))} D-Zone Rewards pts
+                    </strong>
+                    {product.sellerCity ? ` · Seller in ${product.sellerCity}` : ''}
+                  </p>
                 </div>
 
                 <p className="text-sm text-[#4A453F] leading-relaxed mt-4 sm:mt-5 mb-5 sm:mb-6">

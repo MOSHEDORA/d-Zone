@@ -28,6 +28,12 @@ services:
         value: jpavisualsmedia@gmail.com
       - key: CORS_ALLOWED_ORIGINS
         value: https://*.onrender.com
+      - key: DZONE_KEEPALIVE_ENABLED
+        value: "true"
+      - key: DZONE_KEEPALIVE_INTERVAL_MS
+        value: "780000"
+      - key: DZONE_KEEPALIVE_URL
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_MAPS_API_KEY

@@ -181,6 +181,37 @@ public class StoreController {
         return Map.of("saved", saved);
     }
 
+    // ---- JioMart Coupons, Rewards & Monthly Shopping List ----
+    @GetMapping("/coupons")
+    public Map<String, Object> listCoupons() {
+        return Map.of("coupons", storeService.listStoreCoupons());
+    }
+
+    @PostMapping("/coupons/validate")
+    public Map<String, Object> validateCoupon(@RequestBody Map<String, Object> body) {
+        AuthUserPrincipal principal = authHelper.requirePrincipal();
+        String code = body.get("couponCode") == null ? "" : String.valueOf(body.get("couponCode"));
+        double subtotal = body.get("subtotal") instanceof Number n ? n.doubleValue() : 0.0;
+        String vertical = body.get("vertical") == null ? "all" : String.valueOf(body.get("vertical"));
+        boolean redeemLoyalty = Boolean.TRUE.equals(body.get("redeemLoyaltyPoints"));
+        return storeService.validateCouponAndRewards(principal, code, subtotal, vertical, redeemLoyalty);
+    }
+
+    @GetMapping("/shopping-list")
+    public List<ShoppingListItemEntity> getShoppingList() {
+        return storeService.getShoppingList(authHelper.requirePrincipal().uid());
+    }
+
+    @PostMapping("/shopping-list/toggle")
+    public Map<String, Object> toggleShoppingList(@RequestBody Map<String, Object> body) {
+        return storeService.toggleShoppingListItem(authHelper.requirePrincipal(), body);
+    }
+
+    @PostMapping("/shopping-list/add-all-to-cart")
+    public Map<String, Object> addShoppingListToCart() {
+        return storeService.addShoppingListToCart(authHelper.requirePrincipal());
+    }
+
     // ---- Orders & Checkout ----
     @GetMapping("/orders")
     public List<OrderEntity> listOrders(@RequestParam(defaultValue = "buyer") String scope) {

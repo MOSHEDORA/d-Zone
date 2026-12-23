@@ -3,6 +3,7 @@ package com.dzone.app;
 import com.dzone.app.config.RenderDatabaseUrlPostProcessor;
 import com.dzone.app.model.ProductEntity;
 import com.dzone.app.repository.ProductRepository;
+import com.dzone.app.service.RenderKeepAliveService;
 import com.dzone.app.verticals.food.FoodCartRepository;
 import com.dzone.app.verticals.food.FoodOrderRepository;
 import com.dzone.app.verticals.kirana.KiranaCartRepository;
@@ -40,6 +41,9 @@ class DzoneApplicationTests {
 
     @Autowired
     private ProductRepository productRepo;
+
+    @Autowired
+    private RenderKeepAliveService keepAliveService;
 
     @Autowired
     private KiranaCartRepository kiranaCartRepo;
@@ -2904,5 +2908,223 @@ class DzoneApplicationTests {
                                 "activeCities", java.util.List.of("Bengaluru")
                         ))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void jiomartCouponsLoyaltySlotsAndShoppingListEndToEnd() throws Exception {
+        long ts = System.currentTimeMillis();
+
+        // 1. Public coupons endpoint works without auth
+        mockMvc.perform(get("/api/store/coupons"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coupons[0].code").value("JIOMART50"));
+
+        // 2. Seller creates active Groceries item (₹500)
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jpavisualsmedia@gmail.com",
+                                "displayName", "Platform Admin"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = mapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        MvcResult sellerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jiosel_" + ts + "@dzone.in",
+                                "password", "Seller@123",
+                                "displayName", "Smart Kirana Mart",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sellerToken = mapper.readTree(sellerReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(put("/api/store/seller/store")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "storeName", "Smart Kirana Mart",
+                                "tagline", "JioMart Value Staples",
+                                "categoryFocus", "Groceries & Essentials",
+                                "registeredCategories", java.util.List.of("Groceries & Essentials"),
+                                "city", "Bengaluru",
+                                "gstVerified", false
+                        ))))
+                .andExpect(status().isOk());
+
+        MvcResult kycRes = mockMvc.perform(post("/api/kyc/submit")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "vendorRole", "seller",
+                                "businessName", "Smart Kirana Mart",
+                                "legalName", "Smart Kirana Owner",
+                                "proofType", "PAN Card",
+                                "proofNumber", "JIOKP1234L",
+                                "documentFileName", "pan.png",
+                                "documentMimeType", "image/png",
+                                "documentDataUrl", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String kycId = mapper.readTree(kycRes.getResponse().getContentAsString()).get("record").get("kycId").asText();
+        mockMvc.perform(patch("/api/kyc/" + kycId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("decision", "verified"))))
+                .andExpect(status().isOk());
+
+        MvcResult prodRes = mockMvc.perform(post("/api/store/products")
+                        .header("Authorization", "Bearer " + sellerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "title", "Aashirvaad Superior MP Atta 10kg",
+                                "brand", "Aashirvaad",
+                                "category", "Groceries & Essentials",
+                                "subCategory", "Staples",
+                                "description", "Whole wheat chakki atta",
+                                "price", 500,
+                                "mrp", 620,
+                                "sizeStock", Map.of("10kg", 15),
+                                "status", "active"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String prodId = mapper.readTree(prodRes.getResponse().getContentAsString()).get("productId").asText();
+
+        // 3. Buyer uses Monthly Shopping List -> Adds all to Cart -> Validates Coupon + Loyalty -> Checks out with Scheduled Slot
+        MvcResult buyerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "jiobuy_" + ts + "@dzone.in",
+                                "password", "Buyer@123",
+                                "displayName", "Ramesh Buyer",
+                                "accountMode", "buyer"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String buyerToken = mapper.readTree(buyerReg.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(post("/api/store/shopping-list/toggle")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "productId", prodId,
+                                "size", "10kg",
+                                "quantity", 1
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.saved").value(true));
+
+        mockMvc.perform(post("/api/store/shopping-list/add-all-to-cart")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.addedCount").value(1));
+
+        mockMvc.perform(post("/api/store/coupons/validate")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "couponCode", "JIOMART50",
+                                "subtotal", 500,
+                                "vertical", "kirana",
+                                "redeemLoyaltyPoints", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.couponDiscount").value(50.0))
+                .andExpect(jsonPath("$.loyaltyPointsRedeemed").value(50))
+                .andExpect(jsonPath("$.finalSubtotal").value(400.0));
+
+        mockMvc.perform(post("/api/store/orders/checkout")
+                        .header("Authorization", "Bearer " + buyerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "buyerName", "Ramesh Buyer",
+                                "buyerPhone", "9876543210",
+                                "shippingAddress", "42 Indiranagar",
+                                "shippingCity", "Bengaluru",
+                                "shippingPostalCode", "560038",
+                                "paymentMethod", "COD",
+                                "couponCode", "JIOMART50",
+                                "redeemLoyaltyPoints", true,
+                                "deliverySpeedMode", "scheduled",
+                                "deliverySlot", "Tomorrow · 7 AM – 10 AM"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders[0].couponCode").value("JIOMART50"))
+                .andExpect(jsonPath("$.orders[0].couponDiscount").value(50.0))
+                .andExpect(jsonPath("$.orders[0].loyaltyPointsRedeemed").value(50))
+                .andExpect(jsonPath("$.orders[0].totalAmount").value(400.0))
+                .andExpect(jsonPath("$.orders[0].deliverySpeedMode").value("scheduled"))
+                .andExpect(jsonPath("$.orders[0].deliverySlot").value("Tomorrow · 7 AM – 10 AM"));
+
+        mockMvc.perform(get("/api/kirana/orders")
+                        .header("Authorization", "Bearer " + buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].couponCode").value("JIOMART50"))
+                .andExpect(jsonPath("$[0].couponDiscount").value(50.0))
+                .andExpect(jsonPath("$[0].loyaltyPointsEarned").value(8))
+                .andExpect(jsonPath("$[0].deliverySlot").value("Tomorrow · 7 AM – 10 AM"));
+    }
+
+    @Test
+    void renderKeepAliveEvery13MinutesConfiguredAndPingsHealthEndpoint() throws Exception {
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true))
+                .andExpect(jsonPath("$.keepAlive.enabled").value(true))
+                .andExpect(jsonPath("$.keepAlive.intervalMs").value(780000))
+                .andExpect(jsonPath("$.keepAlive.intervalMinutes").value(13));
+
+        mockMvc.perform(get("/api/keepalive"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.intervalMinutes").value(13));
+
+        mockMvc.perform(post("/api/keepalive/trigger"))
+                .andExpect(status().isUnauthorized());
+
+        String adminToken = mapper.readTree(
+                mockMvc.perform(post("/api/auth/quick-signin")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(mapper.writeValueAsString(Map.of(
+                                        "email", "jpavisualsmedia@gmail.com",
+                                        "displayName", "Platform Admin"
+                                ))))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString()
+        ).get("token").asText();
+
+        mockMvc.perform(post("/api/keepalive/trigger")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.intervalMinutes").value(13));
+
+        java.util.concurrent.atomic.AtomicInteger hits = new java.util.concurrent.atomic.AtomicInteger(0);
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/health", exchange -> {
+            hits.incrementAndGet();
+            byte[] body = "{\"ok\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (java.io.OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        server.start();
+        try {
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+            Map<String, Object> result = keepAliveService.triggerPing(baseUrl);
+            assertEquals(1, hits.get());
+            assertEquals("ok", result.get("lastOutcome"));
+            assertEquals(200, result.get("lastStatusCode"));
+            assertEquals("http://127.0.0.1:" + server.getAddress().getPort() + "/api/health", result.get("lastTargetUrl"));
+        } finally {
+            server.stop(0);
+        }
     }
 }

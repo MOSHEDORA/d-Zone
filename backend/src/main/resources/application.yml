@@ -59,5 +59,10 @@ dzone:
     delhivery-token: ${DELHIVERY_API_TOKEN:}
     bluedart-api-key: ${BLUEDART_API_KEY:}
     shiprocket-token: ${SHIPROCKET_API_TOKEN:}
+  keepalive:
+    enabled: ${DZONE_KEEPALIVE_ENABLED:true}
+    interval-ms: ${DZONE_KEEPALIVE_INTERVAL_MS:780000}
+    initial-delay-ms: ${DZONE_KEEPALIVE_INITIAL_DELAY_MS:120000}
+    target-url: ${DZONE_KEEPALIVE_URL:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,https://*.onrender.com}

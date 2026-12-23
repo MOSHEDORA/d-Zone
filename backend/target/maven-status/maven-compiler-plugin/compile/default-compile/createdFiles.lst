@@ -54,6 +54,7 @@ com\dzone\app\verticals\kirana\KiranaController.class
 com\dzone\app\verticals\shared\BaseVerticalOrderEntity.class
 com\dzone\app\model\VendorKycDocumentEntity.class
 com\dzone\app\verticals\shared\BaseVerticalCartEntity.class
+com\dzone\app\repository\ShoppingListRepository.class
 com\dzone\app\verticals\marketplace\MarketplaceCartItemEntity.class
 com\dzone\app\verticals\food\FoodOrderRepository.class
 com\dzone\app\repository\VendorKycDocumentRepository.class
@@ -87,7 +88,6 @@ com\dzone\app\repository\SupportTicketRepository.class
 com\dzone\app\config\AppProperties.class
 com\dzone\app\config\AppProperties$Google.class
 com\dzone\app\model\ProductImageEntity.class
-com\dzone\app\controller\RealtimeController.class
 com\dzone\app\controller\SpaController.class
 com\dzone\app\repository\ProductRepository.class
 com\dzone\app\model\converter\JsonConverters$IntMapConverter$1.class
@@ -107,6 +107,7 @@ com\dzone\app\repository\PayoutRepository.class
 com\dzone\app\service\DeliveryPricingService.class
 com\dzone\app\repository\VendorLocationRepository.class
 com\dzone\app\repository\ServiceOfferingRepository.class
+com\dzone\app\model\ShoppingListItemEntity.class
 com\dzone\app\verticals\kirana\KiranaCartItemEntity.class
 com\dzone\app\model\SupportTicketEntity.class
 com\dzone\app\model\MlEventEntity.class

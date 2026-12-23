@@ -1199,6 +1199,7 @@ export interface UserProfile {
   city: string;
   postalCode: string;
   accountMode: AccountMode;
+  loyaltyPoints?: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -1407,8 +1408,51 @@ export interface Order {
   trackingCode: string;
   deliverySla?: string;
   sameDayDelivery?: boolean;
+  couponCode?: string;
+  couponDiscount?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyPointsEarned?: number;
+  deliverySpeedMode?: 'quick' | 'scheduled' | string;
+  deliverySlot?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
+}
+
+export interface CouponOffer {
+  code: string;
+  title: string;
+  description: string;
+  minOrder: number;
+  discountType: 'flat' | 'percent';
+  discountValue: number;
+  maxDiscount: number;
+  vertical: string;
+}
+
+export interface CouponValidationResult {
+  ok: boolean;
+  couponCode: string;
+  couponDiscount: number;
+  availableLoyaltyPoints: number;
+  loyaltyPointsRedeemed: number;
+  loyaltyDiscount: number;
+  totalDiscount: number;
+  finalSubtotal: number;
+  estimatedPointsEarned: number;
+  message: string;
+}
+
+export interface ShoppingListItem {
+  listItemId: string;
+  userId: string;
+  productId: string;
+  size: GarmentSize;
+  quantity: number;
+  title: string;
+  imageUrl: string;
+  category: string;
+  createdAt?: Timestamp | string;
+  updatedAt?: Timestamp | string;
 }
 
 export interface Payout {
@@ -2566,6 +2610,8 @@ export interface DeliveryDispatchRecord {
   deliveryBoyName: string;
   deliverySla?: string;
   sameDayDelivery?: boolean;
+  deliverySpeedMode?: 'quick' | 'scheduled' | string;
+  deliverySlot?: string;
   deliveryMode?: 'local' | 'intercity_hub' | string;
   routeDistanceKm?: number;
   courierPartner?: string;

@@ -18,6 +18,7 @@ public class AppProperties {
     private Google google = new Google();
     private PythonMl pythonMl = new PythonMl();
     private Logistics logistics = new Logistics();
+    private KeepAlive keepalive = new KeepAlive();
 
     public Jwt getJwt() { return jwt; }
     public void setJwt(Jwt jwt) { this.jwt = jwt; }
@@ -39,6 +40,24 @@ public class AppProperties {
     public void setPythonMl(PythonMl pythonMl) { this.pythonMl = pythonMl; }
     public Logistics getLogistics() { return logistics; }
     public void setLogistics(Logistics logistics) { this.logistics = logistics; }
+    public KeepAlive getKeepalive() { return keepalive; }
+    public void setKeepalive(KeepAlive keepalive) { this.keepalive = keepalive; }
+
+    public static class KeepAlive {
+        private boolean enabled = true;
+        private long intervalMs = 780000L;
+        private long initialDelayMs = 120000L;
+        private String targetUrl = "";
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public long getIntervalMs() { return intervalMs; }
+        public void setIntervalMs(long intervalMs) { this.intervalMs = intervalMs; }
+        public long getInitialDelayMs() { return initialDelayMs; }
+        public void setInitialDelayMs(long initialDelayMs) { this.initialDelayMs = initialDelayMs; }
+        public String getTargetUrl() { return targetUrl; }
+        public void setTargetUrl(String targetUrl) { this.targetUrl = targetUrl; }
+    }
 
     public static class Logistics {
         private double localMaxDistanceKm = 35.0;

@@ -17,6 +17,7 @@ import {
   Truck,
   User as UserIcon,
   UtensilsCrossed,
+  Wallet,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -472,6 +473,14 @@ export function BuyerAccountView({
           <h1 className="text-2xl sm:text-4xl font-semibold text-[#171514] truncate">
             {userProfile?.displayName || firebaseUser.displayName || 'Your Account'}
           </h1>
+          <p className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#FFFBEB] border border-[#FDE68A] text-xs font-medium text-[#92400E]">
+            <Wallet className="w-3.5 h-3.5 text-[#D97706]" />
+            <span>
+              D-Zone Rewards Balance:{' '}
+              <strong className="font-mono">{userProfile?.loyaltyPoints ?? 50} pts</strong> (Worth{' '}
+              {formatINR(userProfile?.loyaltyPoints ?? 50)})
+            </span>
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
@@ -1018,16 +1027,35 @@ export function BuyerAccountView({
                                   Deliver to: {order.buyerName}, {order.shippingAddress},{' '}
                                   {order.shippingCity} {order.shippingPostalCode}
                                 </p>
-                                {(order.deliverySla || dispatch?.deliverySla) && (
-                                  <p
-                                    className={`mt-1.5 inline-block px-2 py-0.5 text-[11px] font-semibold border ${
-                                      order.sameDayDelivery || dispatch?.sameDayDelivery
-                                        ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
-                                        : 'bg-[#F5F2EC] text-[#4A453F] border-[#E4DDD2]'
-                                    }`}
-                                  >
-                                    {dispatch?.deliverySla || order.deliverySla}
-                                  </p>
+                                {(order.deliverySla || dispatch?.deliverySla || order.deliverySlot) && (
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                    {(order.deliverySla || dispatch?.deliverySla) && (
+                                      <span
+                                        className={`inline-block px-2 py-0.5 text-[11px] font-semibold border ${
+                                          order.sameDayDelivery || dispatch?.sameDayDelivery
+                                            ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                            : 'bg-[#F5F2EC] text-[#4A453F] border-[#E4DDD2]'
+                                        }`}
+                                      >
+                                        {dispatch?.deliverySla || order.deliverySla}
+                                      </span>
+                                    )}
+                                    {order.deliverySlot && (
+                                      <span className="inline-block px-2 py-0.5 text-[11px] font-medium bg-[#FAF9F7] text-[#171514] border border-[#E7E3DC]">
+                                        Slot: {order.deliverySlot}
+                                      </span>
+                                    )}
+                                    {order.couponCode && (
+                                      <span className="inline-block px-2 py-0.5 text-[11px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] font-mono">
+                                        {order.couponCode} (-{formatINR(order.couponDiscount || 0)})
+                                      </span>
+                                    )}
+                                    {(order.loyaltyPointsEarned ?? 0) > 0 && (
+                                      <span className="inline-block px-2 py-0.5 text-[11px] font-medium bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]">
+                                        +{order.loyaltyPointsEarned} Rewards pts
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
 
                                 {/* Live Animated Delivery Boy & Courier Hub Handover Updates */}

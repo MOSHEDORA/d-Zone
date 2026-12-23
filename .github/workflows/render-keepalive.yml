@@ -1,0 +1,29 @@
+name: Render 13-Min Keep-Alive Ping
+
+on:
+  schedule:
+    # Fires at 0, 13, 26, 39, 52 every hour (max 13-minute gap, under Render's 15-minute idle sleep)
+    - cron: '*/13 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-render-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render /api/health endpoint
+        env:
+          RENDER_URL: ${{ vars.RENDER_APP_URL || secrets.RENDER_APP_URL }}
+        run: |
+          if [ -z "$RENDER_URL" ]; then
+            echo "RENDER_APP_URL repo variable/secret is not set yet; skipping external keep-alive ping."
+            exit 0
+          fi
+          TARGET="${RENDER_URL%/}/api/health"
+          echo "Pinging $TARGET ..."
+          STATUS=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 25 "$TARGET")
+          cat /tmp/health.json
+          echo ""
+          echo "HTTP Status: $STATUS"
+          if [ "$STATUS" -lt 200 ] || [ "$STATUS" -ge 400 ]; then
+            exit 1
+          fi

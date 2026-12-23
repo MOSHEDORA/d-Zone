@@ -39,6 +39,8 @@ public class AppUserEntity {
     @Column(nullable = false)
     private boolean emailVerified = true;
 
+    private Integer loyaltyPoints = 50;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -77,6 +79,8 @@ public class AppUserEntity {
     public void setAccountMode(String accountMode) { this.accountMode = accountMode; }
     public boolean isEmailVerified() { return emailVerified; }
     public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
+    public int getLoyaltyPoints() { return loyaltyPoints == null ? 50 : Math.max(0, loyaltyPoints); }
+    public void setLoyaltyPoints(Integer loyaltyPoints) { this.loyaltyPoints = loyaltyPoints == null ? 0 : Math.max(0, loyaltyPoints); }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

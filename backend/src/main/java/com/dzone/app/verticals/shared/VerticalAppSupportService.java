@@ -7,6 +7,7 @@ import com.dzone.app.security.AuthUserPrincipal;
 import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
 import com.dzone.app.service.ServiceMarketplaceService;
+import com.dzone.app.service.ServiceRegionService;
 import com.dzone.app.service.VerticalRegistryService;
 import com.dzone.app.verticals.food.*;
 import com.dzone.app.verticals.kirana.*;
@@ -46,6 +47,7 @@ public class VerticalAppSupportService {
     private final SellerStoreRepository sellerRepo;
     private final VendorLocationRepository vendorLocationRepo;
     private final GeoDispatchService geoDispatchService;
+    private final ServiceRegionService serviceRegionService;
     private final VerticalRegistryService verticalRegistryService;
     private final RealtimeEventService sse;
     private final AppProperties properties;
@@ -69,6 +71,7 @@ public class VerticalAppSupportService {
             SellerStoreRepository sellerRepo,
             VendorLocationRepository vendorLocationRepo,
             GeoDispatchService geoDispatchService,
+            ServiceRegionService serviceRegionService,
             VerticalRegistryService verticalRegistryService,
             RealtimeEventService sse,
             AppProperties properties
@@ -91,6 +94,7 @@ public class VerticalAppSupportService {
         this.sellerRepo = sellerRepo;
         this.vendorLocationRepo = vendorLocationRepo;
         this.geoDispatchService = geoDispatchService;
+        this.serviceRegionService = serviceRegionService;
         this.verticalRegistryService = verticalRegistryService;
         this.sse = sse;
         this.properties = properties;
@@ -454,6 +458,9 @@ public class VerticalAppSupportService {
         if (buyerPhone.length() < 6 || shippingAddress.length() < 4 || shippingCity.length() < 2) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Complete shipping phone, address, and city are required.");
         }
+        serviceRegionService.assertServiceable(shippingCity, shippingPostalCode);
+        String deliverySpeedMode = "scheduled".equalsIgnoreCase(str(body.get("deliverySpeedMode"))) ? "scheduled" : "quick";
+        String deliverySlot = clamp(str(body.get("deliverySlot")), 80);
 
         double feeRate = properties.getCommerce().getPlatformFeeRate();
         List<Map<String, Object>> createdSummaries = new ArrayList<>();
@@ -523,8 +530,15 @@ public class VerticalAppSupportService {
             unified.setTrackingCode("");
             String sla = verticalRegistryService.deliverySlaForCategory(prod.getCategory());
             boolean sameDay = HYPERLOCAL_VERTICALS.contains(norm);
-            unified.setSameDayDelivery(sameDay);
-            unified.setDeliverySla(sla);
+            unified.setDeliverySpeedMode(deliverySpeedMode);
+            String effectiveSlot = !deliverySlot.isBlank()
+                    ? deliverySlot
+                    : (sameDay ? "Express · Same-Day" : "Standard (2–5 Days)");
+            unified.setDeliverySlot(effectiveSlot);
+            unified.setSameDayDelivery(sameDay && !"scheduled".equals(deliverySpeedMode));
+            unified.setDeliverySla("scheduled".equals(deliverySpeedMode) && !deliverySlot.isBlank()
+                    ? "Scheduled · " + deliverySlot
+                    : sla);
             orderRepo.save(unified);
 
             // Save directly into the vertical's dedicated SQL order table
@@ -595,6 +609,12 @@ public class VerticalAppSupportService {
         dst.setTrackingCode(src.getTrackingCode());
         dst.setDeliverySla(src.getDeliverySla());
         dst.setSameDayDelivery(src.isSameDayDelivery());
+        dst.setCouponCode(src.getCouponCode());
+        dst.setCouponDiscount(src.getCouponDiscount());
+        dst.setLoyaltyPointsRedeemed(src.getLoyaltyPointsRedeemed());
+        dst.setLoyaltyPointsEarned(src.getLoyaltyPointsEarned());
+        dst.setDeliverySpeedMode(src.getDeliverySpeedMode());
+        dst.setDeliverySlot(src.getDeliverySlot());
         if (dst.getCreatedAt() == null) {
             dst.setCreatedAt(src.getCreatedAt() != null ? src.getCreatedAt() : Instant.now());
         }

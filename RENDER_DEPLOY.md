@@ -28,3 +28,15 @@ This project is pre-configured for single-service Render deployment via `Dockerf
    - `PRIMARY_ADMIN_EMAIL` = your admin Gmail
    - *(Leave `SPRING_PROFILES_ACTIVE` unset to use embedded H2 file DB, or attach a Render PostgreSQL `DATABASE_URL` and set `SPRING_PROFILES_ACTIVE=postgres`)*
 5. Click **Create Web Service**.
+
+## Anti-Sleep 13-Minute Keep-Alive Trigger (Free Render Plan)
+
+Render Free Web Services spin down after **15 minutes** of no inbound external HTTP traffic. Two layers of **13-minute triggers** are configured out of the box:
+
+1. **Built-in Spring Boot 13-Minute Self-Ping (`RenderKeepAliveService`)**
+   - Automatically runs every **13 minutes** (`DZONE_KEEPALIVE_INTERVAL_MS=780000`) and performs an HTTP `GET` to `${RENDER_EXTERNAL_URL}/api/health` (or `DZONE_KEEPALIVE_URL` if overridden).
+   - Because Render automatically provides `RENDER_EXTERNAL_URL` on deployed web services, this works with zero manual setup while the container is running, and reports live ping telemetry at `GET /api/keepalive` (and inside `GET /api/health`).
+2. **External GitHub Actions 13-Minute Cron (`.github/workflows/render-keepalive.yml`)**
+   - Scheduled at `*/13 * * * *` (`0, 13, 26, 39, 52` every hour, max 13-minute gap).
+   - To enable external GitHub pinging even after deploys/restarts, add a Repository Variable or Secret named `RENDER_APP_URL` (e.g., `https://dzone-marketplace.onrender.com`) under GitHub **Settings -> Secrets and variables -> Actions**.
+   - *(Optional alternative)* Point a free monitor such as cron-job.org or UptimeRobot to `https://<your-render-app>.onrender.com/api/health` every 10–13 minutes.
