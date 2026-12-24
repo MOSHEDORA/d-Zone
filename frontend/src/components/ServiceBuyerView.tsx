@@ -13,6 +13,7 @@ import {
   Check,
   CheckCircle2,
   ChefHat,
+  ChevronDown,
   Clock,
   Droplets,
   Flame,
@@ -24,6 +25,7 @@ import {
   MapPin,
   Package,
   Paintbrush,
+  Plus,
   Radio,
   Scissors,
   Search,
@@ -34,6 +36,7 @@ import {
   SprayCan,
   Trees,
   Truck,
+  Wallet,
   Wind,
   Wrench,
   X,
@@ -1121,172 +1124,294 @@ export function ServiceBuyerView({
     return showAllCategories ? SERVICE_CATEGORY_TILES : SERVICE_CATEGORY_TILES.slice(0, 12);
   }, [searchInput, showAllCategories]);
 
+  const activeServiceLocationLabel =
+    [areaName.trim(), city.trim()].filter(Boolean).join(', ') ||
+    userProfile?.city ||
+    'Set Service Location';
+  const walletPoints = userProfile?.loyaltyPoints ?? 50;
+  const isInstantMode = scheduledSlot === SERVICE_TIME_SLOTS[0];
+
   return (
-    <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-      {currentSection === 'find' ? (
-        <div>
-          {/* Clean Step Progress Bar */}
-          <div className="mb-6 pb-5 border-b border-[#E7E3DC]">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-[#9E1B32]">
-                  Service Buyer · Guided Search
-                </p>
-                <h1 className="mt-1 font-serif text-2xl sm:text-3xl font-medium text-[#171514]">
-                  {wizardStep === 1 && 'Step 1: What service do you need?'}
-                  {wizardStep === 2 && 'Step 2: Where do you need the service?'}
-                  {wizardStep === 3 && 'Step 3: Matching Specialists Near You'}
-                </h1>
+    <main className="bg-[#FAF9F7]">
+      {/* Row 1: Dark Sapphire Folder-Tab Bar (Instant · 15–30 Min vs Scheduled Slot) */}
+      <div className="pt-2.5 sm:pt-3" style={{ backgroundColor: '#111B36' }}>
+        <div
+          role="tablist"
+          aria-label="Service booking speed tabs"
+          className="max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 flex items-end gap-2 sm:gap-3"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isInstantMode}
+            onClick={() => setScheduledSlot(SERVICE_TIME_SLOTS[0])}
+            style={isInstantMode ? { backgroundColor: '#DBEAFE', color: '#1D4ED8' } : undefined}
+            className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+              isInstantMode
+                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
+            }`}
+          >
+            <Zap className="w-4 h-4 fill-current shrink-0" />
+            <span className="truncate">Instant · 15–30 Min</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isInstantMode}
+            onClick={() => setScheduledSlot(SERVICE_TIME_SLOTS[1])}
+            style={!isInstantMode ? { backgroundColor: '#DBEAFE', color: '#1D4ED8' } : undefined}
+            className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+              !isInstantMode
+                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
+            }`}
+          >
+            <Clock className="w-4 h-4 shrink-0" />
+            <span className="truncate">Scheduled Slot</span>
+            <span
+              className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                !isInstantMode ? 'bg-white/85 text-[#1D4ED8]' : 'bg-[#171514]/10 text-[#171514]'
+              }`}
+            >
+              {mergedOnlineProviders.length}
+            </span>
+          </button>
+
+          <div className="hidden md:flex ml-auto mb-2.5 items-center gap-2 text-[11px] font-medium text-white/80">
+            <Radio className="w-3.5 h-3.5 text-[#93C5FD]" />
+            <span>
+              {isInstantMode
+                ? `${mergedOnlineProviders.length} verified pros online for rapid dispatch`
+                : 'Pick your preferred time slot with transparent rate cards'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Seamless Colorful Services Gradient Canvas */}
+      <div
+        style={{
+          background:
+            'linear-gradient(180deg, #DBEAFE 0%, #EAF2FF 44%, #F4F6FC 82%, #FAF9F7 100%)',
+        }}
+        className="pb-6 sm:pb-8"
+      >
+        <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-4 space-y-3.5 sm:space-y-4">
+          {/* Row 2: Service Location Header + Floating Wallet & Supplier Switch Bubbles */}
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (currentSection === 'find') setWizardStep(2);
+              }}
+              className="min-w-0 flex-1 text-left group cursor-pointer"
+              title="Set service location or PIN code"
+            >
+              <span className="block text-[11px] font-medium text-[#334155]/85 leading-tight">
+                {coords.hasCoords ? 'Service location via GPS' : 'D-Zone Services in'}
+              </span>
+              <span className="flex items-center gap-1 mt-0.5">
+                <span className="text-lg sm:text-xl font-extrabold text-[#171514] group-hover:text-[#1D4ED8] transition-colors truncate tracking-[-0.015em]">
+                  {activeServiceLocationLabel}
+                  {postalCode ? ` · ${postalCode}` : ''}
+                </span>
+                <ChevronDown className="w-4 h-4 text-[#171514] shrink-0" />
+              </span>
+              <span className="block text-[11px] sm:text-xs text-[#334155]/85 truncate mt-0.5">
+                {currentSection === 'find'
+                  ? `Step ${wizardStep} of 3 · ${SERVICE_CATEGORY_TILES.length} home & local categories`
+                  : 'My Service Bookings & Live Dispatch Tracker'}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div
+                title={`D-Zone Wallet: ${walletPoints} pts (${formatINR(walletPoints)})`}
+                className="relative w-11 h-11 rounded-full bg-white shadow-md flex items-center justify-center"
+              >
+                <Wallet className="w-5 h-5 text-[#1D4ED8]" />
+                <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[9px] font-mono font-bold tabular-nums shadow-xs border bg-[#FFFBEB] border-[#FCD34D] text-[#92400E] whitespace-nowrap">
+                  {formatINR(walletPoints)}
+                </span>
               </div>
               <button
                 type="button"
                 onClick={onOpenSupplierTab}
-                className="text-xs font-medium text-[#5C564E] hover:text-[#9E1B32] inline-flex items-center gap-1.5 self-start sm:self-auto"
+                title="Switch to Sale Services (Service Supplier Hub)"
+                aria-label="Switch to Service Supplier Hub"
+                className="h-11 px-3.5 rounded-full bg-white/95 hover:bg-white shadow-md hover:scale-[1.03] active:scale-95 transition-transform inline-flex items-center gap-1.5 text-xs font-extrabold text-[#1D4ED8] border border-white cursor-pointer"
               >
-                <Bot className="w-3.5 h-3.5 text-[#9E1B32]" />
-                Want to offer services? Switch to Service Supplier
+                <Bot className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Offer Services</span>
               </button>
             </div>
-
-            <ol className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
-              {[
-                { step: 1 as const, label: 'Choose Service' },
-                { step: 2 as const, label: 'Set Location' },
-                { step: 3 as const, label: 'Nearby Results & Map' },
-              ].map((item) => {
-                const isActive = wizardStep === item.step;
-                const isCompleted = wizardStep > item.step;
-                const clickable = item.step < wizardStep || (item.step === 3 && pythonResult !== null);
-                return (
-                  <li key={item.step}>
-                    <button
-                      type="button"
-                      disabled={!clickable}
-                      onClick={() => clickable && setWizardStep(item.step)}
-                      className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
-                        isActive
-                          ? 'bg-[#171514] text-white border-[#171514]'
-                          : isCompleted
-                            ? 'bg-white text-[#171514] border-[#DCD6CC] hover:border-[#171514]'
-                            : 'bg-[#FAF9F7] text-[#8B8379] border-[#EBE6DD] cursor-default'
-                      }`}
-                    >
-                      <span className="text-[11px] font-mono uppercase tracking-wider block opacity-75">
-                        Step {item.step}
-                      </span>
-                      <span className="text-xs sm:text-sm font-medium block truncate mt-0.5">
-                        {item.label}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
           </div>
 
-          {stepError && (
-            <div className="mb-5 p-3.5 rounded-lg bg-[#FDF4F5] border border-[#ECCAD0] text-xs sm:text-sm text-[#8B1A2D]">
-              {stepError}
-            </div>
-          )}
-
-          {/* STEP 1: PYTHON SMART SEARCH + SERVICE SELECTION */}
-          {wizardStep === 1 && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-xl border border-[#E7E3DC] p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <label
-                      htmlFor="dora-service-search"
-                      className="block text-sm font-semibold text-[#171514]"
-                    >
-                      Describe what you need (DORA · Agentic Helper)
-                    </label>
-                    <p className="text-xs text-[#6E675F] mt-1">
-                      Type naturally or tap a problem below — DORA matches the right specialist
-                      and transparent rate card.
-                    </p>
-                  </div>
-
-                  {/* Rapido / Urban Company Instant vs Scheduled Toggle */}
-                  <div className="inline-flex p-1 rounded-lg bg-[#F5F2EC] border border-[#E6E0D6] text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setScheduledSlot(SERVICE_TIME_SLOTS[0])}
-                      className={`px-3 py-1.5 rounded-md font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                        scheduledSlot === SERVICE_TIME_SLOTS[0]
-                          ? 'bg-[#1D4ED8] text-white shadow-xs'
-                          : 'text-[#4A453F] hover:text-[#171514]'
-                      }`}
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      <span>Instant · 15–30 Min</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setScheduledSlot(SERVICE_TIME_SLOTS[1])}
-                      className={`px-3 py-1.5 rounded-md font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                        scheduledSlot !== SERVICE_TIME_SLOTS[0]
-                          ? 'bg-[#171514] text-white shadow-xs'
-                          : 'text-[#4A453F] hover:text-[#171514]'
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>Scheduled Slot</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mt-3.5 flex flex-col sm:flex-row gap-2.5">
-                  <AutocompleteInput
-                    wrapperClassName="flex-1"
-                    value={searchInput}
-                    onChange={(val) => {
-                      setSearchInput(val);
-                      setStepError(null);
-                    }}
-                    onSelectOption={(opt) => {
-                      if (opt.group === 'Service Category') {
-                        setSelectedCategory(opt.value as ServiceCategory);
-                        setSearchInput('');
-                      } else {
-                        setSearchInput(opt.value);
-                      }
-                      setStepError(null);
-                    }}
-                    suggestions={serviceSuggestions.universalServiceSearch}
-                    maxVisible={12}
-                    leftIcon={<Search className="w-4 h-4 text-[#787168]" />}
-                    rightSlot={
-                      searchInput ? (
-                        <button
-                          type="button"
-                          onClick={() => setSearchInput('')}
-                          aria-label="Clear search"
-                          className="text-[#787168] hover:text-[#171514] p-1 cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      ) : undefined
+          {currentSection === 'find' && (
+            <>
+              {/* Row 3: Full-Pill White Search Bar */}
+              <div className="relative flex items-center bg-white rounded-full shadow-sm border border-white/90 pr-1.5">
+                <AutocompleteInput
+                  wrapperClassName="flex-1"
+                  value={searchInput}
+                  onChange={(val) => {
+                    setSearchInput(val);
+                    setStepError(null);
+                  }}
+                  onSelectOption={(opt) => {
+                    if (opt.group === 'Service Category') {
+                      setSelectedCategory(opt.value as ServiceCategory);
+                      setSearchInput('');
+                    } else {
+                      setSearchInput(opt.value);
                     }
-                    placeholder="Type service, issue or category (e.g. broken phone screen, bike puncture, kooli, AC repair...)"
-                    ariaLabel="Search services and categories"
-                    className="w-full h-12 pl-10 pr-9 rounded-lg border border-[#DCD6CC] bg-[#FAF9F7] focus:bg-white text-sm text-[#171514] focus:outline-none focus:border-[#171514]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleProceedToLocation}
-                    className="h-12 px-6 rounded-lg bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors shrink-0"
-                  >
-                    <span>Next: Location</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
+                    setStepError(null);
+                  }}
+                  suggestions={serviceSuggestions.universalServiceSearch}
+                  maxVisible={12}
+                  leftIcon={<Search className="w-5 h-5 text-[#171514]/80" />}
+                  rightSlot={
+                    searchInput ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearchInput('')}
+                        aria-label="Clear search"
+                        className="text-[#8A8178] hover:text-[#171514] p-1 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    ) : undefined
+                  }
+                  placeholder="Describe service or issue (e.g. AC repair, bike puncture, plumber, kooli...)"
+                  ariaLabel="Search services and categories"
+                  className="w-full min-h-[48px] pl-12 pr-9 py-2.5 text-sm bg-transparent rounded-full focus:outline-none text-[#171514] placeholder:text-[#6A625A]"
+                />
+                <span className="h-6 w-px bg-[#E5E0D8] mx-1 shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (city.trim() || postalCode.trim() || coords.hasCoords) {
+                      void handleRunNearbyPythonSearch();
+                    } else {
+                      handleProceedToLocation();
+                    }
+                  }}
+                  aria-label="Find matching specialists"
+                  title="Find matching specialists"
+                  className="h-10 px-4 rounded-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+                >
+                  <span className="hidden sm:inline">Match Pros</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
 
-                {/* Quick example prompts + 1-tap Find Nearby Pros */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[#787168] mr-1">Popular issues:</span>
+              {/* Row 4: Icon-Above-Label Step Tabs (with active bottom underline bar) */}
+              <div className="flex items-stretch gap-1 sm:gap-3 overflow-x-auto no-scrollbar pt-0.5 -mx-1 px-1">
+                {[
+                  { step: 1 as const, label: '1. Choose Service', icon: Wrench },
+                  { step: 2 as const, label: '2. Set Location', icon: MapPin },
+                  { step: 3 as const, label: '3. Results & Map', icon: Radio },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const isActive = wizardStep === item.step;
+                  const clickable =
+                    item.step < wizardStep ||
+                    (item.step === 2 && (selectedCategory !== 'All' || Boolean(searchInput.trim()))) ||
+                    (item.step === 3 && pythonResult !== null);
+                  return (
+                    <button
+                      key={item.step}
+                      type="button"
+                      disabled={!clickable && !isActive}
+                      onClick={() => clickable && setWizardStep(item.step)}
+                      className="relative flex flex-col items-center justify-start gap-1 min-w-[96px] sm:min-w-[120px] px-3 pt-1.5 pb-2.5 shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-default"
+                    >
+                      <Icon
+                        className={`w-5 h-5 sm:w-[22px] sm:h-[22px] transition-colors ${
+                          isActive ? 'text-[#1D4ED8] stroke-[2.3]' : 'text-[#334155] stroke-[1.7]'
+                        }`}
+                      />
+                      <span
+                        className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
+                          isActive ? 'font-bold text-[#1D4ED8]' : 'font-medium text-[#334155]'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                      {isActive && (
+                        <span className="absolute bottom-0 inset-x-2 h-[3px] rounded-full bg-[#1D4ED8]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Two-Card Colorful Bento Strip (matches Marketplace coupon bento) */}
+              {wizardStep === 1 && (
+                <>
+                  <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={handleProceedToLocation}
+                      className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-3.5 py-3.5 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+                    >
+                      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg border-2 border-dashed border-white/60 bg-[#1D4ED8] text-white shadow-xs">
+                        <Zap className="w-3.5 h-3.5 fill-current" />
+                        <span className="font-mono text-xs sm:text-sm font-extrabold tracking-wide">
+                          {isInstantMode ? '15–30 MIN DISPATCH' : 'FLEXIBLE SLOTS'}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs sm:text-sm font-extrabold text-[#171514]">
+                        DORA Smart Specialist Match
+                      </p>
+                      <p className="text-[11px] text-[#6A625A] truncate max-w-full">
+                        Transparent rate cards &amp; verified pros near {activeServiceLocationLabel}
+                      </p>
+                    </button>
+
+                    <span
+                      aria-hidden="true"
+                      className="hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#1D4ED8] text-white items-center justify-center shadow-md ring-2 ring-white"
+                    >
+                      <Plus className="w-4 h-4 stroke-[2.8]" />
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (city.trim() || postalCode.trim() || coords.hasCoords) {
+                          void handleRunNearbyPythonSearch();
+                        } else {
+                          handleProceedToLocation();
+                        }
+                      }}
+                      className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-3.5 py-3.5 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+                    >
+                      <div className="flex items-center gap-1.5 text-base sm:text-lg font-extrabold leading-none text-[#1D4ED8]">
+                        <Flame className="w-4 h-4" />
+                        <span>{mergedOnlineProviders.length} PROS ONLINE</span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8]">
+                          {liveOfferings.length} Packages
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]">
+                          {SERVICE_CATEGORY_TILES.length} Categories
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-[#6A625A] truncate max-w-full">
+                        Live GPS radar + upfront visiting &amp; service estimates
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* Quick Trending Issue Pills */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    <span className="text-[11px] font-semibold text-[#334155] shrink-0 mr-0.5">
+                      Popular:
+                    </span>
                     {QUICK_PROMPTS.map((sample) => (
                       <button
                         key={sample}
@@ -1298,137 +1423,133 @@ export function ServiceBuyerView({
                             setWizardStep(2);
                           }
                         }}
-                        className="px-2.5 py-1 rounded-full bg-[#FAF9F7] border border-[#E7E3DC] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] text-xs text-[#4A453F] hover:text-[#1D4ED8] transition-colors cursor-pointer"
+                        className="px-3 py-1 rounded-full bg-white/90 hover:bg-white text-[11px] font-semibold text-[#171514] whitespace-nowrap shrink-0 transition-all cursor-pointer shadow-xs"
                       >
                         {sample}
                       </button>
                     ))}
                   </div>
-                  {(selectedCategory !== 'All' || searchInput.trim()) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (city.trim() || postalCode.trim() || coords.hasCoords) {
-                          void handleRunNearbyPythonSearch();
-                        } else {
-                          handleProceedToLocation();
-                        }
-                      }}
-                      className="text-xs font-semibold text-[#1D4ED8] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>Instant Match Pros →</span>
-                    </button>
-                  )}
-                </div>
-              </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
 
-              {/* Clean Service Category Selection */}
-              <div className="bg-white rounded-xl border border-[#E7E3DC] p-5 sm:p-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-                  <div>
-                    <h2 className="text-base font-semibold text-[#171514]">
-                      Or pick a service category ({SERVICE_CATEGORY_TILES.length} available)
-                    </h2>
-                    <p className="text-xs text-[#6E675F] mt-0.5">
-                      {selectedCategory !== 'All'
-                        ? `Selected: ${selectedCategory}`
-                        : 'Optional if you already typed above — selecting a category sharpens nearby matching.'}
-                    </p>
-                  </div>
+      {/* Main Content Container */}
+      <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 py-6 sm:py-8">
+      {currentSection === 'find' ? (
+        <div>
+          {stepError && (
+            <div className="mb-5 p-3.5 rounded-xl bg-[#FDF4F5] border border-[#ECCAD0] text-xs sm:text-sm text-[#8B1A2D]">
+              {stepError}
+            </div>
+          )}
+
+          {/* STEP 1: PASTEL-BOTTOM SERVICE CATEGORY SHOWCASE GRID */}
+          {wizardStep === 1 && (
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#171514]">
+                    Pick a service category ({SERVICE_CATEGORY_TILES.length} available)
+                  </h2>
+                  <p className="text-xs text-[#6E675F] mt-0.5">
+                    {selectedCategory !== 'All'
+                      ? `Selected: ${selectedCategory}`
+                      : 'Tap a tile to sharpen nearby matching, or search naturally above.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
                   {selectedCategory !== 'All' && (
                     <button
                       type="button"
                       onClick={() => setSelectedCategory('All')}
-                      className="text-xs font-medium text-[#9E1B32] hover:underline self-start"
+                      className="h-9 px-3 rounded-full text-xs font-semibold text-[#9E1B32] bg-[#FFF1F2] border border-[#FECDD3] cursor-pointer"
                     >
-                      Clear selection
+                      Clear
                     </button>
                   )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {visibleCategoryTiles.map((tile) => {
-                    const Icon = SERVICE_ICONS[tile.id] || Wrench;
-                    const active = selectedCategory === tile.id;
-                    return (
-                      <button
-                        key={tile.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory(active ? 'All' : tile.id);
-                          setStepError(null);
-                        }}
-                        className={`group text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
-                          active
-                            ? 'bg-[#171514] text-white border-[#171514] ring-2 ring-[#9E1B32]/35'
-                            : 'bg-[#FAF9F7] text-[#171514] border-[#E7E3DC] hover:border-[#171514] hover:bg-white hover:shadow-sm'
-                        }`}
-                      >
-                        <div className="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-black/10 bg-white">
-                          <SmartImage
-                            src={tile.thumbnailUrl}
-                            fallbackSrc={tile.thumbnailFallbackUrl}
-                            alt={tile.shortTitle}
-                            fallbackLabel={tile.shortTitle}
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                          <span
-                            className="absolute bottom-1 left-1 w-5 h-5 rounded-md flex items-center justify-center text-white shadow-sm"
-                            style={{ background: tile.orbGradient }}
-                          >
-                            <Icon className="w-3 h-3" />
-                          </span>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold truncate">{tile.shortTitle}</span>
-                            {active && <Check className="w-4 h-4 text-[#F3D1D6] shrink-0" />}
-                          </div>
-                          <p
-                            className={`text-xs mt-0.5 line-clamp-2 ${
-                              active ? 'text-white/75' : 'text-[#6E675F]'
-                            }`}
-                          >
-                            {tile.subtitle}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {!searchInput.trim() && SERVICE_CATEGORY_TILES.length > 12 && (
-                  <div className="mt-4 flex justify-center">
-                    <button
-                      type="button"
-                      onClick={() => setShowAllCategories((prev) => !prev)}
-                      className="h-10 px-4 rounded-md border border-[#DCD6CC] bg-white hover:border-[#171514] text-xs font-medium text-[#171514]"
-                    >
-                      {showAllCategories
-                        ? 'Show Fewer Categories'
-                        : `View All ${SERVICE_CATEGORY_TILES.length} Categories (+${SERVICE_CATEGORY_TILES.length - 12} more)`}
-                    </button>
-                  </div>
-                )}
-
-                <div className="mt-6 pt-5 border-t border-[#EFEAE1] flex items-center justify-between gap-4">
-                  <span className="text-xs text-[#6E675F]">
-                    {selectedCategory !== 'All'
-                      ? `Ready: ${selectedCategory}`
-                      : searchInput.trim()
-                        ? `Ready: "${searchInput.trim()}"`
-                        : 'Select a service or type above to continue'}
-                  </span>
                   <button
                     type="button"
                     onClick={handleProceedToLocation}
-                    className="h-11 px-6 rounded-lg bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                    className="h-9 px-4 rounded-full bg-[#171514] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <span>Continue to Location</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
+                {visibleCategoryTiles.map((tile) => {
+                  const Icon = SERVICE_ICONS[tile.id] || Wrench;
+                  const active = selectedCategory === tile.id;
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory(active ? 'All' : tile.id);
+                        setStepError(null);
+                      }}
+                      className={`group text-left rounded-2xl overflow-hidden border transition-all flex flex-col cursor-pointer bg-white shadow-xs hover:shadow-md ${
+                        active
+                          ? 'border-[#1D4ED8] ring-2 ring-[#1D4ED8]/35'
+                          : 'border-[#E7E3DC] hover:border-[#1D4ED8]/50'
+                      }`}
+                    >
+                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F1F5F9]">
+                        <SmartImage
+                          src={tile.thumbnailUrl}
+                          fallbackSrc={tile.thumbnailFallbackUrl}
+                          alt={tile.shortTitle}
+                          fallbackLabel={tile.shortTitle}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                        <span
+                          className="absolute bottom-1.5 left-1.5 w-6 h-6 rounded-lg flex items-center justify-center text-white shadow-sm"
+                          style={{ background: tile.orbGradient }}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                        </span>
+                        {active && (
+                          <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#1D4ED8] text-white flex items-center justify-center shadow-sm">
+                            <Check className="w-3 h-3" />
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="p-2.5 flex-1 flex flex-col justify-between"
+                        style={{
+                          backgroundColor: active ? '#DBEAFE' : '#EFF6FF',
+                        }}
+                      >
+                        <span className="text-xs font-extrabold text-[#171514] line-clamp-1 leading-tight">
+                          {tile.shortTitle}
+                        </span>
+                        <p className="text-[10px] text-[#475569] mt-0.5 line-clamp-1">
+                          {tile.subtitle}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {!searchInput.trim() && SERVICE_CATEGORY_TILES.length > 12 && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCategories((prev) => !prev)}
+                    className="h-10 px-5 rounded-full border border-[#CBD5E1] bg-white hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-xs font-semibold text-[#171514] shadow-xs cursor-pointer transition-colors"
+                  >
+                    {showAllCategories
+                      ? 'Show Fewer Categories'
+                      : `View All ${SERVICE_CATEGORY_TILES.length} Categories (+${SERVICE_CATEGORY_TILES.length - 12} more)`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -1719,21 +1840,21 @@ export function ServiceBuyerView({
                 </div>
 
                 {loadingServices ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {[1, 2].map((idx) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {[1, 2, 3].map((idx) => (
                       <div
                         key={idx}
-                        className="bg-white rounded-xl border border-[#E7E3DC] p-5 space-y-3 animate-pulse"
+                        className="bg-white rounded-xl border border-[#E7E3DC] p-4 space-y-2.5 animate-pulse"
                       >
-                        <div className="h-3 w-28 bg-[#EFECE6]" />
-                        <div className="h-5 w-3/4 bg-[#EFECE6]" />
-                        <div className="h-12 w-full bg-[#EFECE6]" />
+                        <div className="h-2.5 w-24 bg-[#EFF6FF] rounded" />
+                        <div className="h-4 w-3/4 bg-[#EFECE6] rounded" />
+                        <div className="h-10 w-full bg-[#EFECE6] rounded" />
                       </div>
                     ))}
                   </div>
                 ) : matchedOfferings.length === 0 ? (
-                  <div className="bg-white rounded-xl border border-[#E7E3DC] p-8 text-center">
-                    <Wrench className="w-7 h-7 text-[#6E675F] mx-auto mb-2.5" />
+                  <div className="bg-white rounded-2xl border border-[#E7E3DC] p-8 text-center">
+                    <Wrench className="w-7 h-7 text-[#1D4ED8] mx-auto mb-2.5" />
                     <h3 className="text-base font-semibold text-[#171514]">
                       No pre-listed packages matched this exact search yet
                     </h3>
@@ -1746,21 +1867,21 @@ export function ServiceBuyerView({
                       <button
                         type="button"
                         onClick={() => setWizardStep(1)}
-                        className="h-10 px-4 rounded-md border border-[#171514] text-xs font-medium text-[#171514]"
+                        className="h-10 px-4 rounded-full border border-[#171514] text-xs font-semibold text-[#171514] cursor-pointer"
                       >
                         Try Another Search
                       </button>
                       <button
                         type="button"
                         onClick={onOpenSupplierTab}
-                        className="h-10 px-4 rounded-md bg-[#9E1B32] text-white text-xs font-medium"
+                        className="h-10 px-4 rounded-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
                       >
                         Offer This Service
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {matchedOfferings.map(({ svc, dist }) => {
                       const discount = getDiscountPercent(svc.price, svc.mrp);
                       const stockCount = getServiceOfferingStock(svc);
@@ -1769,47 +1890,47 @@ export function ServiceBuyerView({
                       return (
                         <article
                           key={svc.offeringId}
-                          className={`bg-white rounded-xl border p-5 flex flex-col justify-between transition-colors ${
+                          className={`bg-white rounded-xl border p-4 flex flex-col justify-between transition-all shadow-xs hover:shadow-md ${
                             outOfStock
                               ? 'border-[#E7E3DC] opacity-80'
-                              : 'border-[#E7E3DC] hover:border-[#171514]'
+                              : 'border-[#E7E3DC] hover:border-[#1D4ED8]/50'
                           }`}
                         >
                           <div>
-                            <div className="flex items-center justify-between gap-2 text-xs text-[#6E675F] mb-2">
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-[#6E675F] mb-1.5">
                               <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="font-medium text-[#9E1B32] truncate">
+                                <span className="font-bold text-[#1D4ED8] truncate">
                                   {svc.category}
                                 </span>
                                 {svc.serviceCode && (
-                                  <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] shrink-0">
+                                  <span className="px-1.5 py-0.5 text-[9px] font-mono font-semibold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE] rounded shrink-0">
                                     {svc.serviceCode}
                                   </span>
                                 )}
                               </div>
-                              <span className="inline-flex items-center gap-2 shrink-0 tabular-nums">
+                              <span className="inline-flex items-center gap-1.5 shrink-0 tabular-nums text-[10px]">
                                 {dist >= 0 && (
-                                  <span className="font-mono font-medium text-emerald-700">
-                                    {dist.toFixed(1)} km away
+                                  <span className="font-mono font-semibold text-emerald-700">
+                                    {dist.toFixed(1)} km
                                   </span>
                                 )}
-                                <span className="inline-flex items-center gap-1">
+                                <span className="inline-flex items-center gap-0.5">
                                   <Clock className="w-3 h-3" />
                                   {svc.durationMins}m
                                 </span>
                               </span>
                             </div>
 
-                            <h3 className="text-base font-semibold text-[#171514] leading-snug">
+                            <h3 className="text-sm font-bold text-[#171514] leading-snug line-clamp-1">
                               {svc.title}
                             </h3>
-                            <p className="text-xs text-[#5C564E] mt-1.5 leading-relaxed">
+                            <p className="text-[11px] text-[#5C564E] mt-1 leading-relaxed line-clamp-2">
                               {svc.description}
                             </p>
 
-                            <p className="mt-3 pt-3 border-t border-[#F0ECE4] text-xs text-[#4A453F]">
-                              Provider: <strong>{svc.businessName}</strong> · {svc.city}
-                              {svc.warrantyDays > 0 ? ` · ${svc.warrantyDays}-day warranty` : ''}
+                            <p className="mt-2 pt-2 border-t border-[#F0ECE4] text-[11px] text-[#4A453F] truncate">
+                              <strong>{svc.businessName}</strong> · {svc.city}
+                              {svc.warrantyDays > 0 ? ` · ${svc.warrantyDays}d warranty` : ''}
                             </p>
                             {(() => {
                               const svcReg = evaluateCatalogRegionAvailability(publicRegions, {
@@ -1820,7 +1941,7 @@ export function ServiceBuyerView({
                               if (!svcReg.restricted) return null;
                               return (
                                 <p
-                                  className={`mt-2 px-2 py-1 text-[10px] font-medium border flex items-center gap-1 ${
+                                  className={`mt-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium border flex items-center gap-1 ${
                                     !svcReg.deliverable
                                       ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
                                       : svcReg.hasBuyerLocation
@@ -1839,14 +1960,14 @@ export function ServiceBuyerView({
                               Number(svc.serviceCharge) > 0 ||
                               Number(svc.estimateMax) > Number(svc.price) ||
                               (Array.isArray(svc.costItems) && svc.costItems.length > 0)) && (
-                              <div className="mt-2.5 p-2.5 rounded-lg bg-[#FAF9F7] border border-[#E7E3DC] space-y-1.5 text-[11px]">
+                              <div className="mt-2 p-2 rounded-lg bg-[#F4F7FC] border border-[#DCE6F7] space-y-1 text-[10px]">
                                 <div className="flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums text-[#171514]">
                                   <span>
                                     Visit: <strong>{formatINR(svc.visitingCharge || 0)}</strong> ·
-                                    Service:{' '}
+                                    Svc:{' '}
                                     <strong>{formatINR(svc.serviceCharge || svc.price)}</strong>
                                   </span>
-                                  <span className="text-[#9E1B32] font-semibold">
+                                  <span className="text-[#1D4ED8] font-semibold">
                                     Est: {formatINR(svc.estimateMin || svc.price)}–
                                     {formatINR(svc.estimateMax || svc.price)}
                                     {svc.pricingUnit ? ` (${svc.pricingUnit})` : ''}
@@ -1854,23 +1975,23 @@ export function ServiceBuyerView({
                                 </div>
                                 {Array.isArray(svc.costItems) && svc.costItems.length > 0 && (
                                   <div className="flex flex-wrap gap-1">
-                                    {svc.costItems.slice(0, 4).map((ci, ciIdx) => (
+                                    {svc.costItems.slice(0, 3).map((ci, ciIdx) => (
                                       <span
                                         key={`${svc.offeringId}-ci-${ciIdx}`}
-                                        className="px-1.5 py-0.5 bg-white border border-[#E7E3DC] text-[#57524C] text-[10px]"
+                                        className="px-1.5 py-0.5 rounded bg-white border border-[#E2E8F0] text-[#475569] text-[9px]"
                                       >
-                                        {ci.label}: {ci.amount === 0 ? '₹0 (Free)' : formatINR(ci.amount)}
+                                        {ci.label}: {ci.amount === 0 ? 'Free' : formatINR(ci.amount)}
                                       </span>
                                     ))}
-                                    {svc.costItems.length > 4 && (
-                                      <span className="px-1.5 py-0.5 text-[10px] text-[#9E1B32] font-medium">
-                                        +{svc.costItems.length - 4} more
+                                    {svc.costItems.length > 3 && (
+                                      <span className="px-1 py-0.5 text-[9px] text-[#1D4ED8] font-semibold">
+                                        +{svc.costItems.length - 3} more
                                       </span>
                                     )}
                                   </div>
                                 )}
                                 {svc.estimateNote && (
-                                  <p className="text-[10px] text-[#6A625A] leading-snug">
+                                  <p className="text-[9px] text-[#64748B] leading-snug line-clamp-1">
                                     {svc.estimateNote}
                                   </p>
                                 )}
@@ -1878,27 +1999,27 @@ export function ServiceBuyerView({
                             )}
                           </div>
 
-                          <div className="mt-4 pt-3 border-t border-[#EFEAE1] flex items-center justify-between gap-3">
+                          <div className="mt-3 pt-2.5 border-t border-[#EFEAE1] flex items-center justify-between gap-2">
                             <div>
-                              <div className="flex items-baseline gap-2">
-                                <span className="text-lg font-semibold font-mono tabular-nums text-[#171514]">
+                              <div className="flex items-baseline gap-1.5">
+                                <span className="text-base font-bold font-mono tabular-nums text-[#171514]">
                                   {formatINR(svc.price)}
                                 </span>
                                 {svc.mrp > svc.price && (
-                                  <span className="text-xs font-mono tabular-nums text-[#8B8379] line-through">
+                                  <span className="text-[11px] font-mono tabular-nums text-[#8B8379] line-through">
                                     {formatINR(svc.mrp)}
                                   </span>
                                 )}
                                 {discount > 0 && (
-                                  <span className="text-xs font-semibold text-emerald-700">
+                                  <span className="text-[10px] font-semibold text-emerald-700">
                                     {discount}% off
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-[#6E675F] tabular-nums">
+                              <p className="text-[10px] text-[#6E675F] tabular-nums">
                                 {outOfStock
-                                  ? 'Currently unavailable'
-                                  : `${stockCount} ${stockCount === 1 ? 'slot' : 'slots'} available`}
+                                  ? 'Unavailable'
+                                  : `${stockCount} ${stockCount === 1 ? 'slot' : 'slots'} left`}
                               </p>
                             </div>
 
@@ -1906,13 +2027,13 @@ export function ServiceBuyerView({
                               type="button"
                               disabled={outOfStock}
                               onClick={() => openBookingModal(svc)}
-                              className={`h-10 px-4 rounded-lg text-xs font-medium transition-colors ${
+                              className={`h-9 px-3.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
                                 outOfStock
                                   ? 'bg-[#EFECE6] text-[#8B8379] cursor-not-allowed'
-                                  : 'bg-[#171514] hover:bg-[#9E1B32] text-white'
+                                  : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
                               }`}
                             >
-                              {outOfStock ? 'Out of Stock' : 'Book Service'}
+                              {outOfStock ? 'Full' : 'Book'}
                             </button>
                           </div>
                         </article>
@@ -2521,6 +2642,7 @@ export function ServiceBuyerView({
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </main>
   );
 }

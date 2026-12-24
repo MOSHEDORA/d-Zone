@@ -30,6 +30,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  Wallet,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { ServiceAgentDraft } from '../lib/agentClient';
@@ -1592,164 +1593,277 @@ export function ServiceSupplierDashboard({
     );
   }
 
+  const supplierTabs = [
+    { id: 'alerts' as const, label: 'Alerts', fullLabel: `Nearby Job Alerts (${openAlerts.length})`, icon: BellRing, count: openAlerts.length },
+    {
+      id: 'delivery' as const,
+      label: 'Delivery',
+      fullLabel: `Delivery Boy Desk (${deliveryDispatches.filter((d) => d.stage !== 'delivered').length})`,
+      icon: Bike,
+      count: deliveryDispatches.filter((d) => d.stage !== 'delivered').length,
+    },
+    { id: 'jobs' as const, label: 'Jobs', fullLabel: `Assigned Jobs (${assignedBookings.length})`, icon: Briefcase, count: assignedBookings.length },
+    { id: 'menu' as const, label: 'Menu', fullLabel: `My Service Menu (${providerOfferings.length})`, icon: ClipboardList, count: providerOfferings.length },
+    { id: 'profile' as const, label: 'Profile', fullLabel: 'Coverage & Gov Proof', icon: Settings },
+  ];
+
   return (
-    <main className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-      {/* Partner Header */}
-      <div className="bg-white border border-[#E7E3DC] p-5 sm:p-6 mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#6A625A]">
-            <span className="font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
-              Service Supplier Hub
+    <main className="bg-[#FAF9F7] min-h-screen">
+      {/* Row 1: Dark Sapphire Folder-Tab Bar (matches Marketplace & Services) */}
+      <div className="pt-2.5 sm:pt-3" style={{ backgroundColor: '#111B36' }}>
+        <div
+          role="tablist"
+          aria-label="Service supplier availability tabs"
+          className="max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 flex items-end gap-2 sm:gap-3 overflow-x-auto no-scrollbar"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={providerProfile.isOnline}
+            disabled={togglingOnline}
+            onClick={() => {
+              if (!providerProfile.isOnline) void handleToggleOnline();
+            }}
+            style={
+              providerProfile.isOnline
+                ? { backgroundColor: '#DBEAFE', color: '#1D4ED8' }
+                : undefined
+            }
+            className={`relative shrink-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+              providerProfile.isOnline
+                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
+            }`}
+          >
+            <Radio className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">Online · Alerts</span>
+            <span
+              className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                providerProfile.isOnline
+                  ? 'bg-white/85 text-[#1D4ED8]'
+                  : 'bg-[#171514]/10 text-[#171514]'
+              }`}
+            >
+              {openAlerts.length}
             </span>
-            <span>·</span>
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!providerProfile.isOnline}
+            disabled={togglingOnline}
+            onClick={() => {
+              if (providerProfile.isOnline) void handleToggleOnline();
+            }}
+            style={
+              !providerProfile.isOnline
+                ? { backgroundColor: '#DBEAFE', color: '#1D4ED8' }
+                : undefined
+            }
+            className={`relative shrink-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+              !providerProfile.isOnline
+                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
+            }`}
+          >
+            <Power className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">Offline · Paused</span>
+          </button>
+
+          <div className="hidden md:flex ml-auto mb-2.5 items-center gap-2 text-[11px] font-medium text-white/80 shrink-0">
+            <MapPin className="w-3.5 h-3.5 text-[#93C5FD]" />
+            <span>
               {providerProfile.areaName}, {providerProfile.city} ({providerProfile.postalCode}) ·{' '}
               {providerProfile.radiusKm} km radius
             </span>
           </div>
-          <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#171514] mt-1">
-            {providerProfile.businessName}
-          </h1>
-          <p className="text-xs text-[#57524C] mt-1">
-            Owner: {providerProfile.ownerName} · Covers {(providerProfile.categories || []).join(', ')}
-          </p>
         </div>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={togglingOnline}
-            onClick={() => void handleToggleOnline()}
-            className={`min-h-[40px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
-              providerProfile.isOnline
-                ? 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
-                : 'bg-[#FAF9F7] text-[#57524C] border-[#DCD5CA] hover:border-[#171514]'
-            }`}
-          >
-            <Power className="w-3.5 h-3.5" />
-            <span>{providerProfile.isOnline ? 'Online · Receiving Alerts' : 'Offline · Paused'}</span>
-          </button>
+      {/* Seamless Royal Sapphire Gradient Canvas */}
+      <div
+        style={{
+          background:
+            'linear-gradient(180deg, #DBEAFE 0%, #EAF2FF 44%, #F4F6FC 82%, #FAF9F7 100%)',
+        }}
+        className="pb-5 sm:pb-6"
+      >
+        <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-4 space-y-3.5 sm:space-y-4">
+          {/* Row 2: Business Header + Floating Earnings Bubble & Quick Pills */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[#1D4ED8] leading-tight">
+                D-Zone Sale Services
+              </span>
+              <h1 className="text-xl sm:text-2xl font-extrabold text-[#171514] truncate tracking-[-0.015em] mt-0.5">
+                {providerProfile.businessName}
+              </h1>
+              <p className="text-[11px] sm:text-xs text-[#334155] truncate mt-0.5">
+                Owner: {providerProfile.ownerName} · {(providerProfile.categories || []).join(', ')}
+              </p>
+            </div>
 
-          <button
-            type="button"
-            onClick={onToggleSound}
-            title={soundEnabled ? 'Mute alert chime' : 'Unmute alert chime'}
-            className="min-h-[40px] px-3 bg-white border border-[#DCD5CA] hover:border-[#171514] text-xs font-medium text-[#171514] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#9E1B32]" /> : <VolumeX className="w-3.5 h-3.5 text-[#6A625A]" />}
-            <span>{soundEnabled ? 'Chime On' : 'Muted'}</span>
-          </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div
+                title={`Net Service Earnings (92%): ${formatINR(netEarnings)}`}
+                className="relative w-11 h-11 rounded-full bg-white shadow-md flex items-center justify-center mr-1"
+              >
+                <Wallet className="w-5 h-5 text-[#1D4ED8]" />
+                <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[9px] font-mono font-bold tabular-nums shadow-xs border bg-[#FFFBEB] border-[#FCD34D] text-[#92400E] whitespace-nowrap">
+                  {formatINR(netEarnings)}
+                </span>
+              </div>
 
-          {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
-            <button
-              type="button"
-              onClick={() => void handleEnableBrowserNotifs()}
-              className="min-h-[40px] px-3 bg-white border border-[#DCD5CA] hover:border-[#171514] text-xs font-medium text-[#171514] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Bell className="w-3.5 h-3.5 text-[#9E1B32]" />
-              <span>Enable Desktop Alerts</span>
-            </button>
+              <button
+                type="button"
+                onClick={onToggleSound}
+                title={soundEnabled ? 'Mute alert chime' : 'Unmute alert chime'}
+                className="min-h-[38px] px-3.5 rounded-full bg-white/95 hover:bg-white shadow-xs border border-white text-xs font-semibold text-[#171514] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 text-[#6A625A]" />
+                )}
+                <span>{soundEnabled ? 'Chime On' : 'Muted'}</span>
+              </button>
+
+              {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={() => void handleEnableBrowserNotifs()}
+                  className="min-h-[38px] px-3.5 rounded-full bg-white/95 hover:bg-white shadow-xs border border-white text-xs font-semibold text-[#171514] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <span>Desktop Alerts</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenRolePicker}
+                className="min-h-[38px] px-3.5 rounded-full bg-white/95 hover:bg-white shadow-xs border border-white text-xs font-semibold text-[#171514] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <span>Switch Role</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void onSignOut()}
+                className="min-h-[38px] px-3.5 rounded-full bg-[#171514] hover:bg-[#1D4ED8] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Row 3: Icon-Above-Label Horizontal Navigation Tabs (when not sidebar-controlled) */}
+          {!controlledTab && (
+            <div className="flex items-stretch gap-1 sm:gap-2 overflow-x-auto no-scrollbar pt-0.5 -mx-1 px-1">
+              {supplierTabs.map((t) => {
+                const Icon = t.icon;
+                const active = activeTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveTab(t.id)}
+                    className="relative flex flex-col items-center justify-start gap-1 min-w-[76px] sm:min-w-[92px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                  >
+                    <Icon
+                      className={`w-5 h-5 transition-colors ${
+                        active ? 'text-[#1D4ED8] stroke-[2.3]' : 'text-[#334155] stroke-[1.7]'
+                      }`}
+                    />
+                    <span
+                      className={`text-[11px] whitespace-nowrap leading-tight ${
+                        active ? 'font-bold text-[#1D4ED8]' : 'font-medium text-[#334155]'
+                      }`}
+                    >
+                      {t.label}
+                      {typeof t.count === 'number' && t.count > 0 ? ` (${t.count})` : ''}
+                    </span>
+                    {active && (
+                      <span className="absolute bottom-0 inset-x-2 h-[3px] rounded-full bg-[#1D4ED8]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenRolePicker}
-            className="min-h-[40px] px-3 bg-white border border-[#DCD5CA] hover:border-[#171514] text-xs font-medium text-[#171514] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span>Switch Role</span>
-          </button>
+          {/* Row 4: Two-Card Marketplace-Style Bento Summary Strip */}
+          <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('alerts')}
+              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-4 py-3 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+            >
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg border-2 border-dashed border-white/60 bg-[#1D4ED8] text-white shadow-xs">
+                <span className="text-[9px] font-bold uppercase tracking-wider opacity-90">
+                  Net 92%
+                </span>
+                <span className="h-4 w-px bg-white/40" />
+                <span className="font-mono text-sm sm:text-base font-extrabold tabular-nums">
+                  {formatINR(netEarnings)}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs font-extrabold text-[#171514]">
+                {providerProfile.completedJobs} Completed Jobs · {activeJobs.length} Active
+              </p>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => void onSignOut()}
-            className="min-h-[40px] px-3 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
+            <span
+              aria-hidden="true"
+              className="hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#1D4ED8] text-white items-center justify-center shadow-md ring-2 ring-white"
+            >
+              <Plus className="w-4 h-4 stroke-[2.8]" />
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('menu')}
+              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-4 py-3 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+            >
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FFF1F2] border border-[#FECDD3] text-[#9E1B32] tabular-nums">
+                  {openAlerts.length} Open Alerts
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] tabular-nums">
+                  {activeJobs.length} Assigned
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] tabular-nums">
+                  {providerOfferings.length} Menu Items
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-[#6A625A]">
+                Tap to update your service rate card or respond to live alerts
+              </p>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 mb-6">
-        <div className="bg-white border border-[#E7E3DC] p-4 sm:p-5">
-          <p className="text-xs text-[#6A625A]">Open Nearby Alerts</p>
-          <p className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-[#9E1B32] mt-1">
-            {openAlerts.length}
-          </p>
-        </div>
-        <div className="bg-white border border-[#E7E3DC] p-4 sm:p-5">
-          <p className="text-xs text-[#6A625A]">Active Assigned Jobs</p>
-          <p className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-[#171514] mt-1">
-            {activeJobs.length}
-          </p>
-        </div>
-        <div className="bg-white border border-[#E7E3DC] p-4 sm:p-5">
-          <p className="text-xs text-[#6A625A]">Completed Jobs</p>
-          <p className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-emerald-700 mt-1">
-            {providerProfile.completedJobs}
-          </p>
-        </div>
-        <div className="bg-white border border-[#E7E3DC] p-4 sm:p-5">
-          <p className="text-xs text-[#6A625A]">Net Service Earnings (92%)</p>
-          <p className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-[#171514] mt-1">
-            {formatINR(netEarnings)}
-          </p>
-        </div>
-      </div>
-
-      {/* Mandatory Government Proof Banner if missing/rejected */}
-      {!loadingKyc && !hasValidSupplierKyc && (
-        <div className="mb-6">
-          <GovernmentProofSection
-            vendorRole="service_supplier"
-            businessName={providerProfile.businessName}
-            defaultLegalName={providerProfile.ownerName}
-            kycRecord={supplierKyc}
-            loading={loadingKyc}
-            onSubmitted={(rec) => setSupplierKyc(rec)}
-            onNotify={onNotify}
-            compact
-          />
-        </div>
-      )}
-
-      {/* Navigation Tabs (hidden when driven by Left Sidebar) */}
-      {!controlledTab && (
-        <div className="flex flex-wrap items-center gap-2 pb-4 mb-6 border-b border-[#E7E3DC]">
-          {[
-            { id: 'alerts' as const, label: `Nearby Job Alerts (${openAlerts.length})`, icon: BellRing },
-            {
-              id: 'delivery' as const,
-              label: `Delivery Boy Desk (${deliveryDispatches.filter((d) => d.stage !== 'delivered').length})`,
-              icon: Bike,
-            },
-            { id: 'jobs' as const, label: `Assigned Jobs (${assignedBookings.length})`, icon: Briefcase },
-            { id: 'menu' as const, label: `My Service Menu (${providerOfferings.length})`, icon: ClipboardList },
-            { id: 'profile' as const, label: 'Coverage & Gov Proof', icon: Settings },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                className={`min-h-[42px] px-4 text-xs sm:text-sm font-medium border inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#171514] text-white border-[#171514]'
-                    : 'bg-white text-[#4A453F] border-[#E7E3DC] hover:border-[#171514]'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="tabular-nums">{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* Main Workspace Content Container */}
+      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+        {/* Mandatory Government Proof Banner if missing/rejected */}
+        {!loadingKyc && !hasValidSupplierKyc && (
+          <div className="mb-6">
+            <GovernmentProofSection
+              vendorRole="service_supplier"
+              businessName={providerProfile.businessName}
+              defaultLegalName={providerProfile.ownerName}
+              kycRecord={supplierKyc}
+              loading={loadingKyc}
+              onSubmitted={(rec) => setSupplierKyc(rec)}
+              onNotify={onNotify}
+              compact
+            />
+          </div>
+        )}
 
       {/* TAB 1: NEARBY JOB ALERTS RADAR */}
       {activeTab === 'alerts' && (
@@ -3010,6 +3124,7 @@ export function ServiceSupplierDashboard({
         onApplyDraft={(draft) => handleApplyAgentDraft(draft as ServiceAgentDraft)}
         onPublishDraft={(draft) => handlePublishAgentService(draft as ServiceAgentDraft)}
       />
+      </div>
     </main>
   );
 }

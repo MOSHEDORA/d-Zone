@@ -1633,13 +1633,213 @@ export function SellerDashboard({
   };
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 lg:py-8">
-      <div className="grid grid-cols-1 lg:grid-cols-[248px_1fr] gap-5 sm:gap-6 lg:gap-8 items-start">
-        {/* Left Sidebar Navigation (Desktop) / Horizontal Glossy Strip (Mobile & Tablet) */}
-        <aside className="bg-white border border-[#E7E3DC] p-3.5 sm:p-4 lg:sticky lg:top-22">
+    <div className="bg-[#FAF9F7] min-h-screen">
+      {/* Row 1: Dark Crimson Folder-Tab Bar (matches Marketplace) */}
+      <div className="pt-2.5 sm:pt-3" style={{ backgroundColor: '#241016' }}>
+        <div
+          role="tablist"
+          aria-label="Seller workspace shortcuts"
+          className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 flex items-end gap-2 sm:gap-3 overflow-x-auto no-scrollbar"
+        >
+          {[
+            { id: 'overview' as const, label: 'Sale Products Hub', icon: Store },
+            { id: 'orders' as const, label: 'Orders', icon: Truck, count: analytics.activeOrdersCount },
+            { id: 'catalog' as const, label: 'Catalog', icon: Package, count: sellerProducts.length },
+            { id: 'nearby' as const, label: 'Alerts', icon: BellRing },
+          ].map((folder) => {
+            const Icon = folder.icon;
+            const isFolderActive =
+              folder.id === 'overview'
+                ? activeTab !== 'orders' && activeTab !== 'catalog' && activeTab !== 'nearby'
+                : activeTab === folder.id;
+            return (
+              <button
+                key={folder.id}
+                type="button"
+                role="tab"
+                aria-selected={isFolderActive}
+                onClick={() => setActiveTab(folder.id)}
+                style={
+                  isFolderActive ? { backgroundColor: '#F6D8E0', color: '#9E1B32' } : undefined
+                }
+                className={`relative shrink-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+                  isFolderActive
+                    ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                    : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap">{folder.label}</span>
+                {typeof folder.count === 'number' && folder.count > 0 && (
+                  <span
+                    className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                      isFolderActive
+                        ? 'bg-white/85 text-[#9E1B32]'
+                        : 'bg-[#171514]/10 text-[#171514]'
+                    }`}
+                  >
+                    {folder.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="hidden md:flex ml-auto mb-2.5 items-center gap-2 text-[11px] font-medium text-white/80 shrink-0">
+            <MapPin className="w-3.5 h-3.5 text-[#E8D5B0]" />
+            <span>
+              {sellerStore.city}
+              {sellerStore.postalCode ? ` · PIN ${sellerStore.postalCode}` : ''} ·{' '}
+              {registeredCategories.length}{' '}
+              {registeredCategories.length === 1 ? 'Category' : 'Categories'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Seamless Crimson-Blush Gradient Canvas */}
+      <div
+        style={{
+          background:
+            'linear-gradient(180deg, #F6D8E0 0%, #F9E7EC 40%, #FBF1E8 78%, #FAF9F7 100%)',
+        }}
+        className="pb-5 sm:pb-6"
+      >
+        <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-4 space-y-3.5 sm:space-y-4">
+          {/* Row 2: Store Header + Floating Balance & Switch Role Bubbles */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9E1B32] leading-tight">
+                D-Zone Sale Products
+              </span>
+              <h1 className="text-xl sm:text-2xl font-extrabold text-[#171514] truncate tracking-[-0.015em] mt-0.5">
+                {sellerStore.storeName}
+              </h1>
+              <span className="block text-[11px] sm:text-xs text-[#4A453F]/90 truncate mt-0.5">
+                {tabTitles[activeTab]} · {sellerStore.city}
+                {sellerStore.postalCode ? ` (${sellerStore.postalCode})` : ''}
+                {sellerScore && sellerScore.totalReviews > 0
+                  ? ` · ★ ${sellerScore.averageRating} (${sellerScore.sellerScore}/100)`
+                  : ''}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('accounts')}
+                title={`Available Payout Balance: ${formatINR(analytics.availableBalance)}`}
+                className="relative w-11 h-11 rounded-full bg-white shadow-md hover:scale-105 active:scale-95 transition-transform flex items-center justify-center cursor-pointer"
+              >
+                <Wallet className="w-5 h-5 text-[#9E1B32]" />
+                <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[9px] font-mono font-bold tabular-nums shadow-xs border bg-[#FFFBEB] border-[#FCD34D] text-[#92400E] whitespace-nowrap">
+                  {formatINR(analytics.availableBalance)}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                title="Edit User Profile & Store Address"
+                aria-label="Edit profile and store settings"
+                className="w-11 h-11 rounded-full bg-white/95 hover:bg-white shadow-md hover:scale-105 active:scale-95 transition-transform flex items-center justify-center text-[#9E1B32] border border-white cursor-pointer"
+              >
+                <UserIcon className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Row 3: Icon-Above-Label Horizontal Workspace Tabs (with active underline bar) */}
+          <div className="flex items-stretch gap-1 sm:gap-2 overflow-x-auto no-scrollbar pt-0.5 -mx-1 px-1">
+            {navTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={`top-tab-${tab.id}`}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className="relative flex flex-col items-center justify-start gap-1 min-w-[74px] sm:min-w-[88px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                >
+                  <Icon
+                    className={`w-5 h-5 transition-colors ${
+                      isActive ? 'text-[#9E1B32] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
+                    }`}
+                  />
+                  <span
+                    className={`text-[11px] whitespace-nowrap leading-tight ${
+                      isActive ? 'font-bold text-[#9E1B32]' : 'font-medium text-[#3F3A35]'
+                    }`}
+                  >
+                    {tab.label.split(' ')[0]}
+                    {typeof tab.count === 'number' && tab.count > 0 ? ` (${tab.count})` : ''}
+                  </span>
+                  {isActive && (
+                    <span className="absolute bottom-0 inset-x-2 h-[3px] rounded-full bg-[#9E1B32]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Row 4: Two-Card Marketplace-Style Bento Strip */}
+          <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('accounts')}
+              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-4 py-3 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+            >
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg border-2 border-dashed border-white/60 bg-[#9E1B32] text-white shadow-xs">
+                <span className="text-[9px] font-bold uppercase tracking-wider opacity-90">
+                  Net
+                </span>
+                <span className="h-4 w-px bg-white/40" />
+                <span className="font-mono text-sm sm:text-base font-extrabold tabular-nums">
+                  {formatINR(analytics.totalNetEarnings)}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs font-extrabold text-[#171514]">
+                Gross Sales {formatINR(analytics.grossSales)} · {analytics.unitsSold} units
+              </p>
+            </button>
+
+            <span
+              aria-hidden="true"
+              className="hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#9E1B32] text-white items-center justify-center shadow-md ring-2 ring-white"
+            >
+              <Plus className="w-4 h-4 stroke-[2.8]" />
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-4 py-3 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+            >
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FFF1F2] border border-[#FECDD3] text-[#9E1B32] tabular-nums">
+                  {analytics.activeOrdersCount} Active Orders
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] tabular-nums">
+                  {analytics.deliveredOrdersCount} Delivered
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] tabular-nums">
+                  {sellerProducts.length} Listings
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-[#6A625A]">
+                Tap to dispatch orders or manage live product stock
+              </p>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[248px_1fr] gap-5 sm:gap-6 items-start">
+        {/* Left Sidebar Navigation (Desktop) / Hidden duplicate strip on mobile */}
+        <aside className="hidden lg:block bg-white rounded-2xl shadow-xs border border-[#EFE6DA] p-4 lg:sticky lg:top-22">
           <div className="pb-3 sm:pb-4 mb-3 sm:mb-4 border-b border-[#EFECE6] flex items-center justify-between lg:block gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[#9E1B32]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#9E1B32]">
                 D-Zone Seller Hub
               </p>
               <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-[#171514] truncate mt-0.5">
@@ -1658,13 +1858,13 @@ export function SellerDashboard({
                       setActiveTab('catalog');
                       setSelectedStockCategory(cat);
                     }}
-                    className="px-1.5 py-0.5 text-[10px] font-medium bg-[#FAF9F7] border border-[#E5DFD6] text-[#4A453F] hover:border-[#171514] hover:text-[#171514] truncate max-w-[140px] cursor-pointer"
+                    className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#FAF9F7] border border-[#E5DFD6] text-[#4A453F] hover:border-[#9E1B32] hover:text-[#9E1B32] truncate max-w-[140px] cursor-pointer"
                   >
                     {cat}
                   </button>
                 ))}
                 {registeredCategories.length > 3 && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-mono text-[#6A625A] bg-[#F3EFEA]">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono text-[#6A625A] bg-[#F3EFEA]">
                     +{registeredCategories.length - 3} more
                   </span>
                 )}
@@ -1672,7 +1872,7 @@ export function SellerDashboard({
               <button
                 type="button"
                 onClick={() => setShowRegisterCategoryModal(true)}
-                className="mt-2 w-full min-h-[34px] px-2.5 py-1.5 border border-dashed border-[#9E1B32]/50 bg-[#FFF8F9] hover:bg-[#9E1B32] hover:text-white text-[#9E1B32] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="mt-2.5 w-full min-h-[34px] px-2.5 py-1.5 rounded-xl border border-dashed border-[#9E1B32]/50 bg-[#FFF8F9] hover:bg-[#9E1B32] hover:text-white text-[#9E1B32] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Register Another Category</span>
@@ -1702,17 +1902,17 @@ export function SellerDashboard({
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative min-h-[44px] flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`relative min-h-[42px] flex items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'text-white'
-                      : 'text-[#4A453F] hover:bg-[#F3EFEA] hover:text-[#171514]'
+                      : 'text-[#4A453F] hover:bg-[#FFF1F2] hover:text-[#9E1B32]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="seller-tab-gloss"
                       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 bg-[#171514]"
+                      className="absolute inset-0 rounded-xl bg-[#9E1B32]"
                     />
                   )}
                   <span className="relative z-10 inline-flex items-center gap-2.5">
@@ -1721,8 +1921,8 @@ export function SellerDashboard({
                   </span>
                   {typeof tab.count === 'number' && tab.count > 0 && (
                     <span
-                      className={`relative z-10 text-xs font-mono tabular-nums ${
-                        active ? 'text-[#E8D5B0]' : 'text-[#8A8178]'
+                      className={`relative z-10 text-[11px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${
+                        active ? 'bg-white/20 text-white' : 'bg-[#F5F2EC] text-[#6A625A]'
                       }`}
                     >
                       {tab.count}
@@ -1738,7 +1938,7 @@ export function SellerDashboard({
             <button
               type="button"
               onClick={onOpenRolePicker}
-              className="min-h-[40px] flex-1 lg:flex-initial inline-flex items-center justify-center lg:justify-start gap-2 px-3 text-xs font-medium text-[#171514] hover:text-[#9E1B32] hover:bg-[#F3EFEA] border border-[#DCD5CA] transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] flex-1 lg:flex-initial inline-flex items-center justify-center lg:justify-start gap-2 px-3 rounded-xl text-xs font-medium text-[#171514] hover:text-[#9E1B32] hover:bg-[#FFF1F2] border border-[#DCD5CA] transition-colors whitespace-nowrap cursor-pointer"
             >
               <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
               <span>Switch Role</span>
@@ -1754,7 +1954,7 @@ export function SellerDashboard({
                   setSwitchingAccount(false);
                 }
               }}
-              className="min-h-[40px] flex-1 lg:flex-initial inline-flex items-center justify-center lg:justify-start gap-2 px-3 text-xs font-medium text-[#4A453F] hover:text-[#171514] hover:bg-[#F3EFEA] border border-[#E7E3DC] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+              className="min-h-[38px] flex-1 lg:flex-initial inline-flex items-center justify-center lg:justify-start gap-2 px-3 rounded-xl text-xs font-medium text-[#4A453F] hover:text-[#171514] hover:bg-[#F3EFEA] border border-[#E7E3DC] transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5 shrink-0" />
               <span>{switchingAccount ? 'Switching...' : 'Switch Account'}</span>
@@ -1762,7 +1962,7 @@ export function SellerDashboard({
             <button
               type="button"
               onClick={() => void onSignOut()}
-              className="min-h-[40px] inline-flex items-center justify-center lg:justify-start gap-2 px-3 text-xs font-medium text-[#6A625A] hover:text-[#9E1B32] hover:bg-[#FAF9F7] transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[38px] inline-flex items-center justify-center lg:justify-start gap-2 px-3 rounded-xl text-xs font-medium text-[#6A625A] hover:text-[#9E1B32] hover:bg-[#FAF9F7] transition-colors whitespace-nowrap cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>Sign Out</span>
@@ -1773,26 +1973,26 @@ export function SellerDashboard({
         {/* Main Workspace Canvas */}
         <section className="min-w-0 space-y-5 sm:space-y-6">
           {/* Breadcrumb & Primary Action Header */}
-          <div className="bg-white border border-[#E7E3DC] px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
+          <div className="bg-white rounded-2xl shadow-xs border border-[#EFE6DA] px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
             <div>
               <p className="text-xs text-[#6A625A]">
                 D-Zone Seller Hub /{' '}
-                <span className="text-[#171514] font-medium">{tabTitles[activeTab]}</span>
+                <span className="text-[#9E1B32] font-semibold">{tabTitles[activeTab]}</span>
               </p>
-              <h1 className="text-2xl sm:text-3xl font-semibold text-[#171514] mt-0.5">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#171514] mt-0.5">
                 {tabTitles[activeTab]}
-              </h1>
+              </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               {activeTab === 'overview' && sellerOrders.length > 0 && (
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={handleExportSalesCsv}
-                  className="gloss-btn min-h-[44px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium border border-[#DCD5CA] text-[#171514] hover:bg-[#F3EFEA] whitespace-nowrap cursor-pointer"
+                  className="gloss-btn min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border border-[#DCD5CA] text-[#171514] hover:bg-[#F3EFEA] whitespace-nowrap cursor-pointer"
                 >
-                  <Download className="w-4 h-4 shrink-0" />
+                  <Download className="w-3.5 h-3.5 shrink-0" />
                   <span>Sales CSV</span>
                 </motion.button>
               )}
@@ -1800,18 +2000,18 @@ export function SellerDashboard({
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => setShowRegisterCategoryModal(true)}
-                className="gloss-btn min-h-[44px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium border border-[#171514] bg-white hover:bg-[#171514] hover:text-white text-[#171514] whitespace-nowrap cursor-pointer transition-colors"
+                className="gloss-btn min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border border-[#171514] bg-white hover:bg-[#171514] hover:text-white text-[#171514] whitespace-nowrap cursor-pointer transition-colors"
               >
-                <Layers className="w-4 h-4 shrink-0" />
-                <span>+ Register Category</span>
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>+ Category</span>
               </motion.button>
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onClick={() => setShowAgentModal(true)}
-                className="gloss-btn min-h-[44px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium bg-[#171514] hover:bg-[#2F2A27] text-white whitespace-nowrap cursor-pointer"
+                className="gloss-btn min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#171514] hover:bg-[#2F2A27] text-white whitespace-nowrap cursor-pointer"
               >
-                <Sparkles className="w-4 h-4 shrink-0 text-[#F4B8C2]" />
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#F4B8C2]" />
                 <span>Add with Agent</span>
               </motion.button>
               <motion.button
@@ -1821,9 +2021,9 @@ export function SellerDashboard({
                   setActiveTab('catalog');
                   handleOpenCreateProduct();
                 }}
-                className="gloss-btn min-h-[44px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium bg-[#9E1B32] hover:bg-[#7D1427] text-white whitespace-nowrap cursor-pointer"
+                className="gloss-btn min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#9E1B32] hover:bg-[#7D1427] text-white whitespace-nowrap cursor-pointer"
               >
-                <Plus className="w-4 h-4 shrink-0" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>Add Product</span>
               </motion.button>
             </div>
@@ -1834,47 +2034,47 @@ export function SellerDashboard({
             {activeTab === 'overview' && (
               <GlossyViewTransition key="seller-overview" className="space-y-5 sm:space-y-6">
                 {/* 4-Column KPI Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
-                  <GlossySurface lift className="bg-white border border-[#E7E3DC] p-5">
-                    <p className="text-xs text-[#6A625A] mb-1">Gross Merchandise Sales</p>
-                    <p className="text-2xl font-semibold font-mono tabular-nums text-[#171514]">
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+                  <GlossySurface lift className="bg-white rounded-2xl shadow-xs border border-[#EFE6DA] p-4 sm:p-5">
+                    <p className="text-[11px] font-medium text-[#6A625A] mb-1">Gross Merchandise Sales</p>
+                    <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#171514]">
                       {formatINR(analytics.grossSales)}
                     </p>
-                    <p className="text-xs text-[#6A625A] mt-1.5 tabular-nums">
+                    <p className="text-[11px] text-[#6A625A] mt-1 tabular-nums">
                       {analytics.unitsSold} units sold
                     </p>
                   </GlossySurface>
 
-                  <GlossySurface lift className="bg-white border border-[#E7E3DC] p-5">
-                    <p className="text-xs text-[#6A625A] mb-1">Net Seller Earnings</p>
-                    <p className="text-2xl font-semibold font-mono tabular-nums text-[#16A34A]">
+                  <GlossySurface lift className="bg-white rounded-2xl shadow-xs border border-[#EFE6DA] p-4 sm:p-5">
+                    <p className="text-[11px] font-medium text-[#6A625A] mb-1">Net Seller Earnings</p>
+                    <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#047857]">
                       {formatINR(analytics.totalNetEarnings)}
                     </p>
-                    <p className="text-xs text-[#6A625A] mt-1.5 tabular-nums">
+                    <p className="text-[11px] text-[#6A625A] mt-1 tabular-nums">
                       After 8% fee ({formatINR(analytics.totalCommission)})
                     </p>
                   </GlossySurface>
 
-                  <GlossySurface lift className="bg-white border border-[#E7E3DC] p-5">
-                    <p className="text-xs text-[#6A625A] mb-1">Seller Reputation Score</p>
-                    <p className="text-2xl font-semibold font-mono tabular-nums text-[#171514]">
+                  <GlossySurface lift className="bg-white rounded-2xl shadow-xs border border-[#EFE6DA] p-4 sm:p-5">
+                    <p className="text-[11px] font-medium text-[#6A625A] mb-1">Seller Reputation Score</p>
+                    <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#171514]">
                       {sellerScore && sellerScore.totalReviews > 0
                         ? `${sellerScore.sellerScore}/100`
                         : 'New'}
                     </p>
-                    <p className="text-xs text-[#6A625A] mt-1.5 tabular-nums">
+                    <p className="text-[11px] text-[#6A625A] mt-1 tabular-nums">
                       {sellerScore && sellerScore.totalReviews > 0
                         ? `${sellerScore.averageRating}★ avg · ${sellerScore.totalReviews} reviews`
                         : 'Auto-scored from customer reviews'}
                     </p>
                   </GlossySurface>
 
-                  <GlossySurface lift className="bg-white border border-[#E7E3DC] p-5">
-                    <p className="text-xs text-[#6A625A] mb-1">Fulfillment &amp; Returns</p>
-                    <p className="text-2xl font-semibold font-mono tabular-nums text-[#9E1B32]">
+                  <GlossySurface lift className="bg-white rounded-2xl shadow-xs border border-[#EFE6DA] p-4 sm:p-5">
+                    <p className="text-[11px] font-medium text-[#6A625A] mb-1">Fulfillment &amp; Returns</p>
+                    <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#9E1B32]">
                       {analytics.activeOrdersCount}
                     </p>
-                    <p className="text-xs text-[#6A625A] mt-1.5 tabular-nums">
+                    <p className="text-[11px] text-[#6A625A] mt-1 tabular-nums">
                       {analytics.deliveredOrdersCount} delivered · {pendingReturnsCount} returns open
                     </p>
                   </GlossySurface>
@@ -1882,7 +2082,7 @@ export function SellerDashboard({
 
                 {/* Charts Row */}
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 sm:gap-6">
-                  <div className="bg-white border border-[#E7E3DC] p-4 sm:p-6">
+                  <div className="bg-white rounded-2xl shadow-xs border border-[#EFE6DA] p-4 sm:p-6">
                     <div className="mb-4 sm:mb-5">
                       <h3 className="text-base font-semibold text-[#171514]">
                         Daily Revenue &amp; Net Settlement
@@ -4583,6 +4783,7 @@ export function SellerDashboard({
           );
         }}
       />
+      </div>
     </div>
   );
 }

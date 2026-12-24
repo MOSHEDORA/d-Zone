@@ -2493,14 +2493,15 @@ export function BuyerStorefront({
 
         {/* Database Product Grid or Empty DB State */}
         {loadingProducts ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-7">
-            {[1, 2, 3].map((idx) => (
-              <div key={idx} className="bg-white border border-[#EAE5DD] animate-pulse">
-                <div className="aspect-[3/4] bg-[#EFECE6]" />
-                <div className="p-5 space-y-2.5">
-                  <div className="h-3 w-28 bg-[#EFECE6]" />
-                  <div className="h-5 w-3/4 bg-[#EFECE6]" />
-                  <div className="h-4 w-24 bg-[#EFECE6]" />
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
+            {[1, 2, 3, 4, 5, 6].map((idx) => (
+              <div key={idx} className="bg-white border border-[#EAE5DD] rounded-xl overflow-hidden animate-pulse">
+                <div className="aspect-square bg-[#EFECE6]" />
+                <div className="p-2.5 sm:p-3 space-y-2">
+                  <div className="h-2.5 w-16 bg-[#EFECE6] rounded" />
+                  <div className="h-3.5 w-4/5 bg-[#EFECE6] rounded" />
+                  <div className="h-3 w-1/2 bg-[#EFECE6] rounded" />
+                  <div className="h-7 w-full bg-[#EFECE6] rounded-lg mt-2" />
                 </div>
               </div>
             ))}
@@ -2617,7 +2618,7 @@ export function BuyerStorefront({
           <>
             <motion.div
               layout
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-7"
+              className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3"
             >
               <AnimatePresence mode="popLayout">
                 {visibleProducts.map((product, index) => {
@@ -2659,21 +2660,21 @@ export function BuyerStorefront({
                     <motion.div
                       key={product.productId}
                       layout="position"
-                      initial={{ opacity: 0, y: 16 }}
+                      initial={{ opacity: 0, y: 12 }}
                       whileInView={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.97 }}
                       viewport={{ once: true, margin: '-30px' }}
                       transition={{
-                        duration: 0.34,
-                        delay: Math.min(index * 0.03, 0.18),
+                        duration: 0.28,
+                        delay: Math.min(index * 0.02, 0.14),
                         ease: [0.16, 1, 0.3, 1],
                       }}
                     >
                       <GlossySurface
                         lift
-                        className="group bg-white border border-[#EFE6DA] hover:border-[#9E1B32]/40 shadow-sm hover:shadow-md transition-shadow flex flex-col h-full rounded-2xl overflow-hidden"
+                        className="group bg-white border border-[#EFE6DA] hover:border-[#9E1B32]/40 shadow-sm hover:shadow-md transition-shadow flex flex-col h-full rounded-xl overflow-hidden"
                       >
-                        <div className="relative aspect-[4/3] sm:aspect-[3/4] bg-[#FFFBF5] overflow-hidden border-b border-[#F4EBDD]">
+                        <div className="relative aspect-square bg-[#FFFBF5] overflow-hidden border-b border-[#F4EBDD]">
                           <button
                             type="button"
                             onClick={() => onSelectProduct(product)}
@@ -2689,8 +2690,8 @@ export function BuyerStorefront({
 
                           {images.length > 1 && (
                             <>
-                              <span className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full bg-[#171514]/78 backdrop-blur-md text-white text-[11px] font-mono tabular-nums pointer-events-none">
-                                {activeIdx + 1} / {images.length}
+                              <span className="absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded-full bg-[#171514]/75 backdrop-blur-md text-white text-[9px] font-mono tabular-nums pointer-events-none">
+                                {activeIdx + 1}/{images.length}
                               </span>
 
                               <button
@@ -2700,9 +2701,9 @@ export function BuyerStorefront({
                                   e.stopPropagation();
                                   stepCardImage(-1);
                                 }}
-                                className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center bg-white/88 hover:bg-[#171514] text-[#171514] hover:text-white backdrop-blur-md transition-all opacity-90 md:opacity-0 md:group-hover:opacity-100 cursor-pointer"
+                                className="absolute left-1.5 top-1/2 -translate-y-1/2 z-10 min-w-[26px] min-h-[26px] rounded-full flex items-center justify-center bg-white/88 hover:bg-[#171514] text-[#171514] hover:text-white backdrop-blur-md transition-all opacity-90 md:opacity-0 md:group-hover:opacity-100 cursor-pointer"
                               >
-                                <ChevronLeft className="w-4 h-4" />
+                                <ChevronLeft className="w-3.5 h-3.5" />
                               </button>
 
                               <button
@@ -2712,9 +2713,9 @@ export function BuyerStorefront({
                                   e.stopPropagation();
                                   stepCardImage(1);
                                 }}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center bg-white/88 hover:bg-[#171514] text-[#171514] hover:text-white backdrop-blur-md transition-all opacity-90 md:opacity-0 md:group-hover:opacity-100 cursor-pointer"
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 z-10 min-w-[26px] min-h-[26px] rounded-full flex items-center justify-center bg-white/88 hover:bg-[#171514] text-[#171514] hover:text-white backdrop-blur-md transition-all opacity-90 md:opacity-0 md:group-hover:opacity-100 cursor-pointer"
                               >
-                                <ChevronRight className="w-4 h-4" />
+                                <ChevronRight className="w-3.5 h-3.5" />
                               </button>
                             </>
                           )}
@@ -2724,30 +2725,30 @@ export function BuyerStorefront({
                             whileTap={{ scale: 0.88 }}
                             aria-label={wishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
                             onClick={() => void onToggleWishlist(product)}
-                            className={`absolute top-3 right-3 z-10 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer ${
+                            className={`absolute top-1.5 right-1.5 z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center backdrop-blur-md transition-colors cursor-pointer ${
                               wishlisted
                                 ? 'bg-[#9E1B32] text-white'
                                 : 'bg-white/88 text-[#171514] hover:bg-[#171514] hover:text-white'
                             }`}
                           >
-                            <Heart className={`w-4 h-4 ${wishlisted ? 'fill-current' : ''}`} />
+                            <Heart className={`w-3.5 h-3.5 ${wishlisted ? 'fill-current' : ''}`} />
                           </motion.button>
 
                           {discount > 0 && (
-                            <span className="absolute bottom-3 left-3 z-10 px-2 py-0.5 rounded-md bg-[#171514]/82 backdrop-blur-sm text-white text-[11px] font-semibold">
+                            <span className="absolute bottom-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-[#171514]/82 backdrop-blur-sm text-white text-[9px] sm:text-[10px] font-semibold leading-none">
                               {discount}% OFF
                             </span>
                           )}
                         </div>
 
-                        <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                        <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between">
                           <div>
-                            <div className="flex items-center justify-between gap-2 text-xs text-[#6A625A] mb-1.5">
-                              <span className="uppercase tracking-[0.06em] font-medium truncate inline-flex items-center gap-1.5">
+                            <div className="flex items-center justify-between gap-1 text-[10px] text-[#6A625A] mb-1">
+                              <span className="uppercase tracking-[0.04em] font-medium truncate inline-flex items-center gap-1 min-w-0">
                                 {normalizedCat === FOOD_CATEGORY && (
                                   <span
                                     title={String(product.attributes?.dietaryType || 'Veg')}
-                                    className={`inline-flex w-3.5 h-3.5 border items-center justify-center shrink-0 ${
+                                    className={`inline-flex w-3 h-3 border items-center justify-center shrink-0 ${
                                       String(product.attributes?.dietaryType || 'Veg')
                                         .toLowerCase()
                                         .includes('non')
@@ -2767,14 +2768,14 @@ export function BuyerStorefront({
                                   </span>
                                 )}
                                 <span className="truncate">
-                                  {product.brand} · {product.subCategory}
+                                  {product.brand}
                                 </span>
                               </span>
                               <AnimatedStatusBadge
                                 status="verified"
-                                label={`${product.stock} in stock`}
+                                label={`${product.stock}`}
                                 iconMode="package"
-                                className="text-[11px] font-mono tabular-nums shrink-0"
+                                className="text-[9px] font-mono tabular-nums shrink-0"
                               />
                             </div>
 
@@ -2794,25 +2795,25 @@ export function BuyerStorefront({
                               });
                               return (
                                 <>
-                                  <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                  <div className="flex flex-wrap items-center gap-1 mb-1">
                                     {deliveryZone && (
                                       <span
-                                        className={`px-2 py-0.5 text-[10px] font-bold border inline-flex items-center gap-1 ${
+                                        className={`px-1.5 py-0.5 text-[9px] font-bold border inline-flex items-center gap-0.5 leading-tight rounded ${
                                           deliveryZone.tab === 'quick'
                                             ? 'bg-[#ECFDF5] text-[#047857] border-[#6EE7B7]'
                                             : 'bg-[#F5F2EC] text-[#171514] border-[#DCD5CA]'
                                         }`}
                                       >
                                         {deliveryZone.tab === 'quick' ? (
-                                          <Zap className="w-2.5 h-2.5" />
+                                          <Zap className="w-2.5 h-2.5 shrink-0" />
                                         ) : (
-                                          <Truck className="w-2.5 h-2.5" />
+                                          <Truck className="w-2.5 h-2.5 shrink-0" />
                                         )}
-                                        {deliveryZone.badgeLabel}
+                                        <span className="truncate">{deliveryZone.tab === 'quick' ? 'Quick' : 'Normal'}</span>
                                       </span>
                                     )}
                                     <span
-                                      className={`px-2 py-0.5 text-[10px] font-semibold border ${
+                                      className={`px-1.5 py-0.5 text-[9px] font-semibold border leading-tight rounded ${
                                         normalizedCat === FOOD_CATEGORY
                                           ? 'bg-[#FFF7ED] text-[#C2410C] border-[#FED7AA]'
                                           : normalizedCat === GROCERIES_CATEGORY
@@ -2825,37 +2826,28 @@ export function BuyerStorefront({
                                       {sla.badgeText}
                                     </span>
                                     {isHyperlocalSection && typeof itemDistKm === 'number' && (
-                                      <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] inline-flex items-center gap-1">
-                                        <MapPin className="w-2.5 h-2.5" />
-                                        {itemDistKm.toFixed(1)} km away
-                                      </span>
-                                    )}
-                                    {product.verticalCode && (
-                                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[#FAF9F7] text-[#5C564E] border border-[#E7E3DC]">
-                                        {product.verticalCode}
+                                      <span className="px-1.5 py-0.5 text-[9px] font-mono font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] rounded inline-flex items-center gap-0.5 leading-tight">
+                                        <MapPin className="w-2.5 h-2.5 shrink-0" />
+                                        {itemDistKm.toFixed(1)} km
                                       </span>
                                     )}
                                     {normalizedCat === PHARMACY_CATEGORY &&
                                       product.attributes?.prescriptionType && (
-                                        <span className="px-2 py-0.5 text-[10px] font-semibold bg-white text-[#9E1B32] border border-[#FECDD3]">
+                                        <span className="px-1.5 py-0.5 text-[9px] font-semibold bg-white text-[#9E1B32] border border-[#FECDD3] rounded leading-tight">
                                           {product.attributes.prescriptionType}
                                         </span>
                                       )}
-                                    {!sla.isSameDay && discount >= 20 && (
-                                      <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]">
-                                        Super Deal · {discount}% Off
-                                      </span>
-                                    )}
                                   </div>
                                   {(cardRegion.restricted || product.sellerCity || effectiveStockPin) && (
                                     <div
-                                      className={`mb-2 px-2 py-1 text-[10px] font-medium border flex items-center gap-1 ${
+                                      className={`mb-1 px-1.5 py-0.5 text-[9px] font-medium border rounded flex items-center gap-1 ${
                                         !cardRegion.deliverable
                                           ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
                                           : cardRegion.hasBuyerLocation
                                             ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
                                             : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]'
                                       }`}
+                                      title={cardRegion.badgeText}
                                     >
                                       <MapPin className="w-2.5 h-2.5 shrink-0" />
                                       <span className="truncate">{cardRegion.badgeText}</span>
@@ -2868,41 +2860,39 @@ export function BuyerStorefront({
                             <button
                               type="button"
                               onClick={() => onSelectProduct(product)}
-                              className="text-left text-base font-semibold text-[#171514] hover:text-[#9E1B32] transition-colors line-clamp-1 cursor-pointer"
+                              title={product.title}
+                              className="text-left text-xs sm:text-[13px] font-semibold text-[#171514] hover:text-[#9E1B32] transition-colors line-clamp-1 leading-snug cursor-pointer"
                             >
                               {product.title}
                             </button>
 
-                            <p className="text-xs text-[#6A625A] mt-1.5 leading-relaxed line-clamp-3">
-                              {normalizedCat} · {product.fabric} · By {product.storeName}
-                              {product.sellerCity || getEffectiveStockPincode(product)
-                                ? ` (${[product.sellerCity, getEffectiveStockPincode(product) ? `Stock PIN ${getEffectiveStockPincode(product)}` : ''].filter(Boolean).join(' · ')})`
-                                : ''}
+                            <p className="text-[10px] text-[#6A625A] mt-0.5 leading-snug line-clamp-1">
+                              {product.subCategory || normalizedCat} · {product.storeName}
                               {sellerScores[product.sellerId] &&
                                 sellerScores[product.sellerId].totalReviews > 0 && (
                                   <span className="text-[#171514] font-mono tabular-nums">
                                     {' '}
-                                    · ★ {sellerScores[product.sellerId].averageRating} (Score{' '}
-                                    {sellerScores[product.sellerId].sellerScore}/100)
+                                    · ★ {sellerScores[product.sellerId].averageRating}
                                   </span>
                                 )}
                             </p>
 
-                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums text-[#57524C]">
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[9px] sm:text-[10px] font-mono tabular-nums text-[#57524C]">
                               {singleVariant ? (
-                                <span>
+                                <span className="truncate">
                                   {defaultSize === 'Free Size'
-                                    ? `Free Size · ${defaultSizeQty} available`
-                                    : `In Stock · ${defaultSizeQty} available`}
+                                    ? `Free Size · ${defaultSizeQty}`
+                                    : `Stock: ${defaultSizeQty}`}
                                 </span>
                               ) : (
-                                product.sizes.slice(0, 5).map((sz) => {
+                                product.sizes.slice(0, 4).map((sz) => {
                                   const qty = sizeStock[sz] ?? 0;
                                   const isPicked = sz === defaultSize;
                                   return (
                                     <button
                                       key={`${product.productId}-${sz}`}
                                       type="button"
+                                      title={`${sz} (${qty} available)`}
                                       disabled={qty <= 0}
                                       onClick={() =>
                                         setCardSelectedSize((prev) => ({
@@ -2910,13 +2900,13 @@ export function BuyerStorefront({
                                           [product.productId]: sz,
                                         }))
                                       }
-                                      className={`px-2 py-0.5 rounded-md border text-[11px] transition-colors cursor-pointer disabled:opacity-45 disabled:line-through disabled:cursor-not-allowed ${
+                                      className={`px-1.5 py-0.5 rounded border text-[9px] sm:text-[10px] leading-none transition-colors cursor-pointer disabled:opacity-45 disabled:line-through disabled:cursor-not-allowed ${
                                         isPicked
                                           ? 'bg-[#171514] border-[#171514] text-white font-semibold'
                                           : 'bg-[#FAF9F7] border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
                                       }`}
                                     >
-                                      {sz} ({qty})
+                                      {sz}
                                     </button>
                                   );
                                 })
@@ -2924,29 +2914,29 @@ export function BuyerStorefront({
                             </div>
                           </div>
 
-                          <div className="pt-3.5 mt-3.5 border-t border-[#F2EFE9] space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-baseline gap-2">
-                                <span className="text-[16px] font-semibold text-[#171514] font-mono tabular-nums">
+                          <div className="pt-2 mt-2 border-t border-[#F2EFE9] space-y-1.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <div className="flex items-baseline gap-1.5 min-w-0">
+                                <span className="text-[13px] sm:text-sm font-bold text-[#171514] font-mono tabular-nums">
                                   {formatINR(product.price)}
                                 </span>
                                 {product.mrp > product.price && (
-                                  <span className="text-xs text-[#8A8178] line-through font-mono tabular-nums">
+                                  <span className="text-[10px] text-[#8A8178] line-through font-mono tabular-nums truncate">
                                     {formatINR(product.mrp)}
                                   </span>
                                 )}
                               </div>
                               {discount > 0 && (
-                                <span className="text-xs font-semibold text-[#047857] tabular-nums">
-                                  Save {formatINR(product.mrp - product.price)}
+                                <span className="hidden sm:inline text-[10px] font-semibold text-[#047857] tabular-nums shrink-0">
+                                  {discount}% off
                                 </span>
                               )}
                             </div>
 
-                            {/* Interactive Action Row: Swiggy/Blinkit Live -/+ Stepper OR Add + 1-Tap Buy Now */}
-                            <div className="flex items-center gap-2">
+                            {/* Interactive Action Row: Compact -/+ Stepper OR Add + Buy */}
+                            <div className="flex items-center gap-1">
                               {cartMatch && onUpdateCartQuantity ? (
-                                <div className="flex-1 min-h-[40px] rounded-xl bg-[#171514] text-white flex items-center justify-between px-1.5">
+                                <div className="flex-1 min-h-[32px] rounded-lg bg-[#171514] text-white flex items-center justify-between px-1">
                                   <button
                                     type="button"
                                     aria-label="Decrease quantity in bag"
@@ -2963,11 +2953,11 @@ export function BuyerStorefront({
                                         setUpdatingCartId(null);
                                       }
                                     }}
-                                    className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-50"
+                                    className="w-6 h-6 rounded hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-50"
                                   >
-                                    <Minus className="w-3.5 h-3.5" />
+                                    <Minus className="w-3 h-3" />
                                   </button>
-                                  <span className="text-xs font-mono font-semibold tabular-nums">
+                                  <span className="text-[11px] font-mono font-semibold tabular-nums">
                                     {updatingCartId === cartMatch.cartItemId
                                       ? '...'
                                       : `${cartMatch.quantity} in Bag`}
@@ -2991,9 +2981,9 @@ export function BuyerStorefront({
                                         setUpdatingCartId(null);
                                       }
                                     }}
-                                    className="w-8 h-8 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-35"
+                                    className="w-6 h-6 rounded hover:bg-white/15 flex items-center justify-center cursor-pointer disabled:opacity-35"
                                   >
-                                    <Plus className="w-3.5 h-3.5" />
+                                    <Plus className="w-3 h-3" />
                                   </button>
                                 </div>
                               ) : (() => {
@@ -3011,6 +3001,7 @@ export function BuyerStorefront({
                                     <motion.button
                                       type="button"
                                       whileTap={{ scale: 0.97 }}
+                                      title={regionBlocked ? `Only in ${ctaRegion.allowedPlaceLabel}` : 'Add to Bag'}
                                       disabled={defaultSizeQty <= 0 || regionBlocked || addingId === product.productId}
                                       onClick={async () => {
                                         setAddingId(product.productId);
@@ -3020,17 +3011,17 @@ export function BuyerStorefront({
                                           setAddingId(null);
                                         }
                                       }}
-                                      className="flex-1 min-h-[40px] rounded-xl px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 bg-[#171514] hover:bg-[#9E1B32] text-white transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                      className="flex-1 min-w-0 min-h-[32px] rounded-lg px-2 text-[11px] font-semibold inline-flex items-center justify-center gap-1 bg-[#171514] hover:bg-[#9E1B32] text-white transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
-                                      <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                                      <ShoppingBag className="w-3 h-3 shrink-0" />
                                       <span className="truncate">
                                         {addingId === product.productId
-                                          ? 'Adding...'
+                                          ? '...'
                                           : defaultSizeQty <= 0
-                                            ? 'Out of Stock'
+                                            ? 'Out'
                                             : regionBlocked
-                                              ? `Only in ${ctaRegion.allowedPlaceLabel}`
-                                              : 'Add to Bag'}
+                                              ? `${ctaRegion.allowedPlaceLabel}`
+                                              : 'Add'}
                                       </span>
                                     </motion.button>
 
@@ -3038,11 +3029,12 @@ export function BuyerStorefront({
                                       <motion.button
                                         type="button"
                                         whileTap={{ scale: 0.97 }}
+                                        title={regionBlocked ? 'Unavailable' : cartMatch ? 'Checkout' : 'Buy Now'}
                                         disabled={defaultSizeQty <= 0 || regionBlocked}
                                         onClick={() => void onBuyNow(product, defaultSize)}
-                                        className="min-h-[40px] rounded-xl px-3.5 text-xs font-semibold border border-[#171514] text-[#171514] hover:bg-[#FAF6F0] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                                        className="min-h-[32px] rounded-lg px-2 text-[11px] font-semibold border border-[#171514] text-[#171514] hover:bg-[#FAF6F0] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                                       >
-                                        {regionBlocked ? 'Unavailable' : cartMatch ? 'Checkout' : 'Buy Now'}
+                                        {regionBlocked ? 'N/A' : cartMatch ? 'Pay' : 'Buy'}
                                       </motion.button>
                                     )}
 
@@ -3067,13 +3059,13 @@ export function BuyerStorefront({
                                             })
                                             .catch(() => {})
                                         }
-                                        className={`min-h-[40px] min-w-[40px] rounded-xl px-2.5 border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                                        className={`min-h-[32px] min-w-[30px] rounded-lg px-1.5 border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                                           shoppingList.some((s) => s.productId === product.productId)
                                             ? 'bg-[#ECFDF5] border-[#047857] text-[#047857]'
                                             : 'bg-white border-[#DCD5CA] text-[#57524C] hover:border-[#171514]'
                                         }`}
                                       >
-                                        <ClipboardList className="w-3.5 h-3.5" />
+                                        <ClipboardList className="w-3 h-3" />
                                       </button>
                                     )}
                                   </>
