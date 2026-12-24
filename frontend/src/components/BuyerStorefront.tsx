@@ -3,11 +3,15 @@ import {
   Armchair,
   Baby,
   BookOpen,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Copy,
   Droplets,
   Dumbbell,
+  Flame,
   Heart,
   HeartPulse,
   Home,
@@ -27,6 +31,7 @@ import {
   Smartphone,
   Sparkles,
   Tag,
+  TicketPercent,
   Truck,
   Tv,
   User as UserIcon,
@@ -173,6 +178,7 @@ interface BubblyCategoryTileProps {
   thumbnailFallbackUrl: string;
   isSelected: boolean;
   inStockCount: number;
+  minPrice?: number;
   index: number;
   onSelect: () => void;
 }
@@ -184,6 +190,7 @@ function BubblyCategoryTile({
   thumbnailFallbackUrl,
   isSelected,
   inStockCount,
+  minPrice,
   index,
   onSelect,
 }: BubblyCategoryTileProps) {
@@ -211,92 +218,65 @@ function BubblyCategoryTile({
       onClick={onSelect}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      initial={{ opacity: 0, y: 16, scale: 0.94 }}
+      initial={{ opacity: 0, y: 14, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       whileHover={{
-        y: -5,
-        scale: 1.025,
-        transition: { type: 'spring', stiffness: 420, damping: 18 },
+        y: -4,
+        scale: 1.02,
+        transition: { type: 'spring', stiffness: 420, damping: 20 },
       }}
       whileTap={{
-        scale: 0.95,
+        scale: 0.96,
         y: -1,
-        transition: { type: 'spring', stiffness: 520, damping: 20 },
+        transition: { type: 'spring', stiffness: 520, damping: 22 },
       }}
       transition={{
-        duration: 0.34,
-        delay: Math.min(index * 0.025, 0.25),
+        duration: 0.3,
+        delay: Math.min(index * 0.02, 0.2),
         ease: [0.16, 1, 0.3, 1],
       }}
-      className={`bubble-tile group w-full text-left p-2.5 sm:p-3 flex flex-col justify-between gap-2.5 border cursor-pointer overflow-hidden ${
+      className={`group relative w-full text-center rounded-2xl bg-white flex flex-col justify-between overflow-hidden cursor-pointer shadow-sm transition-shadow hover:shadow-md ${
         isSelected
-          ? 'bubble-tile-dark bg-[#171514] border-[#171514] text-white ring-2 ring-[#9E1B32]/40 ring-offset-2 ring-offset-[#FAF9F7]'
-          : 'bg-white/95 border-[#E7E3DC] hover:border-[#CFC7BC] text-[#171514]'
+          ? 'ring-2 ring-[#9E1B32] shadow-md'
+          : 'border border-white/80'
       }`}
     >
-      <span
-        aria-hidden="true"
-        className="bubble-orb-b absolute -bottom-7 -right-5 w-20 h-20 rounded-full pointer-events-none transition-transform duration-500 ease-out group-hover:scale-125"
-        style={{
-          background: isSelected
-            ? 'radial-gradient(circle at 40% 40%, rgba(232,213,176,0.22), transparent 72%)'
-            : `radial-gradient(circle at 40% 40%, ${tile.bubbleTint}, transparent 72%)`,
-        }}
-      />
+      {/* Top crisp title */}
+      <div className="px-2 pt-2.5 pb-1 flex flex-col items-center">
+        <p className="text-[11px] sm:text-xs font-bold leading-snug text-[#171514] line-clamp-2 min-h-[2.2em] flex items-center justify-center">
+          {tile.shortTitle}
+        </p>
+      </div>
 
-      <div
-        className={`relative z-10 w-full h-24 sm:h-28 rounded-xl overflow-hidden border flex items-center justify-center ${
-          isSelected
-            ? 'bg-white border-white/20 shadow-inner'
-            : 'bg-gradient-to-b from-white to-[#FAF8F5] border-[#EFEAE2]'
-        }`}
-      >
+      {/* Centered clean image */}
+      <div className="relative w-full h-20 sm:h-24 px-2 pb-1.5 flex items-center justify-center">
         <SmartImage
           src={thumbnailUrl}
           fallbackSrc={thumbnailFallbackUrl}
           alt={tile.shortTitle}
           fallbackLabel={tile.shortTitle}
-          className="w-full h-full object-contain p-2 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+          className="w-full h-full object-contain transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
         />
-
         <span
-          className={`absolute bottom-1.5 left-1.5 w-6 h-6 rounded-lg flex items-center justify-center bg-gradient-to-br ${tile.orbGradient} text-white shadow-sm`}
+          className={`absolute top-0.5 right-1.5 w-5 h-5 rounded-md flex items-center justify-center bg-gradient-to-br ${tile.orbGradient} text-white shadow-xs`}
         >
-          <Icon className="w-3.5 h-3.5 stroke-[2]" />
-        </span>
-
-        <span
-          className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums font-semibold backdrop-blur-sm border ${
-            inStockCount > 0
-              ? 'bg-emerald-50/95 text-emerald-700 border-emerald-200/80'
-              : 'bg-white/95 text-[#8A8178] border-[#E6DFD5]'
-          }`}
-        >
-          {inStockCount} in DB
+          <Icon className="w-3 h-3 stroke-[2.2]" />
         </span>
       </div>
 
-      <div className="relative z-10 px-0.5">
-        <p
-          className={`text-[13px] sm:text-sm font-semibold leading-snug line-clamp-1 ${
-            isSelected ? 'text-white' : 'text-[#171514]'
-          }`}
-        >
-          {tile.shortTitle}
-        </p>
-        <p
-          className={`text-[11px] leading-snug mt-0.5 line-clamp-1 ${
-            isSelected ? 'text-white/75' : 'text-[#6A625A]'
-          }`}
-        >
-          {tile.subtitle}
-        </p>
-        <p
-          className="text-[10px] font-semibold uppercase tracking-[0.07em] mt-1.5"
-          style={{ color: isSelected ? '#E8D5B0' : tile.accentHex }}
-        >
-          {tile.deliveryNote}
-        </p>
+      {/* Warm cream pastel bottom ribbon (matches reference layout in D-Zone palette) */}
+      <div
+        className={`w-full px-2 py-1.5 text-[10px] sm:text-[11px] font-bold truncate border-t ${
+          isSelected
+            ? 'bg-[#9E1B32] text-white border-[#9E1B32]'
+            : 'bg-[#FFF6E5] text-[#171514] border-[#F5E8CE]'
+        }`}
+      >
+        {inStockCount > 0 && typeof minPrice === 'number'
+          ? `From ${formatINR(minPrice)}`
+          : inStockCount > 0
+            ? `${inStockCount} in stock`
+            : tile.deliveryNote.replace(/^Delivery in\s*/i, '')}
       </div>
     </motion.button>
   );
@@ -352,6 +332,7 @@ export function BuyerStorefront({
 }: BuyerStorefrontProps) {
   const [deliverySpeedTab, setDeliverySpeedTab] = useState<DeliverySpeedTab>('quick');
   const [editingLocation, setEditingLocation] = useState(false);
+  const [copiedCouponCode, setCopiedCouponCode] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchLocation, setSearchLocation] = useState(
     userProfile?.postalCode || userProfile?.city || ''
@@ -1028,14 +1009,109 @@ export function BuyerStorefront({
     return terms.slice(0, 8);
   }, [sectionProducts]);
 
+  const categoryMinPrices = useMemo(() => {
+    const mins: Partial<Record<ProductCategory, number>> = {};
+    for (const p of sectionProducts) {
+      const cat = normalizeCategory(p.category);
+      if (mins[cat] === undefined || p.price < (mins[cat] as number)) {
+        mins[cat] = p.price;
+      }
+    }
+    return mins;
+  }, [sectionProducts]);
+
+  const theme = useMemo(() => {
+    if (storefrontSection === 'groceries') {
+      return {
+        topBarBg: '#052B20',
+        activeTabBg: '#D1FAE5',
+        activeTabText: '#047857',
+        canvasGradient:
+          'linear-gradient(180deg, #D1FAE5 0%, #E7FBF1 48%, #F4FAF7 86%, #FAF9F7 100%)',
+        accentHex: '#047857',
+        accentDarkHex: '#065F46',
+        accentSoftBg: '#ECFDF5',
+        accentBorder: '#A7F3D0',
+        cardFooterBg: '#FFF8E1',
+      };
+    }
+    if (storefrontSection === 'pharmacy') {
+      return {
+        topBarBg: '#3A0A17',
+        activeTabBg: '#FFE0E6',
+        activeTabText: '#9E1B32',
+        canvasGradient:
+          'linear-gradient(180deg, #FFE0E6 0%, #FFEDF1 48%, #FAF4F5 86%, #FAF9F7 100%)',
+        accentHex: '#9E1B32',
+        accentDarkHex: '#7D1427',
+        accentSoftBg: '#FFF1F2',
+        accentBorder: '#FECDD3',
+        cardFooterBg: '#FFF5E8',
+      };
+    }
+    if (storefrontSection === 'food') {
+      return {
+        topBarBg: '#431407',
+        activeTabBg: '#FDE1C8',
+        activeTabText: '#C2410C',
+        canvasGradient:
+          'linear-gradient(180deg, #FDE1C8 0%, #FFEFE0 48%, #FDF6EE 86%, #FAF9F7 100%)',
+        accentHex: '#C2410C',
+        accentDarkHex: '#9A3412',
+        accentSoftBg: '#FFF7ED',
+        accentBorder: '#FED7AA',
+        cardFooterBg: '#FFFBEB',
+      };
+    }
+    // Marketplace: D-Zone signature Crimson-Blush + Warm Champagne Gold
+    return {
+      topBarBg: '#241016',
+      activeTabBg: '#F6D8E0',
+      activeTabText: '#9E1B32',
+      canvasGradient:
+        'linear-gradient(180deg, #F6D8E0 0%, #F9E7EC 40%, #FBF1E8 78%, #FAF9F7 100%)',
+      accentHex: '#9E1B32',
+      accentDarkHex: '#7A1226',
+      accentSoftBg: '#FFF1F2',
+      accentBorder: '#F2C6CF',
+      cardFooterBg: '#FFF6E5',
+    };
+  }, [storefrontSection]);
+
+  const primaryCoupon = storeCoupons[0] || {
+    code: 'JIOMART50',
+    title: 'Flat ₹50 OFF',
+    description: 'On orders above ₹399',
+  };
+  const secondaryCoupon = storeCoupons[1] || null;
+
+  const handleCopyCoupon = (code: string) => {
+    try {
+      void navigator.clipboard?.writeText(code);
+    } catch {
+      // Clipboard optional in insecure contexts
+    }
+    setCopiedCouponCode(code);
+    window.setTimeout(() => setCopiedCouponCode(null), 2200);
+  };
+
   const activeBuyerDisplayLabel = useMemo(() => {
     const pin = activeCustomerLoc.postalCode?.trim();
     const city = activeCustomerLoc.city?.trim();
     if (city && pin) return `${city} · ${pin}`;
     if (pin) return `PIN ${pin}`;
     if (city) return city;
-    return 'Set delivery location / PIN';
+    return 'Set delivery location';
   }, [activeCustomerLoc.city, activeCustomerLoc.postalCode]);
+
+  const activeBuyerSubline = useMemo(() => {
+    if (userProfile?.addressLine?.trim()) return userProfile.addressLine.trim();
+    if (buyerGeo.fromGps) return 'Detected via live GPS · tap to edit';
+    if (activeCustomerLoc.postalCode || activeCustomerLoc.city) {
+      return `Showing Quick stock near ${activeBuyerDisplayLabel}`;
+    }
+    return 'Tap to enter city or 6-digit PIN code';
+  }, [userProfile?.addressLine, buyerGeo.fromGps, activeCustomerLoc.postalCode, activeCustomerLoc.city, activeBuyerDisplayLabel]);
 
   const profileInitials = useMemo(() => {
     const name = (userProfile?.displayName || '').trim();
@@ -1050,220 +1126,205 @@ export function BuyerStorefront({
   const walletPoints = userProfile?.loyaltyPoints ?? 50;
 
   return (
-    <main>
-      {/* 1. Quick & Normal Delivery Tabs + 2. Location, Wallet & Profile + 3. Search Bar */}
-      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 space-y-3.5">
-        {/* Row 1: Quick Delivery & Normal Delivery Tabs */}
+    <main className="bg-[#FAF9F7]">
+      {/* Row 1: Dark Top Folder-Tab Bar (Quick Delivery & Normal Delivery) */}
+      <div style={{ backgroundColor: theme.topBarBg }} className="pt-2.5 sm:pt-3">
         <div
           role="tablist"
           aria-label="Delivery speed tabs"
-          className="grid grid-cols-2 gap-2.5 p-1.5 rounded-2xl bg-[#F3EFE9] border border-[#E4DDD2]"
+          className="max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 flex items-end gap-2 sm:gap-3"
         >
+          {/* Quick Delivery Tab */}
           <button
             type="button"
             role="tab"
             aria-selected={deliverySpeedTab === 'quick'}
             onClick={() => setDeliverySpeedTab('quick')}
-            className={`relative min-h-[54px] px-3 sm:px-5 py-2.5 rounded-xl flex items-center justify-center sm:justify-between gap-2 text-left transition-all cursor-pointer ${
+            style={
               deliverySpeedTab === 'quick'
-                ? 'bg-[#047857] text-white shadow-sm'
-                : 'bg-transparent text-[#4A453F] hover:bg-white/70 hover:text-[#171514]'
+                ? { backgroundColor: theme.activeTabBg, color: theme.activeTabText }
+                : undefined
+            }
+            className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+              deliverySpeedTab === 'quick'
+                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                  deliverySpeedTab === 'quick' ? 'bg-white/20 text-white' : 'bg-[#ECFDF5] text-[#047857]'
-                }`}
-              >
-                <Zap className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-bold leading-tight truncate">
-                  Quick Delivery
-                </p>
-                <p
-                  className={`text-[10px] sm:text-[11px] truncate ${
-                    deliverySpeedTab === 'quick' ? 'text-white/85' : 'text-[#6A625A]'
-                  }`}
-                >
-                  Stock near you
-                </p>
-              </div>
-            </div>
+            <Zap className="w-4 h-4 fill-current shrink-0" />
+            <span className="truncate">Quick Delivery</span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+              className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
                 deliverySpeedTab === 'quick'
-                  ? 'bg-white text-[#047857]'
-                  : 'bg-white border border-[#DCD5CA] text-[#171514]'
+                  ? 'bg-white/85 text-[#171514]'
+                  : 'bg-[#171514]/10 text-[#171514]'
               }`}
             >
               {deliveryTabCounts.quick}
             </span>
           </button>
 
+          {/* Normal Delivery Tab */}
           <button
             type="button"
             role="tab"
             aria-selected={deliverySpeedTab === 'normal'}
             onClick={() => setDeliverySpeedTab('normal')}
-            className={`relative min-h-[54px] px-3 sm:px-5 py-2.5 rounded-xl flex items-center justify-center sm:justify-between gap-2 text-left transition-all cursor-pointer ${
+            style={
               deliverySpeedTab === 'normal'
-                ? 'bg-[#171514] text-white shadow-sm'
-                : 'bg-transparent text-[#4A453F] hover:bg-white/70 hover:text-[#171514]'
+                ? { backgroundColor: theme.activeTabBg, color: theme.activeTabText }
+                : undefined
+            }
+            className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+              deliverySpeedTab === 'normal'
+                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                  deliverySpeedTab === 'normal' ? 'bg-white/15 text-white' : 'bg-white text-[#171514]'
-                }`}
-              >
-                <Truck className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-bold leading-tight truncate">
-                  Normal Delivery
-                </p>
-                <p
-                  className={`text-[10px] sm:text-[11px] truncate ${
-                    deliverySpeedTab === 'normal' ? 'text-white/80' : 'text-[#6A625A]'
-                  }`}
-                >
-                  Standard courier
-                </p>
-              </div>
-            </div>
+            <Truck className="w-4 h-4 shrink-0" />
+            <span className="truncate">Normal Delivery</span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+              className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
                 deliverySpeedTab === 'normal'
-                  ? 'bg-white text-[#171514]'
-                  : 'bg-white border border-[#DCD5CA] text-[#171514]'
+                  ? 'bg-white/85 text-[#171514]'
+                  : 'bg-[#171514]/10 text-[#171514]'
               }`}
             >
               {deliveryTabCounts.normal}
             </span>
           </button>
-        </div>
 
-        {/* Row 2: User Location Details + Wallet + Profile Icon */}
-        <div className="rounded-2xl bg-white border border-[#E3DCD0] shadow-xs px-3.5 sm:px-4 py-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2.5">
-            <button
-              type="button"
-              onClick={() => setEditingLocation((v) => !v)}
-              className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
-              title="Change delivery location or PIN code"
-            >
-              <span className="w-9 h-9 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] text-[#9E1B32] flex items-center justify-center shrink-0">
-                <MapPin className="w-4 h-4" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6A625A]">
-                  {buyerGeo.fromGps ? 'GPS Delivery Location' : 'Deliver To'}
-                </span>
-                <span className="block text-xs sm:text-sm font-semibold text-[#171514] group-hover:text-[#9E1B32] transition-colors truncate">
-                  {activeBuyerDisplayLabel}
-                </span>
-              </span>
-            </button>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => void handleUseBrowserGps()}
-                disabled={pinningGeo}
-                aria-label="Use current GPS location"
-                title="Detect my GPS location"
-                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-xs font-medium text-[#171514] transition-colors cursor-pointer disabled:opacity-60"
-              >
-                {pinningGeo ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9E1B32]" />
-                ) : (
-                  <LocateFixed className="w-3.5 h-3.5 text-[#9E1B32]" />
-                )}
-                <span>GPS</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenAccount}
-                aria-label="Open D-Zone Wallet"
-                title="View Wallet & Rewards Balance"
-                className="h-9 px-2.5 sm:px-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
-              >
-                <Wallet className="w-4 h-4 text-[#D97706] shrink-0" />
-                <span className="font-mono tabular-nums">{formatINR(walletPoints)}</span>
-                <span className="hidden md:inline text-[11px] font-medium opacity-80">
-                  ({walletPoints} pts)
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => (onOpenProfile ? onOpenProfile() : onOpenAccount())}
-                aria-label={isSignedIn ? 'Edit user profile' : 'Sign in to profile'}
-                title={isSignedIn ? 'Edit Profile & Address' : 'Sign In / Profile'}
-                className="w-9 h-9 rounded-full bg-[#171514] hover:bg-[#9E1B32] text-white inline-flex items-center justify-center text-xs font-bold transition-colors shrink-0 cursor-pointer"
-              >
-                {isSignedIn && profileInitials ? (
-                  <span>{profileInitials}</span>
-                ) : (
-                  <UserIcon className="w-4 h-4" />
-                )}
-              </button>
-            </div>
+          {/* Right desktop hint on dark bar */}
+          <div className="hidden md:flex ml-auto mb-2.5 items-center gap-2 text-[11px] font-medium text-white/80">
+            <MapPin className="w-3.5 h-3.5 text-[#E8D5B0]" />
+            <span>
+              {deliverySpeedTab === 'quick'
+                ? 'Showing stock near your PIN / city'
+                : 'Showing standard nationwide delivery stock'}
+            </span>
           </div>
+        </div>
+      </div>
 
-          {editingLocation && (
-            <div className="pt-2.5 border-t border-[#EFECE6] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <AutocompleteInput
-                wrapperClassName="flex-1"
-                value={searchLocation}
-                onChange={(val) => {
-                  setSearchLocation(val);
-                  if (buyerGeo.fromGps) {
-                    setBuyerGeo((prev) => ({ ...prev, fromGps: false }));
-                  }
-                }}
-                suggestions={locationSuggestions}
-                maxVisible={8}
-                leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
-                placeholder="Enter City or 6-digit PIN (e.g. 560001)"
-                ariaLabel="City or PIN for Quick Delivery"
-                className="w-full min-h-[42px] pl-10 pr-3 py-2 text-sm bg-[#FAF9F7] border border-[#D8D0C4] rounded-xl focus:border-[#171514] focus:bg-white focus:outline-none"
-              />
-              <div className="flex items-center gap-2">
+      {/* Seamless Colorful D-Zone Gradient Canvas: Location + Wallet + Profile → Search → Categories → Coupon Bento → Showcase */}
+      <div style={{ background: theme.canvasGradient }} className="pb-6 sm:pb-8">
+        <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-4 space-y-3.5 sm:space-y-4">
+          {/* Row 2: User Location Details + Floating Wallet & Profile Icons */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setEditingLocation((v) => !v)}
+                className="min-w-0 flex-1 text-left group cursor-pointer"
+                title="Change delivery location or PIN code"
+              >
+                <span className="block text-[11px] font-medium text-[#4A453F]/85 leading-tight">
+                  {buyerGeo.fromGps ? 'Delivering via GPS to' : 'Delivery to'}
+                </span>
+                <span className="flex items-center gap-1 mt-0.5">
+                  <span className="text-lg sm:text-xl font-extrabold text-[#171514] group-hover:text-[#9E1B32] transition-colors truncate tracking-[-0.015em]">
+                    {activeBuyerDisplayLabel}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#171514] shrink-0 transition-transform ${
+                      editingLocation ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+                <span className="block text-[11px] sm:text-xs text-[#4A453F]/90 truncate mt-0.5">
+                  {activeBuyerSubline}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                {/* Floating Wallet Bubble with overlapping ₹ pill */}
                 <button
                   type="button"
-                  disabled={pinningGeo}
-                  onClick={() => void handleUseBrowserGps()}
-                  className="flex-1 sm:flex-initial min-h-[42px] px-3.5 rounded-xl bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  onClick={onOpenAccount}
+                  aria-label="Open D-Zone Wallet"
+                  title={`D-Zone Wallet: ${walletPoints} pts (${formatINR(walletPoints)})`}
+                  className="relative w-11 h-11 rounded-full bg-white shadow-md hover:scale-105 active:scale-95 transition-transform flex items-center justify-center cursor-pointer"
                 >
-                  {pinningGeo ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <LocateFixed className="w-3.5 h-3.5" />
-                  )}
-                  <span>{pinningGeo ? 'Locating...' : 'Use GPS'}</span>
+                  <Wallet className="w-5 h-5" style={{ color: theme.accentHex }} />
+                  <span
+                    className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[9px] font-mono font-bold tabular-nums shadow-xs border whitespace-nowrap"
+                    style={{
+                      backgroundColor: '#FFFBEB',
+                      borderColor: '#FCD34D',
+                      color: '#92400E',
+                    }}
+                  >
+                    {formatINR(walletPoints)}
+                  </span>
                 </button>
+
+                {/* Floating Profile Avatar Icon */}
                 <button
                   type="button"
-                  onClick={() => setEditingLocation(false)}
-                  className="min-h-[42px] px-3.5 rounded-xl border border-[#DCD5CA] bg-white hover:border-[#171514] text-xs font-semibold text-[#171514] cursor-pointer"
+                  onClick={() => (onOpenProfile ? onOpenProfile() : onOpenAccount())}
+                  aria-label={isSignedIn ? 'Edit user profile' : 'Sign in to profile'}
+                  title={isSignedIn ? 'Edit Profile & Address' : 'Sign In / Profile'}
+                  className="w-11 h-11 rounded-full bg-white/95 hover:bg-white shadow-md hover:scale-105 active:scale-95 transition-transform flex items-center justify-center text-xs font-extrabold cursor-pointer border border-white"
+                  style={{ color: theme.accentHex }}
                 >
-                  Done
+                  {isSignedIn && profileInitials ? (
+                    <span>{profileInitials}</span>
+                  ) : (
+                    <UserIcon className="w-5 h-5" />
+                  )}
                 </button>
               </div>
             </div>
-          )}
-        </div>
 
-        {/* Row 3: Search Bar Scoped to Current Screen's Database Inventory */}
-        <div className="rounded-2xl bg-white border border-[#E3DCD0] shadow-xs p-3 sm:p-4">
+            {editingLocation && (
+              <div className="rounded-2xl bg-white/95 backdrop-blur-sm shadow-md border border-white p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <AutocompleteInput
+                  wrapperClassName="flex-1"
+                  value={searchLocation}
+                  onChange={(val) => {
+                    setSearchLocation(val);
+                    if (buyerGeo.fromGps) {
+                      setBuyerGeo((prev) => ({ ...prev, fromGps: false }));
+                    }
+                  }}
+                  suggestions={locationSuggestions}
+                  maxVisible={8}
+                  leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
+                  placeholder="Enter City or 6-digit PIN (e.g. 560001)"
+                  ariaLabel="City or PIN for Quick Delivery"
+                  className="w-full min-h-[42px] pl-10 pr-3 py-2 text-sm bg-[#FAF9F7] border border-[#E5DDD2] rounded-xl focus:border-[#171514] focus:bg-white focus:outline-none"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pinningGeo}
+                    onClick={() => void handleUseBrowserGps()}
+                    style={{ backgroundColor: theme.accentHex }}
+                    className="flex-1 sm:flex-initial min-h-[42px] px-4 rounded-xl hover:opacity-92 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {pinningGeo ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <LocateFixed className="w-3.5 h-3.5" />
+                    )}
+                    <span>{pinningGeo ? 'Locating...' : 'Use GPS'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingLocation(false)}
+                    className="min-h-[42px] px-4 rounded-xl bg-[#171514] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Row 3: Full-Pill White Search Bar */}
           <form
             onSubmit={(e) => void handleRunPythonProductSearch(e, true)}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+            className="relative flex items-center bg-white rounded-full shadow-sm border border-white/90 pr-1.5"
           >
             <AutocompleteInput
               wrapperClassName="flex-1"
@@ -1284,7 +1345,7 @@ export function BuyerStorefront({
               }}
               suggestions={productSuggestions.universalSearch}
               maxVisible={12}
-              leftIcon={<Search className="w-5 h-5 text-[#9E1B32]" />}
+              leftIcon={<Search className="w-5 h-5 text-[#171514]/80" />}
               rightSlot={
                 searchQuery ? (
                   <button
@@ -1302,34 +1363,280 @@ export function BuyerStorefront({
               }
               placeholder={
                 storefrontSection === 'groceries'
-                  ? 'Search Groceries & Kirana items...'
+                  ? 'Search for groceries, atta, oil, dairy...'
                   : storefrontSection === 'pharmacy'
-                    ? 'Search medicines & pharmacy stock...'
+                    ? 'Search for medicines, wellness, devices...'
                     : storefrontSection === 'food'
-                      ? 'Search biryani, pizza, dosa, meals...'
-                      : 'Search dresses, mobiles, brands, or stock PIN...'
+                      ? 'Search for biryani, pizza, dosa, meals...'
+                      : 'Search for dresses, headphones, mobiles, PIN...'
               }
               ariaLabel="Search available database products"
-              className="w-full min-h-[46px] pl-12 pr-10 py-2 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#9E1B32] focus:ring-2 focus:ring-[#9E1B32]/15 focus:outline-none transition-all"
+              className="w-full min-h-[48px] pl-12 pr-9 py-2.5 text-sm bg-transparent rounded-full focus:outline-none text-[#171514] placeholder:text-[#6A625A]"
             />
 
+            <span className="h-6 w-px bg-[#E5E0D8] mx-1 shrink-0" aria-hidden="true" />
             <button
               type="submit"
               disabled={searchingPython}
-              className="min-h-[46px] px-6 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 shrink-0 shadow-xs"
+              aria-label="Search products"
+              title="Search inventory"
+              style={{ color: theme.accentHex }}
+              className="w-10 h-10 rounded-full hover:bg-[#FAF6F0] flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
             >
               {searchingPython ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
-                <Search className="w-4 h-4" />
+                <Search className="w-5 h-5" />
               )}
-              <span>{searchingPython ? 'Searching...' : 'Search'}</span>
             </button>
           </form>
 
+          {/* Row 4: Icon-Above-Label Category Tabs (with active bottom underline bar) */}
+          <div className="flex items-stretch gap-1 sm:gap-2 overflow-x-auto no-scrollbar pt-1 -mx-1 px-1">
+            {storefrontSection === 'marketplace' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTile('All')}
+                  className="group relative flex flex-col items-center justify-start gap-1 min-w-[66px] sm:min-w-[78px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                >
+                  <LayoutGrid
+                    className={`w-5 h-5 sm:w-[22px] sm:h-[22px] transition-colors ${
+                      activeCategory === 'All' ? 'text-[#171514] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
+                    }`}
+                  />
+                  <span
+                    className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
+                      activeCategory === 'All' ? 'font-bold text-[#171514]' : 'font-medium text-[#3F3A35]'
+                    }`}
+                  >
+                    All
+                  </span>
+                  {activeCategory === 'All' && (
+                    <span className="absolute bottom-0 inset-x-2 h-[3px] rounded-full bg-[#171514]" />
+                  )}
+                </button>
+                {marketplaceTiles.map((tile) => {
+                  const Icon = CATEGORY_ICONS[tile.id];
+                  const isActive = activeCategory === tile.id;
+                  const shortLabel = tile.shortTitle.split(' ')[0].replace('&', '');
+                  return (
+                    <button
+                      key={`tab-${tile.id}`}
+                      type="button"
+                      onClick={() => handleSelectTile(tile.id)}
+                      className="group relative flex flex-col items-center justify-start gap-1 min-w-[66px] sm:min-w-[82px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                    >
+                      <Icon
+                        className={`w-5 h-5 sm:w-[22px] sm:h-[22px] transition-colors ${
+                          isActive ? 'text-[#171514] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
+                        }`}
+                      />
+                      <span
+                        className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
+                          isActive ? 'font-bold text-[#171514]' : 'font-medium text-[#3F3A35]'
+                        }`}
+                      >
+                        {shortLabel}
+                      </span>
+                      {isActive && (
+                        <span
+                          className="absolute bottom-0 inset-x-2 h-[3px] rounded-full"
+                          style={{ backgroundColor: theme.accentHex }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDealFilter('deals20');
+                    scrollToCatalog();
+                  }}
+                  className="group relative flex flex-col items-center justify-start gap-1 min-w-[66px] sm:min-w-[78px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                >
+                  <TicketPercent
+                    className={`w-5 h-5 sm:w-[22px] sm:h-[22px] ${
+                      dealFilter === 'deals20' ? 'text-[#9E1B32] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
+                    }`}
+                  />
+                  <span
+                    className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
+                      dealFilter === 'deals20' ? 'font-bold text-[#9E1B32]' : 'font-medium text-[#3F3A35]'
+                    }`}
+                  >
+                    Coupons
+                  </span>
+                  {dealFilter === 'deals20' && (
+                    <span className="absolute bottom-0 inset-x-2 h-[3px] rounded-full bg-[#9E1B32]" />
+                  )}
+                </button>
+              </>
+            ) : (
+              (
+                [
+                  { id: 'all' as const, label: 'All', icon: LayoutGrid },
+                  ...(storefrontSection === 'groceries'
+                    ? [{ id: 'under199' as const, label: 'Under ₹199', icon: Tag }]
+                    : []),
+                  { id: 'under499' as const, label: 'Under ₹499', icon: Sparkles },
+                  ...(storefrontSection === 'food'
+                    ? [
+                        { id: 'veg' as const, label: 'Pure Veg', icon: UtensilsCrossed },
+                        { id: 'fast30' as const, label: '30 Mins', icon: Zap },
+                      ]
+                    : []),
+                  ...(storefrontSection === 'pharmacy'
+                    ? [
+                        { id: 'otc' as const, label: 'OTC', icon: HeartPulse },
+                        { id: 'rx' as const, label: 'Rx Upload', icon: ClipboardList },
+                      ]
+                    : []),
+                  { id: 'deals20' as const, label: 'Coupons', icon: TicketPercent },
+                ] as { id: DealFilterKey; label: string; icon: typeof LayoutGrid }[]
+              ).map((chip) => {
+                const Icon = chip.icon;
+                const isActive = dealFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      setDealFilter(chip.id);
+                      scrollToCatalog();
+                    }}
+                    className="relative flex flex-col items-center justify-start gap-1 min-w-[70px] sm:min-w-[84px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                  >
+                    <Icon
+                      className={`w-5 h-5 sm:w-[22px] sm:h-[22px] ${
+                        isActive ? 'text-[#171514] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
+                      }`}
+                    />
+                    <span
+                      className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
+                        isActive ? 'font-bold text-[#171514]' : 'font-medium text-[#3F3A35]'
+                      }`}
+                    >
+                      {chip.label}
+                    </span>
+                    {isActive && (
+                      <span
+                        className="absolute bottom-0 inset-x-2 h-[3px] rounded-full"
+                        style={{ backgroundColor: theme.accentHex }}
+                      />
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Two-Card Colorful Coupon & Rewards Bento (uses real DB coupons & wallet rewards) */}
+          <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+            {/* Left Coupon Ticket Card */}
+            <button
+              type="button"
+              onClick={() => handleCopyCoupon(primaryCoupon.code)}
+              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-3.5 py-3.5 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+              title="Tap to copy coupon code"
+            >
+              <div
+                style={{ backgroundColor: theme.accentHex }}
+                className="inline-flex items-center gap-2 px-3 py-1 rounded-lg border-2 border-dashed border-white/60 text-white shadow-xs"
+              >
+                <span className="text-[9px] font-bold uppercase tracking-wider leading-none text-left opacity-90">
+                  Coupon
+                  <br />
+                  Code
+                </span>
+                <span className="h-5 w-px bg-white/40" />
+                <span className="font-mono text-sm sm:text-base font-extrabold tracking-wide">
+                  {primaryCoupon.code}
+                </span>
+                {copiedCouponCode === primaryCoupon.code ? (
+                  <Check className="w-3.5 h-3.5 text-[#FEF08A]" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 opacity-80 group-hover:opacity-100" />
+                )}
+              </div>
+              <p className="mt-2 text-xs sm:text-sm font-extrabold text-[#171514]">
+                {copiedCouponCode === primaryCoupon.code
+                  ? `Copied ${primaryCoupon.code}! Apply in Bag`
+                  : primaryCoupon.title}
+              </p>
+              <p className="text-[11px] text-[#6A625A] truncate max-w-full">
+                {primaryCoupon.description || 'Apply coupon code during checkout'}
+              </p>
+            </button>
+
+            {/* Center floating "+" badge between cards */}
+            <span
+              aria-hidden="true"
+              style={{ backgroundColor: theme.accentHex }}
+              className="hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full text-white items-center justify-center shadow-md ring-2 ring-white"
+            >
+              <Plus className="w-4 h-4 stroke-[2.8]" />
+            </span>
+
+            {/* Right Rewards & Extra Offer Card */}
+            <button
+              type="button"
+              onClick={() =>
+                secondaryCoupon ? handleCopyCoupon(secondaryCoupon.code) : onOpenAccount()
+              }
+              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-3.5 py-3.5 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
+            >
+              <div className="flex items-center gap-1.5 text-base sm:text-lg font-extrabold leading-none">
+                <Flame className="w-4 h-4" style={{ color: theme.accentHex }} />
+                <span style={{ color: theme.accentHex }}>
+                  {secondaryCoupon ? secondaryCoupon.title : '+2% REWARDS'}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                {secondaryCoupon ? (
+                  <span
+                    className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold border"
+                    style={{
+                      backgroundColor: theme.accentSoftBg,
+                      borderColor: theme.accentBorder,
+                      color: theme.accentHex,
+                    }}
+                  >
+                    {copiedCouponCode === secondaryCoupon.code
+                      ? `Copied ${secondaryCoupon.code}`
+                      : `Use ${secondaryCoupon.code}`}
+                  </span>
+                ) : (
+                  <span
+                    className="px-2 py-0.5 rounded-md text-[11px] font-bold border"
+                    style={{
+                      backgroundColor: '#FFFBEB',
+                      borderColor: '#FDE68A',
+                      color: '#92400E',
+                    }}
+                  >
+                    Wallet: {formatINR(walletPoints)}
+                  </span>
+                )}
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]">
+                  {deliveryTabCounts.quick} Quick Near You
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-[#6A625A] truncate max-w-full">
+                {secondaryCoupon
+                  ? secondaryCoupon.description || 'Tap to copy & redeem at checkout'
+                  : 'Earn D-Zone Reward Points on every order'}
+              </p>
+            </button>
+          </div>
+
+          {/* Quick Popular Search Pills */}
           {quickSearchSuggestions.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-[#6A625A] font-medium mr-1">Popular:</span>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <span className="text-[11px] font-semibold text-[#4A453F] shrink-0 mr-0.5">
+                Trending:
+              </span>
               {quickSearchSuggestions.map((term) => (
                 <button
                   key={term}
@@ -1338,10 +1645,10 @@ export function BuyerStorefront({
                     setSearchQuery(term);
                     scrollToCatalog();
                   }}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer shadow-xs ${
                     searchQuery.toLowerCase() === term.toLowerCase()
-                      ? 'bg-[#171514] border-[#171514] text-white'
-                      : 'bg-white border-[#E4DDD2] text-[#453F3A] hover:border-[#9E1B32] hover:text-[#9E1B32]'
+                      ? 'bg-[#171514] text-white'
+                      : 'bg-white/90 text-[#171514] hover:bg-white'
                   }`}
                 >
                   {term}
@@ -1349,104 +1656,30 @@ export function BuyerStorefront({
               ))}
             </div>
           )}
-        </div>
-      </section>
 
-      {/* Row 4: Categories (Marketplace departments OR quick category strip for hyperlocal verticals) */}
-      {storefrontSection !== 'marketplace' && (
-        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-            {(
-              [
-                { id: 'all' as const, label: `All ${storefrontSection === 'groceries' ? 'Kirana' : storefrontSection === 'pharmacy' ? 'Pharmacy' : 'Food'}` },
-                ...(storefrontSection === 'groceries'
-                  ? [{ id: 'under199' as const, label: 'Under ₹199' }]
-                  : []),
-                { id: 'under499' as const, label: 'Under ₹499' },
-                ...(storefrontSection === 'food'
-                  ? [
-                      { id: 'veg' as const, label: 'Pure Veg' },
-                      { id: 'fast30' as const, label: 'Under 30 Mins' },
-                    ]
-                  : []),
-                ...(storefrontSection === 'pharmacy'
-                  ? [
-                      { id: 'otc' as const, label: 'OTC Medicines' },
-                      { id: 'rx' as const, label: 'Rx Prescription' },
-                    ]
-                  : []),
-                { id: 'deals20' as const, label: '20%+ Off Deals' },
-              ] as { id: DealFilterKey; label: string }[]
-            ).map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => {
-                  setDealFilter(chip.id);
-                  scrollToCatalog();
-                }}
-                className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  dealFilter === chip.id
-                    ? 'bg-[#171514] border-[#171514] text-white'
-                    : 'bg-white border-[#DCD5CA] text-[#4A453F] hover:border-[#171514]'
-                }`}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Section 2 (Marketplace screen only): The 10 non-Grocery, non-Pharmacy Departments */}
-      {storefrontSection === 'marketplace' && (
-        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-7 sm:pt-9 pb-3">
-          <div className="flex flex-wrap items-end justify-between gap-3 mb-5 sm:mb-6">
-            <div>
-              <p className="text-xs font-semibold text-[#9E1B32] uppercase tracking-[0.12em] mb-1">
-                Marketplace Departments (All Others · 10 Categories)
-              </p>
-              <h2 className="text-2xl sm:text-3xl font-semibold text-[#171514]">
-                Explore Marketplace Departments
-              </h2>
+          {/* Colorful Pastel-Bottom Showcase Category Grid (Marketplace screen) */}
+          {storefrontSection === 'marketplace' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5 pt-1">
+              {marketplaceTiles.map((tile, idx) => (
+                <BubblyCategoryTile
+                  key={tile.id}
+                  tile={tile}
+                  icon={CATEGORY_ICONS[tile.id]}
+                  thumbnailUrl={categoryThumbnails[tile.id]?.imageUrl || tile.thumbnailUrl}
+                  thumbnailFallbackUrl={
+                    categoryThumbnails[tile.id]?.fallbackUrl || tile.thumbnailFallbackUrl
+                  }
+                  isSelected={activeCategory === tile.id}
+                  inStockCount={categoryStats[tile.id] ?? 0}
+                  minPrice={categoryMinPrices[tile.id]}
+                  index={idx}
+                  onSelect={() => handleSelectTile(tile.id)}
+                />
+              ))}
             </div>
-
-            <motion.button
-              type="button"
-              whileHover={{ y: -2, scale: 1.03 }}
-              whileTap={{ scale: 0.94 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 18 }}
-              onClick={() => handleSelectTile('All')}
-              className={`min-h-[42px] rounded-full inline-flex items-center gap-2 px-4 text-xs sm:text-sm font-medium border transition-colors cursor-pointer ${
-                activeCategory === 'All'
-                  ? 'bg-[#171514] border-[#171514] text-white shadow-sm'
-                  : 'bg-white border-[#DCD5CA] text-[#171514] hover:border-[#171514]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              <span>All Marketplace ({sectionProducts.length} in DB)</span>
-            </motion.button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
-            {marketplaceTiles.map((tile, idx) => (
-              <BubblyCategoryTile
-                key={tile.id}
-                tile={tile}
-                icon={CATEGORY_ICONS[tile.id]}
-                thumbnailUrl={categoryThumbnails[tile.id]?.imageUrl || tile.thumbnailUrl}
-                thumbnailFallbackUrl={
-                  categoryThumbnails[tile.id]?.fallbackUrl || tile.thumbnailFallbackUrl
-                }
-                isSelected={activeCategory === tile.id}
-                inStockCount={categoryStats[tile.id] ?? 0}
-                index={idx}
-                onSelect={() => handleSelectTile(tile.id)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
+          )}
+        </div>
+      </div>
 
       {/* Section 3: Dedicated Assisted Upload Strip (ONLY on Groceries & Kirana OR Health & Pharmacy) */}
       {(storefrontSection === 'groceries' || storefrontSection === 'pharmacy') && (
@@ -2320,9 +2553,9 @@ export function BuyerStorefront({
                     >
                       <GlossySurface
                         lift
-                        className="group bg-white border border-[#E7E3DC] hover:border-[#D5CEC3] flex flex-col h-full rounded-2xl"
+                        className="group bg-white border border-[#EFE6DA] hover:border-[#9E1B32]/40 shadow-sm hover:shadow-md transition-shadow flex flex-col h-full rounded-2xl overflow-hidden"
                       >
-                        <div className="relative aspect-[4/3] sm:aspect-[3/4] bg-white overflow-hidden border-b border-[#F2EFE9]">
+                        <div className="relative aspect-[4/3] sm:aspect-[3/4] bg-[#FFFBF5] overflow-hidden border-b border-[#F4EBDD]">
                           <button
                             type="button"
                             onClick={() => onSelectProduct(product)}
