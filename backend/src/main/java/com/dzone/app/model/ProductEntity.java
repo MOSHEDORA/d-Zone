@@ -92,7 +92,7 @@ public class ProductEntity {
 
     private Instant outOfStockSince;
 
-    @Column(nullable = false, length = 16)
+    @Column(length = 16)
     private String stockPincode = "";
 
     @Transient

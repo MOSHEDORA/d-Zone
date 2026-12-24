@@ -26,13 +26,13 @@ public class SellerStoreEntity {
     @Column(columnDefinition = "TEXT", nullable = false)
     private List<String> registeredCategories = new ArrayList<>();
 
-    @Column(nullable = false, length = 200)
+    @Column(length = 200)
     private String addressLine = "";
 
     @Column(nullable = false, length = 80)
     private String city;
 
-    @Column(nullable = false, length = 16)
+    @Column(length = 16)
     private String postalCode = "";
 
     @Column(nullable = false)
