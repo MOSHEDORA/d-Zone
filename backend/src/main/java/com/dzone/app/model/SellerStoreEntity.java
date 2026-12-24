@@ -26,8 +26,14 @@ public class SellerStoreEntity {
     @Column(columnDefinition = "TEXT", nullable = false)
     private List<String> registeredCategories = new ArrayList<>();
 
+    @Column(nullable = false, length = 200)
+    private String addressLine = "";
+
     @Column(nullable = false, length = 80)
     private String city;
+
+    @Column(nullable = false, length = 16)
+    private String postalCode = "";
 
     @Column(nullable = false)
     private boolean gstVerified = false;
@@ -60,8 +66,12 @@ public class SellerStoreEntity {
     public void setCategoryFocus(String categoryFocus) { this.categoryFocus = categoryFocus; }
     public List<String> getRegisteredCategories() { return registeredCategories; }
     public void setRegisteredCategories(List<String> registeredCategories) { this.registeredCategories = registeredCategories; }
+    public String getAddressLine() { return addressLine == null ? "" : addressLine; }
+    public void setAddressLine(String addressLine) { this.addressLine = addressLine == null ? "" : addressLine.trim(); }
     public String getCity() { return city; }
     public void setCity(String city) { this.city = city; }
+    public String getPostalCode() { return postalCode == null ? "" : postalCode; }
+    public void setPostalCode(String postalCode) { this.postalCode = postalCode == null ? "" : postalCode.trim(); }
     public boolean isGstVerified() { return gstVerified; }
     public void setGstVerified(boolean gstVerified) { this.gstVerified = gstVerified; }
     public Instant getCreatedAt() { return createdAt; }

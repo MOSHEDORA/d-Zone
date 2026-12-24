@@ -1,13 +1,11 @@
-import { AnimatePresence, motion, useScroll, useTransform } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Armchair,
-  ArrowRight,
   Baby,
   BookOpen,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
-  Database,
   Droplets,
   Dumbbell,
   Heart,
@@ -29,14 +27,21 @@ import {
   Smartphone,
   Sparkles,
   Tag,
+  Truck,
   Tv,
   User as UserIcon,
   UtensilsCrossed,
+  Wallet,
   X,
   Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { fetchSellerScores } from '../lib/commerceOpsClient';
+import {
+  classifyProductDeliveryTab,
+  getEffectiveStockPincode,
+  type DeliverySpeedTab,
+} from '../lib/deliveryZone';
 import { subscribeRealtimeTopic } from '../lib/firebase';
 import { formatINR, getDiscountPercent } from '../lib/format';
 import {
@@ -117,6 +122,7 @@ interface BuyerStorefrontProps {
   onToggleWishlist: (product: Product) => Promise<void>;
   onOpenWishlist: () => void;
   onOpenAccount: () => void;
+  onOpenProfile?: () => void;
   onOpenAttachmentOrder: (desk: 'medicines' | 'kirana') => void;
 }
 
@@ -341,8 +347,11 @@ export function BuyerStorefront({
   onToggleWishlist,
   onOpenWishlist,
   onOpenAccount,
+  onOpenProfile,
   onOpenAttachmentOrder,
 }: BuyerStorefrontProps) {
+  const [deliverySpeedTab, setDeliverySpeedTab] = useState<DeliverySpeedTab>('quick');
+  const [editingLocation, setEditingLocation] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchLocation, setSearchLocation] = useState(
     userProfile?.postalCode || userProfile?.city || ''
@@ -396,7 +405,6 @@ export function BuyerStorefront({
   const [pinningGeo, setPinningGeo] = useState(false);
   const [sellerSearchQuery, setSellerSearchQuery] = useState('');
   const [selectedSellerFilterId, setSelectedSellerFilterId] = useState<string | null>(null);
-  const heroRef = useRef<HTMLElement | null>(null);
   const skipNextSearchLocGeocodeRef = useRef(false);
 
   useEffect(() => {
@@ -638,13 +646,6 @@ export function BuyerStorefront({
     }
   };
 
-  const { scrollYProgress: heroScroll } = useScroll({
-    target: heroRef,
-    offset: ['start start', 'end start'],
-  });
-  const heroSheenX = useTransform(heroScroll, [0, 1], ['0%', '16%']);
-  const heroSheenY = useTransform(heroScroll, [0, 1], ['0%', '22%']);
-
   const wishlistIds = useMemo(() => new Set(wishlist.map((w) => w.productId)), [wishlist]);
 
   // ONLY available active products in SQL database (status === 'active' and stock > 0), zero dummy/simulated stock
@@ -839,7 +840,30 @@ export function BuyerStorefront({
       });
   }, [sectionProducts, onlineSellers, buyerGeo, nearbySellerDistanceMap, sellerScores, sellerSearchQuery, isHyperlocalSection, nearbyRadiusKm]);
 
-  const filteredProducts = useMemo(() => {
+  const activeCustomerLoc = useMemo(() => {
+    const resolved = resolveCatalogBuyerLocation(searchLocation, buyerGeo, userProfile);
+    return {
+      city: resolved.buyerCity,
+      postalCode: resolved.buyerPostalCode,
+      lat: buyerGeo.lat,
+      lng: buyerGeo.lng,
+      hasCoords: buyerGeo.hasCoords,
+    };
+  }, [searchLocation, buyerGeo, userProfile]);
+
+  const productDeliveryMap = useMemo(() => {
+    const map: Record<string, ReturnType<typeof classifyProductDeliveryTab>> = {};
+    for (const p of sectionProducts) {
+      map[p.productId] = classifyProductDeliveryTab(
+        p,
+        activeCustomerLoc,
+        liveSellerDistanceMap[p.sellerId]
+      );
+    }
+    return map;
+  }, [sectionProducts, activeCustomerLoc, liveSellerDistanceMap]);
+
+  const baseFilteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const qTokens = q.split(/\s+/).filter((t) => t.length >= 2);
     const pyMatchedCats = (pythonProductResult?.matchedCategories || []).map((m) => m.category);
@@ -892,7 +916,7 @@ export function BuyerStorefront({
       if (!q) return true;
 
       const fullHaystack =
-        `${p.title} ${p.brand} ${p.category} ${normalized} ${p.subCategory} ${p.fabric} ${p.description} ${p.storeName}`.toLowerCase();
+        `${p.title} ${p.brand} ${p.category} ${normalized} ${p.subCategory} ${p.fabric} ${p.description} ${p.storeName} ${getEffectiveStockPincode(p)}`.toLowerCase();
       if (fullHaystack.includes(q)) return true;
       if (qTokens.length > 1 && qTokens.every((tok) => fullHaystack.includes(tok))) return true;
 
@@ -937,25 +961,45 @@ export function BuyerStorefront({
     pythonProductResult,
     liveSellerDistanceMap,
     nearbyRadiusKm,
+    isHyperlocalSection,
+    buyerGeo.hasCoords,
   ]);
+
+  const deliveryTabCounts = useMemo(() => {
+    let quick = 0;
+    let normal = 0;
+    for (const p of baseFilteredProducts) {
+      if (productDeliveryMap[p.productId]?.tab === 'quick') quick += 1;
+      else normal += 1;
+    }
+    return { quick, normal };
+  }, [baseFilteredProducts, productDeliveryMap]);
+
+  const filteredProducts = useMemo(
+    () =>
+      baseFilteredProducts.filter(
+        (p) => (productDeliveryMap[p.productId]?.tab || 'normal') === deliverySpeedTab
+      ),
+    [baseFilteredProducts, productDeliveryMap, deliverySpeedTab]
+  );
 
   useEffect(() => {
     setVisibleCount(36);
-  }, [storefrontSection, activeCategory, searchQuery, selectedSellerFilterId, sortBy, dealFilter, foodCuisineFilter]);
+  }, [
+    storefrontSection,
+    activeCategory,
+    searchQuery,
+    selectedSellerFilterId,
+    sortBy,
+    dealFilter,
+    foodCuisineFilter,
+    deliverySpeedTab,
+  ]);
 
   const visibleProducts = useMemo(
     () => filteredProducts.slice(0, visibleCount),
     [filteredProducts, visibleCount]
   );
-
-  const spotlightProduct = useMemo(() => {
-    if (storefrontSection === 'marketplace' && activeCategory !== 'All') {
-      return (
-        sectionProducts.find((p) => normalizeCategory(p.category) === activeCategory) || null
-      );
-    }
-    return sectionProducts[0] || null;
-  }, [sectionProducts, storefrontSection, activeCategory]);
 
   const activeDepartmentMeta =
     storefrontSection === 'groceries'
@@ -972,62 +1016,6 @@ export function BuyerStorefront({
     ? CATEGORY_ICONS[activeDepartmentMeta.id]
     : LayoutGrid;
 
-  const heroTheme =
-    storefrontSection === 'groceries'
-      ? {
-          bgClass: 'bg-gradient-to-br from-[#062E22] via-[#064E3B] to-[#047857] border-[#065F46]',
-          glowStyle:
-            'radial-gradient(circle at 78% 22%, rgba(52, 211, 153, 0.28), transparent 52%), radial-gradient(circle at 14% 85%, rgba(254, 243, 199, 0.14), transparent 45%)',
-          kicker: 'D-Zone · Groceries & Kirana (Same-Day 15–45 Mins)',
-          heading: 'Same-Day Kirana & Fresh Staples Delivered in Minutes.',
-          subcopy:
-            'Dedicated daily groceries, organic staples, snacks & household kirana essentials stocked by local verified stores — same-day delivery within 15–45 mins.',
-          ctaLabel: 'Browse Groceries Stock',
-          ctaClass: 'bg-[#10B981] hover:bg-[#059669] text-[#052E22] font-semibold',
-        }
-      : storefrontSection === 'pharmacy'
-        ? {
-            bgClass: 'bg-gradient-to-br from-[#2B0A13] via-[#591122] to-[#881337] border-[#6F162B]',
-            glowStyle:
-              'radial-gradient(circle at 78% 22%, rgba(251, 113, 133, 0.30), transparent 52%), radial-gradient(circle at 14% 85%, rgba(232, 213, 176, 0.16), transparent 45%)',
-            kicker: 'D-Zone · Health & Pharmacy (Same-Day 1–2 Hrs)',
-            heading: 'Same-Day Medicines & Wellness — Within Hours.',
-            subcopy:
-              'Dedicated pharmacy & healthcare screen showing verified batch & expiry stock with urgent same-day delivery (30–90 mins) and one-tap Rx upload.',
-            ctaLabel: 'Browse Pharmacy Stock',
-            ctaClass: 'bg-white text-[#881337] hover:bg-[#FAF9F7] font-semibold',
-          }
-        : storefrontSection === 'food'
-          ? {
-              bgClass: 'bg-gradient-to-br from-[#431407] via-[#7C2D12] to-[#C2410C] border-[#9A3412]',
-              glowStyle:
-                'radial-gradient(circle at 78% 22%, rgba(251, 146, 60, 0.34), transparent 52%), radial-gradient(circle at 14% 85%, rgba(254, 215, 170, 0.16), transparent 45%)',
-              kicker: 'D-Zone · Hot Food & Restaurants (Same-Day 20–45 Mins)',
-              heading: 'Fresh Kitchen Meals Delivered Hot Within Minutes.',
-              subcopy:
-                'Explore verified restaurant kitchens in our database — Biryani, North Indian Thalis, South Indian Tiffins, Pure Veg filters & same-day hot delivery.',
-              ctaLabel: 'Explore Food Menu',
-              ctaClass: 'bg-[#FDBA74] hover:bg-[#FB923C] text-[#431407] font-semibold',
-            }
-          : {
-              bgClass: 'bg-[#151211] border-[#2A2523]',
-              glowStyle:
-                'radial-gradient(circle at 78% 22%, rgba(158, 27, 50, 0.36), transparent 50%), radial-gradient(circle at 16% 85%, rgba(232, 213, 176, 0.16), transparent 44%)',
-              kicker: activeDepartmentMeta
-                ? `D-Zone Marketplace · ${activeDepartmentMeta.shortTitle}`
-                : 'D-Zone Superstore · Standard Multi-Day & Express',
-              heading: activeDepartmentMeta
-                ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.deliveryNote}.`
-                : 'Mobiles, electronics, fashion & home — delivered in 2–7 days.',
-              subcopy: activeDepartmentMeta
-                ? `Browsing live stocked ${activeDepartmentMeta.shortTitle} listings from database sellers (${activeDepartmentMeta.deliveryNote}).`
-                : 'Kirana, Food & Medicines ship Same-Day within minutes/hours; Marketplace departments deliver reliably in 2–7 days.',
-              ctaLabel: activeDepartmentMeta
-                ? `Explore ${activeDepartmentMeta.shortTitle}`
-                : 'Browse Stocked Inventory',
-            ctaClass: 'bg-[#9E1B32] hover:bg-[#B8203B] text-white',
-          };
-
   const quickSearchSuggestions = useMemo(() => {
     const terms = Array.from(
       new Set(
@@ -1040,146 +1028,242 @@ export function BuyerStorefront({
     return terms.slice(0, 8);
   }, [sectionProducts]);
 
+  const activeBuyerDisplayLabel = useMemo(() => {
+    const pin = activeCustomerLoc.postalCode?.trim();
+    const city = activeCustomerLoc.city?.trim();
+    if (city && pin) return `${city} · ${pin}`;
+    if (pin) return `PIN ${pin}`;
+    if (city) return city;
+    return 'Set delivery location / PIN';
+  }, [activeCustomerLoc.city, activeCustomerLoc.postalCode]);
+
+  const profileInitials = useMemo(() => {
+    const name = (userProfile?.displayName || '').trim();
+    if (!name) return '';
+    return name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('');
+  }, [userProfile?.displayName]);
+
+  const walletPoints = userProfile?.loyaltyPoints ?? 50;
+
   return (
     <main>
-      {/* Section 1: Distinct Screen Hero */}
-      <section
-        ref={heroRef}
-        className={`relative w-full text-white overflow-hidden border-b ${heroTheme.bgClass}`}
-      >
-        <motion.div
-          aria-hidden="true"
-          style={{ x: heroSheenX, y: heroSheenY }}
-          className="absolute -inset-12 opacity-65 pointer-events-none"
+      {/* 1. Quick & Normal Delivery Tabs + 2. Location, Wallet & Profile + 3. Search Bar */}
+      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 space-y-3.5">
+        {/* Row 1: Quick Delivery & Normal Delivery Tabs */}
+        <div
+          role="tablist"
+          aria-label="Delivery speed tabs"
+          className="grid grid-cols-2 gap-2.5 p-1.5 rounded-2xl bg-[#F3EFE9] border border-[#E4DDD2]"
         >
-          <div className="w-full h-full" style={{ background: heroTheme.glowStyle }} />
-        </motion.div>
-
-        <div className="relative z-10 max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-9 sm:py-12 lg:py-14">
-          <div
-            className={`grid grid-cols-1 gap-8 lg:gap-10 items-center ${
-              spotlightProduct ? 'lg:grid-cols-[1.2fr_0.8fr]' : 'max-w-3xl'
+          <button
+            type="button"
+            role="tab"
+            aria-selected={deliverySpeedTab === 'quick'}
+            onClick={() => setDeliverySpeedTab('quick')}
+            className={`relative min-h-[54px] px-3 sm:px-5 py-2.5 rounded-xl flex items-center justify-center sm:justify-between gap-2 text-left transition-all cursor-pointer ${
+              deliverySpeedTab === 'quick'
+                ? 'bg-[#047857] text-white shadow-sm'
+                : 'bg-transparent text-[#4A453F] hover:bg-white/70 hover:text-[#171514]'
             }`}
           >
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <div className="flex flex-wrap items-center gap-2 mb-3">
-                <p className="text-[11px] sm:text-xs font-medium tracking-[0.18em] uppercase text-[#E8D5B0]">
-                  {heroTheme.kicker}
-                </p>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/12 border border-white/20 text-[10px] font-mono tabular-nums text-white/90">
-                  <Database className="w-3 h-3" />
-                  <span>{sectionProducts.length} available in DB</span>
-                </span>
-              </div>
-
-              <h1 className="text-[clamp(1.65rem,3.8vw+0.55rem,3.125rem)] font-semibold text-white leading-[1.1] tracking-[-0.01em] [text-wrap:balance] mb-4">
-                {heroTheme.heading}
-              </h1>
-              <p className="text-sm sm:text-base text-white/85 leading-relaxed max-w-xl mb-6">
-                {heroTheme.subcopy}
-              </p>
-
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={scrollToCatalog}
-                  className={`gloss-btn inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 min-h-[46px] text-sm font-medium whitespace-nowrap cursor-pointer ${heroTheme.ctaClass}`}
-                >
-                  <span>{heroTheme.ctaLabel}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </motion.button>
-
-                {storefrontSection === 'groceries' && (
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => onOpenAttachmentOrder('kirana')}
-                    className="gloss-btn inline-flex items-center justify-center gap-2 px-5 min-h-[46px] bg-white text-[#064E3B] hover:bg-[#ECFDF5] text-sm font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    <ShoppingBasket className="w-4 h-4" />
-                    <span>Upload Kirana List</span>
-                  </motion.button>
-                )}
-
-                {storefrontSection === 'pharmacy' && (
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => onOpenAttachmentOrder('medicines')}
-                    className="gloss-btn inline-flex items-center justify-center gap-2 px-5 min-h-[46px] bg-white text-[#881337] hover:bg-[#FFF1F2] text-sm font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    <HeartPulse className="w-4 h-4" />
-                    <span>Upload Prescription</span>
-                  </motion.button>
-                )}
-
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={onOpenAccount}
-                  className="gloss-btn inline-flex items-center justify-center gap-2 px-5 min-h-[46px] border border-white/25 text-white hover:bg-white hover:text-[#171514] text-sm font-medium whitespace-nowrap cursor-pointer"
-                >
-                  <UserIcon className="w-4 h-4" />
-                  <span>{isSignedIn ? 'My Orders & Profile' : 'Sign In / Register'}</span>
-                </motion.button>
-              </div>
-            </motion.div>
-
-            {/* Live Database Spotlight */}
-            {spotlightProduct && (
-              <motion.div
-                key={`spotlight-${storefrontSection}-${spotlightProduct.productId}-${activeCategory}`}
-                initial={{ opacity: 0, y: 18, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.44, ease: [0.16, 1, 0.3, 1] }}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  deliverySpeedTab === 'quick' ? 'bg-white/20 text-white' : 'bg-[#ECFDF5] text-[#047857]'
+                }`}
               >
-                <GlossySurface dark lift className="bg-black/35 border border-white/15 rounded-2xl">
-                  <button
-                    type="button"
-                    onClick={() => onSelectProduct(spotlightProduct)}
-                    className="group w-full text-left p-3.5 sm:p-4 cursor-pointer"
-                  >
-                    <div className="aspect-[4/3] bg-black/25 rounded-xl overflow-hidden mb-3.5 sm:mb-4">
-                      <SmartImage
-                        src={spotlightProduct.imageUrl}
-                        alt={spotlightProduct.title}
-                        fallbackLabel={spotlightProduct.title}
-                        className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
-                      />
-                    </div>
-                    <div className="flex items-end justify-between gap-4">
-                      <div className="min-w-0">
-                        <p className="text-[11px] uppercase tracking-[0.12em] text-[#E8D5B0] mb-1 truncate">
-                          In DB ({spotlightProduct.stock} left) ·{' '}
-                          {normalizeCategory(spotlightProduct.category)} · {spotlightProduct.storeName}
-                        </p>
-                        <p className="font-editorial text-xl sm:text-2xl font-semibold text-white truncate">
-                          {spotlightProduct.title}
-                        </p>
-                      </div>
-                      <span className="font-mono text-sm sm:text-base font-semibold text-white tabular-nums shrink-0">
-                        {formatINR(spotlightProduct.price)}
-                      </span>
-                    </div>
-                  </button>
-                </GlossySurface>
-              </motion.div>
-            )}
-          </div>
-        </div>
-      </section>
+                <Zap className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold leading-tight truncate">
+                  Quick Delivery
+                </p>
+                <p
+                  className={`text-[10px] sm:text-[11px] truncate ${
+                    deliverySpeedTab === 'quick' ? 'text-white/85' : 'text-[#6A625A]'
+                  }`}
+                >
+                  Stock near you
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                deliverySpeedTab === 'quick'
+                  ? 'bg-white text-[#047857]'
+                  : 'bg-white border border-[#DCD5CA] text-[#171514]'
+              }`}
+            >
+              {deliveryTabCounts.quick}
+            </span>
+          </button>
 
-      {/* Search Bar Scoped to Current Screen's Database Inventory */}
-      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6">
-        <div className="rounded-2xl bg-white border border-[#E3DCD0] shadow-xs p-4 sm:p-5">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={deliverySpeedTab === 'normal'}
+            onClick={() => setDeliverySpeedTab('normal')}
+            className={`relative min-h-[54px] px-3 sm:px-5 py-2.5 rounded-xl flex items-center justify-center sm:justify-between gap-2 text-left transition-all cursor-pointer ${
+              deliverySpeedTab === 'normal'
+                ? 'bg-[#171514] text-white shadow-sm'
+                : 'bg-transparent text-[#4A453F] hover:bg-white/70 hover:text-[#171514]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  deliverySpeedTab === 'normal' ? 'bg-white/15 text-white' : 'bg-white text-[#171514]'
+                }`}
+              >
+                <Truck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold leading-tight truncate">
+                  Normal Delivery
+                </p>
+                <p
+                  className={`text-[10px] sm:text-[11px] truncate ${
+                    deliverySpeedTab === 'normal' ? 'text-white/80' : 'text-[#6A625A]'
+                  }`}
+                >
+                  Standard courier
+                </p>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                deliverySpeedTab === 'normal'
+                  ? 'bg-white text-[#171514]'
+                  : 'bg-white border border-[#DCD5CA] text-[#171514]'
+              }`}
+            >
+              {deliveryTabCounts.normal}
+            </span>
+          </button>
+        </div>
+
+        {/* Row 2: User Location Details + Wallet + Profile Icon */}
+        <div className="rounded-2xl bg-white border border-[#E3DCD0] shadow-xs px-3.5 sm:px-4 py-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => setEditingLocation((v) => !v)}
+              className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+              title="Change delivery location or PIN code"
+            >
+              <span className="w-9 h-9 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] text-[#9E1B32] flex items-center justify-center shrink-0">
+                <MapPin className="w-4 h-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6A625A]">
+                  {buyerGeo.fromGps ? 'GPS Delivery Location' : 'Deliver To'}
+                </span>
+                <span className="block text-xs sm:text-sm font-semibold text-[#171514] group-hover:text-[#9E1B32] transition-colors truncate">
+                  {activeBuyerDisplayLabel}
+                </span>
+              </span>
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleUseBrowserGps()}
+                disabled={pinningGeo}
+                aria-label="Use current GPS location"
+                title="Detect my GPS location"
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-xs font-medium text-[#171514] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {pinningGeo ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9E1B32]" />
+                ) : (
+                  <LocateFixed className="w-3.5 h-3.5 text-[#9E1B32]" />
+                )}
+                <span>GPS</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenAccount}
+                aria-label="Open D-Zone Wallet"
+                title="View Wallet & Rewards Balance"
+                className="h-9 px-2.5 sm:px-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] hover:bg-[#FEF3C7] text-[#92400E] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Wallet className="w-4 h-4 text-[#D97706] shrink-0" />
+                <span className="font-mono tabular-nums">{formatINR(walletPoints)}</span>
+                <span className="hidden md:inline text-[11px] font-medium opacity-80">
+                  ({walletPoints} pts)
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (onOpenProfile ? onOpenProfile() : onOpenAccount())}
+                aria-label={isSignedIn ? 'Edit user profile' : 'Sign in to profile'}
+                title={isSignedIn ? 'Edit Profile & Address' : 'Sign In / Profile'}
+                className="w-9 h-9 rounded-full bg-[#171514] hover:bg-[#9E1B32] text-white inline-flex items-center justify-center text-xs font-bold transition-colors shrink-0 cursor-pointer"
+              >
+                {isSignedIn && profileInitials ? (
+                  <span>{profileInitials}</span>
+                ) : (
+                  <UserIcon className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {editingLocation && (
+            <div className="pt-2.5 border-t border-[#EFECE6] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <AutocompleteInput
+                wrapperClassName="flex-1"
+                value={searchLocation}
+                onChange={(val) => {
+                  setSearchLocation(val);
+                  if (buyerGeo.fromGps) {
+                    setBuyerGeo((prev) => ({ ...prev, fromGps: false }));
+                  }
+                }}
+                suggestions={locationSuggestions}
+                maxVisible={8}
+                leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
+                placeholder="Enter City or 6-digit PIN (e.g. 560001)"
+                ariaLabel="City or PIN for Quick Delivery"
+                className="w-full min-h-[42px] pl-10 pr-3 py-2 text-sm bg-[#FAF9F7] border border-[#D8D0C4] rounded-xl focus:border-[#171514] focus:bg-white focus:outline-none"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pinningGeo}
+                  onClick={() => void handleUseBrowserGps()}
+                  className="flex-1 sm:flex-initial min-h-[42px] px-3.5 rounded-xl bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {pinningGeo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <LocateFixed className="w-3.5 h-3.5" />
+                  )}
+                  <span>{pinningGeo ? 'Locating...' : 'Use GPS'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingLocation(false)}
+                  className="min-h-[42px] px-3.5 rounded-xl border border-[#DCD5CA] bg-white hover:border-[#171514] text-xs font-semibold text-[#171514] cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Row 3: Search Bar Scoped to Current Screen's Database Inventory */}
+        <div className="rounded-2xl bg-white border border-[#E3DCD0] shadow-xs p-3 sm:p-4">
           <form
             onSubmit={(e) => void handleRunPythonProductSearch(e, true)}
-            className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5"
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
           >
             <AutocompleteInput
               wrapperClassName="flex-1"
@@ -1218,77 +1302,34 @@ export function BuyerStorefront({
               }
               placeholder={
                 storefrontSection === 'groceries'
-                  ? 'Search available Groceries & Kirana items in database...'
+                  ? 'Search Groceries & Kirana items...'
                   : storefrontSection === 'pharmacy'
-                    ? 'Search available Health & Pharmacy medicines in database...'
+                    ? 'Search medicines & pharmacy stock...'
                     : storefrontSection === 'food'
-                      ? 'Search biryani, pizza, masala dosa, restaurant meals...'
-                      : 'Search available Marketplace products, deals & brands...'
+                      ? 'Search biryani, pizza, dosa, meals...'
+                      : 'Search dresses, mobiles, brands, or stock PIN...'
               }
               ariaLabel="Search available database products"
-              className="w-full min-h-[48px] pl-12 pr-10 py-2.5 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#9E1B32] focus:ring-2 focus:ring-[#9E1B32]/15 focus:outline-none transition-all"
-            />
-
-            <AutocompleteInput
-              wrapperClassName="md:w-48"
-              value={searchLocation}
-              onChange={(val) => {
-                setSearchLocation(val);
-                if (buyerGeo.fromGps) {
-                  setBuyerGeo((prev) => ({ ...prev, fromGps: false }));
-                }
-              }}
-              suggestions={locationSuggestions}
-              maxVisible={8}
-              leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
-              rightSlot={
-                <button
-                  type="button"
-                  disabled={pinningGeo}
-                  onClick={() => void handleUseBrowserGps()}
-                  title={
-                    gpsPermission === 'denied'
-                      ? 'Location blocked in browser — click lock icon in address bar to Allow'
-                      : 'Use Current Browser GPS Location'
-                  }
-                  aria-label="Use current browser GPS location"
-                  className={`p-1 rounded-md transition-colors cursor-pointer disabled:opacity-50 ${
-                    gpsPermission === 'denied'
-                      ? 'text-[#DC2626] hover:bg-[#FEE2E2]'
-                      : buyerGeo.fromGps
-                        ? 'text-[#047857] hover:bg-[#ECFDF5]'
-                        : 'text-[#6A625A] hover:text-[#9E1B32] hover:bg-[#FAF6F0]'
-                  }`}
-                >
-                  {pinningGeo ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <LocateFixed className="w-4 h-4" />
-                  )}
-                </button>
-              }
-              placeholder="City or PIN"
-              ariaLabel="City or PIN for nearby sellers"
-              className="w-full min-h-[48px] pl-10 pr-9 py-2.5 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#171514] focus:outline-none"
+              className="w-full min-h-[46px] pl-12 pr-10 py-2 text-sm bg-white border border-[#D8D0C4] rounded-xl focus:border-[#9E1B32] focus:ring-2 focus:ring-[#9E1B32]/15 focus:outline-none transition-all"
             />
 
             <button
               type="submit"
               disabled={searchingPython}
-              className="min-h-[48px] px-6 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 shrink-0 shadow-xs"
+              className="min-h-[46px] px-6 rounded-xl bg-[#171514] hover:bg-[#9E1B32] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 shrink-0 shadow-xs"
             >
               {searchingPython ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Search className="w-4 h-4" />
               )}
-              <span>{searchingPython ? 'Searching...' : 'Search DB Stock'}</span>
+              <span>{searchingPython ? 'Searching...' : 'Search'}</span>
             </button>
           </form>
 
           {quickSearchSuggestions.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-[#6A625A] font-medium mr-1">Available Brands &amp; Types:</span>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-[#6A625A] font-medium mr-1">Popular:</span>
               {quickSearchSuggestions.map((term) => (
                 <button
                   key={term}
@@ -1310,6 +1351,52 @@ export function BuyerStorefront({
           )}
         </div>
       </section>
+
+      {/* Row 4: Categories (Marketplace departments OR quick category strip for hyperlocal verticals) */}
+      {storefrontSection !== 'marketplace' && (
+        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            {(
+              [
+                { id: 'all' as const, label: `All ${storefrontSection === 'groceries' ? 'Kirana' : storefrontSection === 'pharmacy' ? 'Pharmacy' : 'Food'}` },
+                ...(storefrontSection === 'groceries'
+                  ? [{ id: 'under199' as const, label: 'Under ₹199' }]
+                  : []),
+                { id: 'under499' as const, label: 'Under ₹499' },
+                ...(storefrontSection === 'food'
+                  ? [
+                      { id: 'veg' as const, label: 'Pure Veg' },
+                      { id: 'fast30' as const, label: 'Under 30 Mins' },
+                    ]
+                  : []),
+                ...(storefrontSection === 'pharmacy'
+                  ? [
+                      { id: 'otc' as const, label: 'OTC Medicines' },
+                      { id: 'rx' as const, label: 'Rx Prescription' },
+                    ]
+                  : []),
+                { id: 'deals20' as const, label: '20%+ Off Deals' },
+              ] as { id: DealFilterKey; label: string }[]
+            ).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => {
+                  setDealFilter(chip.id);
+                  scrollToCatalog();
+                }}
+                className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  dealFilter === chip.id
+                    ? 'bg-[#171514] border-[#171514] text-white'
+                    : 'bg-white border-[#DCD5CA] text-[#4A453F] hover:border-[#171514]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Section 2 (Marketplace screen only): The 10 non-Grocery, non-Pharmacy Departments */}
       {storefrontSection === 'marketplace' && (
@@ -1739,8 +1826,8 @@ export function BuyerStorefront({
             <div>
               <p className="text-xs font-medium text-[#6A625A] mb-1">
                 {isGlobalSearchActive
-                  ? `Database Search · ${filteredProducts.length} matching in-stock items`
-                  : `${filteredProducts.length} live stocked item${filteredProducts.length === 1 ? '' : 's'} in database`}
+                  ? `${deliverySpeedTab === 'quick' ? 'Quick Delivery' : 'Normal Delivery'} · ${filteredProducts.length} matching in-stock items`
+                  : `${deliverySpeedTab === 'quick' ? 'Quick Delivery (Near You)' : 'Normal Delivery'} · ${filteredProducts.length} live stocked item${filteredProducts.length === 1 ? '' : 's'}`}
               </p>
               <h2 className="text-2xl sm:text-3xl font-semibold text-[#171514]">
                 {isGlobalSearchActive
@@ -2085,22 +2172,54 @@ export function BuyerStorefront({
               </span>
             </div>
             <h3 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#171514] mb-2">
-              No stock available in database
+              {deliverySpeedTab === 'quick' && deliveryTabCounts.normal > 0
+                ? 'No Quick Delivery stock near your location'
+                : deliverySpeedTab === 'normal' && deliveryTabCounts.quick > 0
+                  ? 'No Normal Delivery items for this filter'
+                  : 'No stock available in database'}
             </h3>
             <p className="text-sm text-[#6A625A] max-w-md mx-auto mb-6 leading-relaxed">
-              {searchQuery.trim()
-                ? `No stocked items in the database match "${searchQuery.trim()}".`
-                : storefrontSection === 'groceries'
-                  ? 'No Groceries & Kirana items are currently stocked in the database. Verified sellers can add stock under Sale Products, or you can upload a Kirana item list above.'
-                  : storefrontSection === 'pharmacy'
-                    ? 'No Health & Pharmacy items are currently stocked in the database. Verified pharmacies can add stock under Sale Products, or you can upload your prescription above.'
-                    : storefrontSection === 'food'
-                      ? 'No Food & Restaurants dishes are currently stocked in the database for this filter. Restaurants can add dishes under Sale Products → Food & Restaurants.'
-                      : activeCategory !== 'All'
-                        ? `No stocked items in ${activeCategory} are currently stored in the database.`
-                        : 'No stocked products are currently stored in the database.'}
+              {deliverySpeedTab === 'quick' && deliveryTabCounts.normal > 0
+                ? `${deliveryTabCounts.normal} matching item${deliveryTabCounts.normal === 1 ? ' is' : 's are'} available under Normal Delivery from other pincodes.`
+                : deliverySpeedTab === 'normal' && deliveryTabCounts.quick > 0
+                  ? `${deliveryTabCounts.quick} matching item${deliveryTabCounts.quick === 1 ? ' is' : 's are'} stocked near you under Quick Delivery.`
+                  : searchQuery.trim()
+                    ? `No stocked items in the database match "${searchQuery.trim()}".`
+                    : storefrontSection === 'groceries'
+                      ? 'No Groceries & Kirana items are currently stocked in the database. Verified sellers can add stock under Sale Products, or you can upload a Kirana item list above.'
+                      : storefrontSection === 'pharmacy'
+                        ? 'No Health & Pharmacy items are currently stocked in the database. Verified pharmacies can add stock under Sale Products, or you can upload your prescription above.'
+                        : storefrontSection === 'food'
+                          ? 'No Food & Restaurants dishes are currently stocked in the database for this filter. Restaurants can add dishes under Sale Products → Food & Restaurants.'
+                          : activeCategory !== 'All'
+                            ? `No stocked items in ${activeCategory} are currently stored in the database.`
+                            : 'No stocked products are currently stored in the database.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
+              {deliverySpeedTab === 'quick' && deliveryTabCounts.normal > 0 && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => setDeliverySpeedTab('normal')}
+                  className="gloss-btn px-6 min-h-[44px] rounded-full text-sm font-semibold bg-[#171514] text-white hover:bg-[#9E1B32] inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Truck className="w-4 h-4" />
+                  <span>View Normal Delivery ({deliveryTabCounts.normal})</span>
+                </motion.button>
+              )}
+              {deliverySpeedTab === 'normal' && deliveryTabCounts.quick > 0 && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => setDeliverySpeedTab('quick')}
+                  className="gloss-btn px-6 min-h-[44px] rounded-full text-sm font-semibold bg-[#047857] text-white hover:bg-[#065F46] inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>View Quick Delivery ({deliveryTabCounts.quick})</span>
+                </motion.button>
+              )}
               {(searchQuery.trim() ||
                 dealFilter !== 'all' ||
                 foodCuisineFilter !== 'All' ||
@@ -2308,21 +2427,39 @@ export function BuyerStorefront({
                               />
                             </div>
 
-                            {/* Unified Same-Day (Mins/Hrs) vs Multi-Day Delivery SLA + Distance + Pincode/Region Pill */}
+                            {/* Unified Quick vs Normal Proximity Badge + SLA + Stock Pincode/Region Pill */}
                             {(() => {
                               const sla = getDeliveryPromise(normalizedCat, product.attributes?.prepTimeMins);
                               const itemDistKm = liveSellerDistanceMap[product.sellerId];
+                              const effectiveStockPin = getEffectiveStockPincode(product);
+                              const deliveryZone = productDeliveryMap[product.productId];
                               const { buyerCity: activeBuyerCity, buyerPostalCode: activeBuyerPin } =
                                 resolveCatalogBuyerLocation(searchLocation, buyerGeo, userProfile);
                               const cardRegion = evaluateCatalogRegionAvailability(publicRegions, {
                                 buyerCity: activeBuyerCity,
                                 buyerPostalCode: activeBuyerPin,
                                 sellerCity: product.sellerCity,
-                                sellerPostalCode: product.sellerPostalCode,
+                                sellerPostalCode: effectiveStockPin,
                               });
                               return (
                                 <>
                                   <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                    {deliveryZone && (
+                                      <span
+                                        className={`px-2 py-0.5 text-[10px] font-bold border inline-flex items-center gap-1 ${
+                                          deliveryZone.tab === 'quick'
+                                            ? 'bg-[#ECFDF5] text-[#047857] border-[#6EE7B7]'
+                                            : 'bg-[#F5F2EC] text-[#171514] border-[#DCD5CA]'
+                                        }`}
+                                      >
+                                        {deliveryZone.tab === 'quick' ? (
+                                          <Zap className="w-2.5 h-2.5" />
+                                        ) : (
+                                          <Truck className="w-2.5 h-2.5" />
+                                        )}
+                                        {deliveryZone.badgeLabel}
+                                      </span>
+                                    )}
                                     <span
                                       className={`px-2 py-0.5 text-[10px] font-semibold border ${
                                         normalizedCat === FOOD_CATEGORY
@@ -2359,7 +2496,7 @@ export function BuyerStorefront({
                                       </span>
                                     )}
                                   </div>
-                                  {(cardRegion.restricted || product.sellerCity || product.sellerPostalCode) && (
+                                  {(cardRegion.restricted || product.sellerCity || effectiveStockPin) && (
                                     <div
                                       className={`mb-2 px-2 py-1 text-[10px] font-medium border flex items-center gap-1 ${
                                         !cardRegion.deliverable
@@ -2387,7 +2524,9 @@ export function BuyerStorefront({
 
                             <p className="text-xs text-[#6A625A] mt-1.5 leading-relaxed line-clamp-3">
                               {normalizedCat} · {product.fabric} · By {product.storeName}
-                              {product.sellerCity ? ` (${product.sellerCity}${product.sellerPostalCode ? ` · ${product.sellerPostalCode}` : ''})` : ''}
+                              {product.sellerCity || getEffectiveStockPincode(product)
+                                ? ` (${[product.sellerCity, getEffectiveStockPincode(product) ? `Stock PIN ${getEffectiveStockPincode(product)}` : ''].filter(Boolean).join(' · ')})`
+                                : ''}
                               {sellerScores[product.sellerId] &&
                                 sellerScores[product.sellerId].totalReviews > 0 && (
                                   <span className="text-[#171514] font-mono tabular-nums">
@@ -2513,7 +2652,7 @@ export function BuyerStorefront({
                                   buyerCity: activeBuyerCity,
                                   buyerPostalCode: activeBuyerPin,
                                   sellerCity: product.sellerCity,
-                                  sellerPostalCode: product.sellerPostalCode,
+                                  sellerPostalCode: getEffectiveStockPincode(product),
                                 });
                                 const regionBlocked = !ctaRegion.deliverable;
                                 return (

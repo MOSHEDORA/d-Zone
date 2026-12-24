@@ -1210,7 +1210,9 @@ export interface SellerStore {
   tagline: string;
   categoryFocus: SellerCategoryFocus;
   registeredCategories?: ProductCategory[];
+  addressLine?: string;
   city: string;
+  postalCode?: string;
   gstVerified: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -1322,6 +1324,7 @@ export interface Product {
   verticalCode?: string;
   sellerId: string;
   storeName: string;
+  stockPincode?: string;
   sellerCity?: string;
   sellerAreaName?: string;
   sellerPostalCode?: string;

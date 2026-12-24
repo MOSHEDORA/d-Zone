@@ -213,6 +213,10 @@ function DivineFashionsApp() {
   const [payoutAccount, setPayoutAccount] = useState<SellerPayoutAccount | null>(null);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
+  const [buyerAccountTabRequest, setBuyerAccountTabRequest] = useState<{
+    tab: 'orders' | 'returns' | 'profile';
+    nonce: number;
+  } | null>(null);
   const [buyerOrders, setBuyerOrders] = useState<Order[]>([]);
   const [sellerProducts, setSellerProducts] = useState<Product[]>([]);
   const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
@@ -1940,6 +1944,7 @@ function DivineFashionsApp() {
                     <GlossyViewTransition key="view-seller">
                       <SellerDashboard
                       firebaseUser={firebaseUser}
+                      userProfile={userProfile}
                       sellerStore={sellerStore}
                       payoutAccount={payoutAccount}
                       sellerProducts={sellerProducts}
@@ -2024,6 +2029,15 @@ function DivineFashionsApp() {
                         if (!firebaseUser) {
                           openAuthForMode('buyer');
                         } else {
+                          setBuyerAccountTabRequest({ tab: 'orders', nonce: Date.now() });
+                          setActiveView('orders');
+                        }
+                      }}
+                      onOpenProfile={() => {
+                        if (!firebaseUser) {
+                          openAuthForMode('buyer');
+                        } else {
+                          setBuyerAccountTabRequest({ tab: 'profile', nonce: Date.now() });
                           setActiveView('orders');
                         }
                       }}
@@ -2082,6 +2096,8 @@ function DivineFashionsApp() {
                       orders={buyerOrders}
                       serviceBookings={buyerServiceBookings}
                       activeSection={storefrontSection}
+                      requestedTab={buyerAccountTabRequest?.tab}
+                      requestedTabNonce={buyerAccountTabRequest?.nonce}
                       onBackToShop={() => setActiveView('shop')}
                       onOpenServices={() => handleSelectRole('service_buyer')}
                       onOpenAuth={() => openAuthForMode('buyer')}

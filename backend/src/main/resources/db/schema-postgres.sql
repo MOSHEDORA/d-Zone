@@ -23,7 +23,9 @@ CREATE TABLE IF NOT EXISTS seller_stores (
     tagline VARCHAR(160) NOT NULL DEFAULT '',
     category_focus VARCHAR(64) NOT NULL,
     registered_categories TEXT NOT NULL,
+    address_line VARCHAR(200) NOT NULL DEFAULT '',
     city VARCHAR(80) NOT NULL,
+    postal_code VARCHAR(16) NOT NULL DEFAULT '',
     gst_verified BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS products (
     price DOUBLE PRECISION NOT NULL,
     mrp DOUBLE PRECISION NOT NULL,
     stock INTEGER NOT NULL,
+    stock_pincode VARCHAR(16) NOT NULL DEFAULT '',
     sizes TEXT NOT NULL,
     size_stock TEXT NOT NULL,
     color VARCHAR(40) NOT NULL,

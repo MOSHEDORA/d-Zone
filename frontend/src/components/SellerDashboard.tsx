@@ -15,7 +15,9 @@ import {
   Landmark,
   Layers,
   Loader2,
+  LocateFixed,
   LogOut,
+  MapPin,
   Minus,
   Package,
   Plus,
@@ -28,6 +30,7 @@ import {
   Trash2,
   Truck,
   Upload,
+  User as UserIcon,
   Wallet,
   X,
 } from 'lucide-react';
@@ -45,7 +48,11 @@ import {
 } from 'recharts';
 import { formatAuthError, subscribeRealtimeTopic } from '../lib/firebase';
 import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib/format';
-import { upsertVendorLocation } from '../lib/geoDispatchClient';
+import {
+  detectBrowserGps,
+  fetchMyVendorLocation,
+  upsertVendorLocation,
+} from '../lib/geoDispatchClient';
 import { getCachedFirestoreImage, uploadAttachedProductImage } from '../lib/imageUpload';
 import { fetchMyVendorKyc, subscribeVendorKycByRole } from '../lib/kycClient';
 import {
@@ -65,6 +72,7 @@ import {
   requestSellerPayout,
   saveSellerPayoutAccount,
   saveSellerStore,
+  saveUserProfile,
   updateProductListing,
   type ProductFormInput,
 } from '../lib/storeService';
@@ -106,6 +114,7 @@ import {
   type SellerScoreSummary,
   type SellerStore,
   type SettlementCycle,
+  type UserProfile,
   type VendorKycRecord,
 } from '../types';
 import type { ProductAgentDraft } from '../lib/agentClient';
@@ -160,6 +169,7 @@ const VALID_SELLER_TABS: readonly SellerTab[] = [
 
 interface SellerDashboardProps {
   firebaseUser: User | null;
+  userProfile?: UserProfile | null;
   sellerStore: SellerStore | null;
   loadingStore?: boolean;
   payoutAccount: SellerPayoutAccount | null;
@@ -175,7 +185,8 @@ interface SellerDashboardProps {
 
 function createInitialProductForm(
   brand = '',
-  defaultCategory: ProductCategory = 'Apparel & Fashion'
+  defaultCategory: ProductCategory = 'Apparel & Fashion',
+  defaultStockPincode = ''
 ): ProductFormInput {
   const inferred = inferDefaultVariantMode(defaultCategory, '', '');
   return {
@@ -186,6 +197,7 @@ function createInitialProductForm(
     description: '',
     price: 0,
     mrp: 0,
+    stockPincode: defaultStockPincode,
     sizes: [inferred.defaultOption],
     sizeStock: { [inferred.defaultOption]: 1 },
     color: '',
@@ -203,6 +215,7 @@ const NEXT_ORDER_TRANSITION: Partial<Record<OrderStatus, { next: OrderStatus; la
 
 export function SellerDashboard({
   firebaseUser,
+  userProfile,
   sellerStore,
   loadingStore = false,
   payoutAccount,
@@ -323,8 +336,20 @@ export function SellerDashboard({
   useEffect(() => {
     setCategoryFocusInput(categoryFocus);
   }, [categoryFocus]);
+  const [storeAddressLine, setStoreAddressLine] = useState('');
   const [storeCity, setStoreCity] = useState('');
+  const [storePostalCode, setStorePostalCode] = useState('');
+  const [sellerLocationPostalCode, setSellerLocationPostalCode] = useState('');
   const [savingStore, setSavingStore] = useState(false);
+
+  // Seller personal user profile state
+  const [profileDisplayName, setProfileDisplayName] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [profileAddressLine, setProfileAddressLine] = useState('');
+  const [profileCity, setProfileCity] = useState('');
+  const [profilePostalCode, setProfilePostalCode] = useState('');
+  const [savingUserProfile, setSavingUserProfile] = useState(false);
+  const [locatingProfileGps, setLocatingProfileGps] = useState(false);
 
   // Smart auto-detection: switch between Single Variant (Free Size / Standard) and Multi-Size
   // as the seller enters a title, sub-category, or changes category on a new product.
@@ -388,9 +413,47 @@ export function SellerDashboard({
       setStoreName(sellerStore.storeName);
       setTagline(sellerStore.tagline);
       setCategoryFocus(sellerStore.categoryFocus);
+      setStoreAddressLine(sellerStore.addressLine || '');
       setStoreCity(sellerStore.city);
+      setStorePostalCode(sellerStore.postalCode || '');
     }
   }, [sellerStore]);
+
+  useEffect(() => {
+    if (userProfile) {
+      setProfileDisplayName(userProfile.displayName || '');
+      setProfilePhone(userProfile.phone || '');
+      setProfileAddressLine(userProfile.addressLine || '');
+      setProfileCity(userProfile.city || '');
+      setProfilePostalCode(userProfile.postalCode || '');
+    } else if (firebaseUser) {
+      setProfileDisplayName(firebaseUser.displayName || '');
+    }
+  }, [userProfile, firebaseUser]);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    let active = true;
+    void fetchMyVendorLocation('seller')
+      .then((loc) => {
+        if (active && loc?.postalCode) {
+          setSellerLocationPostalCode(loc.postalCode.replace(/\s+/g, '').trim());
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser]);
+
+  const defaultSellerPincode = useMemo(() => {
+    return (
+      storePostalCode.replace(/\s+/g, '').trim() ||
+      sellerLocationPostalCode ||
+      (sellerStore?.postalCode || '').replace(/\s+/g, '').trim() ||
+      (userProfile?.postalCode || '').replace(/\s+/g, '').trim()
+    );
+  }, [storePostalCode, sellerLocationPostalCode, sellerStore?.postalCode, userProfile?.postalCode]);
 
   const loadSellerOps = useCallback(async () => {
     if (!firebaseUser) return;
@@ -729,7 +792,9 @@ export function SellerDashboard({
     setLastUploadedPreviewUrl('');
     setLastUploadedFileName('');
     setCategorySearchInput(targetCat);
-    setProductForm(createInitialProductForm(sellerStore.storeName, targetCat));
+    setProductForm(
+      createInitialProductForm(sellerStore.storeName, targetCat, defaultSellerPincode)
+    );
     setShowProductForm(true);
   };
 
@@ -752,6 +817,7 @@ export function SellerDashboard({
       description: prod.description,
       price: prod.price,
       mrp: prod.mrp,
+      stockPincode: prod.stockPincode || prod.sellerPostalCode || defaultSellerPincode,
       sizes: prod.sizes,
       sizeStock: existingSizeStock,
       color: prod.color,
@@ -1460,21 +1526,72 @@ export function SellerDashboard({
     );
   };
 
+  const handleSaveSellerUserProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingUserProfile(true);
+    try {
+      await saveUserProfile({
+        uid: firebaseUser.uid,
+        displayName: profileDisplayName.trim(),
+        email:
+          firebaseUser.email ||
+          userProfile?.email ||
+          `member-${firebaseUser.uid.slice(0, 8)}@dzone.in`,
+        phone: profilePhone.trim(),
+        addressLine: profileAddressLine.trim(),
+        city: profileCity.trim(),
+        postalCode: profilePostalCode.replace(/\s+/g, '').trim(),
+        accountMode: 'seller',
+        isNew: !userProfile,
+      });
+      onNotify('User profile & personal address updated.');
+    } catch (err) {
+      onNotify(formatAuthError(err));
+    } finally {
+      setSavingUserProfile(false);
+    }
+  };
+
+  const handleDetectProfileGps = async () => {
+    setLocatingProfileGps(true);
+    try {
+      const loc = await detectBrowserGps();
+      if (loc.city) setProfileCity(loc.city);
+      if (loc.postalCode) setProfilePostalCode(loc.postalCode);
+      if (loc.areaName && !profileAddressLine.trim()) setProfileAddressLine(loc.areaName);
+      onNotify(
+        `Detected location: ${[loc.city, loc.postalCode].filter(Boolean).join(' · ') || 'GPS pinned'}`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to detect GPS location.');
+    } finally {
+      setLocatingProfileGps(false);
+    }
+  };
+
   const handleSaveStoreSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingStore(true);
     try {
+      const cleanPin = storePostalCode.replace(/\s+/g, '').trim();
       await saveSellerStore({
         sellerId: firebaseUser.uid,
         storeName,
         tagline,
         categoryFocus,
         registeredCategories,
+        addressLine: storeAddressLine.trim(),
         city: storeCity,
+        postalCode: cleanPin,
         gstVerified: gstNumber.trim().length >= 10 || sellerStore.gstVerified,
         isNew: false,
       });
-      onNotify('Storefront profile updated.');
+      if (cleanPin) {
+        setSellerLocationPostalCode(cleanPin);
+      }
+      onNotify('Storefront profile & default stock pincode updated.');
+    } catch (err) {
+      onNotify(formatAuthError(err));
     } finally {
       setSavingStore(false);
     }
@@ -1500,7 +1617,7 @@ export function SellerDashboard({
     { id: 'reviews', label: 'Reviews & Score', icon: Award, count: sellerReviews.length },
     { id: 'catalog', label: 'Catalog & Stock', icon: Package, count: sellerProducts.length },
     { id: 'accounts', label: 'Accounts & Payouts', icon: Wallet },
-    { id: 'settings', label: 'Store & Gov Proof', icon: Settings },
+    { id: 'settings', label: 'Profile & Store', icon: Settings },
   ];
 
   const tabTitles: Record<SellerTab, string> = {
@@ -1512,7 +1629,7 @@ export function SellerDashboard({
     reviews: 'Customer Reviews & Seller Score',
     catalog: 'Catalog & Stock',
     accounts: 'Accounts & Payouts',
-    settings: 'Store Profile & Government Proof',
+    settings: 'User Profile, Store Address & Gov Proof',
   };
 
   return (
@@ -2924,6 +3041,58 @@ export function SellerDashboard({
                         )}
                       </div>
 
+                      {/* Stock Available Pincode (defaults to seller address PIN) */}
+                      <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#171514]">
+                            <MapPin className="w-3.5 h-3.5 text-[#9E1B32]" />
+                            <span>Stock Available Pincode</span>
+                          </label>
+                          {defaultSellerPincode &&
+                            productForm.stockPincode !== defaultSellerPincode && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProductForm((prev) => ({
+                                    ...prev,
+                                    stockPincode: defaultSellerPincode,
+                                  }))
+                                }
+                                className="text-[11px] font-semibold text-[#9E1B32] hover:underline cursor-pointer"
+                              >
+                                Use Seller Address PIN ({defaultSellerPincode})
+                              </button>
+                            )}
+                        </div>
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                          <input
+                            type="text"
+                            maxLength={16}
+                            value={productForm.stockPincode || ''}
+                            onChange={(e) =>
+                              setProductForm((prev) => ({
+                                ...prev,
+                                stockPincode: e.target.value.replace(/\s+/g, ''),
+                              }))
+                            }
+                            placeholder={
+                              defaultSellerPincode
+                                ? `Default: ${defaultSellerPincode}`
+                                : 'Enter 6-digit PIN code (e.g. 560001)'
+                            }
+                            className="w-full sm:w-56 min-h-[42px] px-3.5 py-2 text-sm font-mono bg-white border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                          />
+                          <p className="text-[11px] text-[#6A625A] leading-relaxed">
+                            Customers near this pincode see this item under{' '}
+                            <strong className="text-[#171514]">Quick Delivery</strong>; others see
+                            it under <strong className="text-[#171514]">Normal Delivery</strong>.
+                            {defaultSellerPincode
+                              ? ` Defaults to your seller address (${defaultSellerPincode}).`
+                              : ' Set your store PIN code in Profile & Store to auto-fill.'}
+                          </p>
+                        </div>
+                      </div>
+
                       {/* Attach Multiple Product Photographs (Real device uploads only — up to 6 photos) */}
                       <div className="space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3445,6 +3614,9 @@ export function SellerDashboard({
                                         </p>
                                         <p className="text-[11px] font-mono text-[#57524C] mt-1 tabular-nums truncate">
                                           {sizeSummary}
+                                          {(prod.stockPincode || prod.sellerPostalCode)
+                                            ? ` · Stock PIN ${prod.stockPincode || prod.sellerPostalCode}`
+                                            : ''}
                                         </p>
                                         <div className="flex items-center justify-between mt-2">
                                           <div className="text-xs text-[#57524C] font-mono tabular-nums">
@@ -3575,10 +3747,18 @@ export function SellerDashboard({
                                                 .map((sz) => `${sz}: ${prodSizeStock[sz] ?? 0}`)
                                                 .join(' · ')}
                                             </p>
-                                            <p className="text-[11px] text-[#787067] mt-0.5">
-                                              {prodImages.length}{' '}
-                                              {prodImages.length === 1 ? 'photo' : 'photos'}{' '}
-                                              attached
+                                            <p className="text-[11px] text-[#787067] mt-0.5 flex flex-wrap items-center gap-1.5">
+                                              <span>
+                                                {prodImages.length}{' '}
+                                                {prodImages.length === 1 ? 'photo' : 'photos'}{' '}
+                                                attached
+                                              </span>
+                                              {(prod.stockPincode || prod.sellerPostalCode) && (
+                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#FAF9F7] border border-[#E7E3DC] font-mono text-[10px] text-[#171514]">
+                                                  <MapPin className="w-2.5 h-2.5 text-[#9E1B32]" />
+                                                  PIN {prod.stockPincode || prod.sellerPostalCode}
+                                                </span>
+                                              )}
                                             </p>
                                           </td>
                                           <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-[#171514]">
@@ -4085,6 +4265,118 @@ export function SellerDashboard({
                     onNotify={onNotify}
                   />
                 <form
+                  onSubmit={handleSaveSellerUserProfile}
+                  className="bg-white border border-[#E7E3DC] p-5 sm:p-8 space-y-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-xl font-semibold text-[#171514] inline-flex items-center gap-2">
+                        <UserIcon className="w-5 h-5 text-[#9E1B32]" />
+                        <span>Edit User Profile (Seller Account)</span>
+                      </h3>
+                      <p className="text-xs text-[#6A625A] mt-1">
+                        Update your personal name, mobile number, and address linked to{' '}
+                        <span className="font-mono">{firebaseUser.email}</span>.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={locatingProfileGps}
+                      onClick={() => void handleDetectProfileGps()}
+                      className="min-h-[36px] px-3 border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-xs font-medium text-[#171514] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {locatingProfileGps ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <LocateFixed className="w-3.5 h-3.5 text-[#9E1B32]" />
+                      )}
+                      <span>{locatingProfileGps ? 'Detecting...' : 'Use My GPS'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-[#4A453F] mb-1.5">
+                        Full Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={profileDisplayName}
+                        onChange={(e) => setProfileDisplayName(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#4A453F] mb-1.5">
+                        Mobile Number
+                      </label>
+                      <input
+                        type="tel"
+                        maxLength={24}
+                        value={profilePhone}
+                        onChange={(e) => setProfilePhone(e.target.value)}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-[#4A453F] mb-1.5">
+                      Personal / Dispatch Street Address
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={profileAddressLine}
+                      onChange={(e) => setProfileAddressLine(e.target.value)}
+                      placeholder="House / Building, Street, Area"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-[#4A453F] mb-1.5">
+                        City
+                      </label>
+                      <AutocompleteInput
+                        maxLength={80}
+                        value={profileCity}
+                        onChange={(val) => setProfileCity(val)}
+                        suggestions={MAJOR_INDIAN_CITIES.map((c) => ({ value: c, group: 'City' }))}
+                        placeholder="Type city..."
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#4A453F] mb-1.5">
+                        PIN Code
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        value={profilePostalCode}
+                        onChange={(e) => setProfilePostalCode(e.target.value.replace(/\s+/g, ''))}
+                        placeholder="e.g. 560001"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm font-mono border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <motion.button
+                    type="submit"
+                    whileTap={{ scale: 0.98 }}
+                    disabled={savingUserProfile}
+                    className="gloss-btn w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-sm font-medium cursor-pointer disabled:opacity-60"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>{savingUserProfile ? 'Saving...' : 'Save User Profile'}</span>
+                  </motion.button>
+                </form>
+
+                <form
                   onSubmit={handleSaveStoreSettings}
                   className="bg-white border border-[#E7E3DC] p-5 sm:p-8 space-y-5"
                 >
@@ -4093,7 +4385,8 @@ export function SellerDashboard({
                       Public Storefront Profile
                     </h3>
                     <p className="text-xs text-[#6A625A] mt-1">
-                      Displayed alongside your products on the D-Zone marketplace.
+                      Displayed alongside your products on the D-Zone marketplace. Your store PIN
+                      code is used as the default stock pincode for new listings.
                     </p>
                   </div>
 
@@ -4125,6 +4418,35 @@ export function SellerDashboard({
                         suggestions={MAJOR_INDIAN_CITIES.map((c) => ({ value: c, group: 'City' }))}
                         placeholder="Type city..."
                         className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-[#4A453F] mb-1.5">
+                        Store / Warehouse Address
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={storeAddressLine}
+                        onChange={(e) => setStoreAddressLine(e.target.value)}
+                        placeholder="Shop No, Street, Locality"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#4A453F] mb-1.5">
+                        Store PIN Code (Default Stock)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        value={storePostalCode}
+                        onChange={(e) => setStorePostalCode(e.target.value.replace(/\s+/g, ''))}
+                        placeholder="e.g. 560001"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm font-mono border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                       />
                     </div>
                   </div>

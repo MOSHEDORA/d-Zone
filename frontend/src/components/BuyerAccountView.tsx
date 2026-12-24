@@ -5,6 +5,8 @@ import {
   Bike,
   Check,
   HeartPulse,
+  Loader2,
+  LocateFixed,
   LogOut,
   MapPin,
   MessageSquare,
@@ -31,7 +33,7 @@ import {
 } from '../lib/commerceOpsClient';
 import { formatINR, formatTimestamp } from '../lib/format';
 import { formatAuthError, subscribeRealtimeTopic } from '../lib/firebase';
-import { fetchGeoBroadcasts } from '../lib/geoDispatchClient';
+import { detectBrowserGps, fetchGeoBroadcasts } from '../lib/geoDispatchClient';
 import { cancelOrderByBuyer, saveUserProfile } from '../lib/storeService';
 import { fetchAssistedOrders } from '../lib/supportClient';
 import type {
@@ -72,6 +74,8 @@ interface BuyerAccountViewProps {
   orders: Order[];
   serviceBookings?: ServiceBooking[];
   activeSection?: StorefrontSection;
+  requestedTab?: 'orders' | 'returns' | 'profile';
+  requestedTabNonce?: number;
   onBackToShop?: () => void;
   onOpenServices?: () => void;
   onOpenAuth: () => void;
@@ -185,6 +189,8 @@ export function BuyerAccountView({
   orders,
   serviceBookings = [],
   activeSection = 'marketplace',
+  requestedTab,
+  requestedTabNonce,
   onBackToShop,
   onOpenServices,
   onOpenAuth,
@@ -196,6 +202,7 @@ export function BuyerAccountView({
   onReviewPosted,
 }: BuyerAccountViewProps) {
   const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'profile'>(() => {
+    if (requestedTab) return requestedTab;
     const saved = readPersistedWorkspaceTab('buyerAccountTab');
     if (saved === 'orders' || saved === 'returns' || saved === 'profile') {
       return saved;
@@ -205,6 +212,12 @@ export function BuyerAccountView({
   const [orderVerticalFilter, setOrderVerticalFilter] = useState<OrderVerticalFilter>(() =>
     sectionToOrderVerticalFilter(activeSection)
   );
+
+  useEffect(() => {
+    if (requestedTab && requestedTabNonce) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab, requestedTabNonce]);
 
   useEffect(() => {
     setOrderVerticalFilter(sectionToOrderVerticalFilter(activeSection));
@@ -218,6 +231,7 @@ export function BuyerAccountView({
   const [city, setCity] = useState('');
   const [postalCode, setPostalCode] = useState('');
   const [saving, setSaving] = useState(false);
+  const [locatingProfileGps, setLocatingProfileGps] = useState(false);
   const [switchingAccount, setSwitchingAccount] = useState(false);
 
   // Synced backend operational records
@@ -455,11 +469,28 @@ export function BuyerAccountView({
         accountMode: userProfile?.accountMode || 'buyer',
         isNew: !userProfile,
       });
-      onNotify('Profile & shipping address synced to Firebase.');
+      onNotify('Profile & delivery address saved.');
     } catch (err) {
       onNotify(formatAuthError(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDetectProfileGps = async () => {
+    setLocatingProfileGps(true);
+    try {
+      const loc = await detectBrowserGps();
+      if (loc.city) setCity(loc.city);
+      if (loc.postalCode) setPostalCode(loc.postalCode);
+      if (loc.areaName && !addressLine.trim()) setAddressLine(loc.areaName);
+      onNotify(
+        `Detected location: ${[loc.city, loc.postalCode].filter(Boolean).join(' · ') || 'GPS pinned'}`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to detect GPS location.');
+    } finally {
+      setLocatingProfileGps(false);
     }
   };
 
@@ -1385,13 +1416,29 @@ export function BuyerAccountView({
               onSubmit={handleSaveProfile}
               className="max-w-2xl bg-white border border-[#E7E3DC] p-5 sm:p-8 space-y-5"
             >
-              <div>
-                <h2 className="text-2xl font-semibold text-[#171514]">
-                  Synced Personal &amp; Delivery Details
-                </h2>
-                <p className="text-xs text-[#6A625A] mt-1">
-                  Changes saved here automatically pre-fill Express Checkout on all your devices.
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-semibold text-[#171514]">
+                    Edit User Profile &amp; Delivery Address
+                  </h2>
+                  <p className="text-xs text-[#6A625A] mt-1">
+                    Changes saved here update Quick vs Normal delivery matching and pre-fill Express
+                    Checkout on all your devices.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={locatingProfileGps}
+                  onClick={() => void handleDetectProfileGps()}
+                  className="min-h-[36px] px-3 border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-xs font-medium text-[#171514] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  {locatingProfileGps ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <LocateFixed className="w-3.5 h-3.5 text-[#9E1B32]" />
+                  )}
+                  <span>{locatingProfileGps ? 'Detecting...' : 'Use My GPS'}</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

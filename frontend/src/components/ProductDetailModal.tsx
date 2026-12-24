@@ -287,6 +287,14 @@ export function ProductDetailModal({
                       +{Math.max(1, Math.floor(product.price * 0.02))} D-Zone Rewards pts
                     </strong>
                     {product.sellerCity ? ` · Seller in ${product.sellerCity}` : ''}
+                    {(product.stockPincode || product.sellerPostalCode) && (
+                      <>
+                        {' · '}
+                        <strong className="font-mono text-[#171514]">
+                          Stock PIN: {product.stockPincode || product.sellerPostalCode}
+                        </strong>
+                      </>
+                    )}
                   </p>
                 </div>
 

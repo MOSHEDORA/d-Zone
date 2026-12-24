@@ -92,6 +92,9 @@ public class ProductEntity {
 
     private Instant outOfStockSince;
 
+    @Column(nullable = false, length = 16)
+    private String stockPincode = "";
+
     @Transient
     private String sellerCity = "";
 
@@ -184,6 +187,8 @@ public class ProductEntity {
     public boolean isOutOfStockAlertOver30Days() {
         return stock <= 0 && getOutOfStockDays() >= 30L;
     }
+    public String getStockPincode() { return stockPincode == null ? "" : stockPincode; }
+    public void setStockPincode(String stockPincode) { this.stockPincode = stockPincode == null ? "" : stockPincode.trim(); }
     public String getSellerCity() { return sellerCity == null ? "" : sellerCity; }
     public void setSellerCity(String sellerCity) { this.sellerCity = sellerCity == null ? "" : sellerCity; }
     public String getSellerAreaName() { return sellerAreaName == null ? "" : sellerAreaName; }

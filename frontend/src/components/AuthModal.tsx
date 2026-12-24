@@ -574,7 +574,9 @@ export function AuthModal({
           tagline,
           categoryFocus: resolvedFocus,
           registeredCategories: resolvedCats,
+          addressLine: addressLine.trim(),
           city: resolvedStoreCity,
+          postalCode: resolvedStorePin,
           gstVerified: gstNumber.trim().length >= 10,
           isNew: isNewStore,
         });

@@ -161,7 +161,16 @@ public class VerticalAppSupportService {
             }
             p.setSellerCity(city);
             p.setSellerAreaName(loc != null && loc.getAreaName() != null ? loc.getAreaName().trim() : "");
-            p.setSellerPostalCode(loc != null && loc.getPostalCode() != null ? loc.getPostalCode().trim() : "");
+            String resolvedSellerPin = "";
+            if (loc != null && loc.getPostalCode() != null && !loc.getPostalCode().isBlank()) {
+                resolvedSellerPin = loc.getPostalCode().trim();
+            } else if (store != null && store.getPostalCode() != null && !store.getPostalCode().isBlank()) {
+                resolvedSellerPin = store.getPostalCode().trim();
+            }
+            p.setSellerPostalCode(resolvedSellerPin);
+            if (p.getStockPincode().isBlank() && !resolvedSellerPin.isBlank()) {
+                p.setStockPincode(resolvedSellerPin);
+            }
         }
         return products;
     }

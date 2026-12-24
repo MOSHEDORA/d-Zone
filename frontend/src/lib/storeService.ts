@@ -92,7 +92,9 @@ export interface SaveSellerStoreInput {
   tagline: string;
   categoryFocus: SellerCategoryFocus;
   registeredCategories?: ProductCategory[];
+  addressLine?: string;
   city: string;
+  postalCode?: string;
   gstVerified: boolean;
   isNew: boolean;
 }
@@ -133,7 +135,9 @@ export async function saveSellerStore(input: SaveSellerStoreInput): Promise<void
       tagline: input.tagline.trim(),
       categoryFocus: input.categoryFocus,
       registeredCategories: sanitizedCats,
+      ...(input.addressLine !== undefined ? { addressLine: input.addressLine.trim() } : {}),
       city: input.city.trim(),
+      ...(input.postalCode !== undefined ? { postalCode: input.postalCode.replace(/\s+/g, '').trim() } : {}),
       gstVerified: input.gstVerified,
     }),
   });
@@ -182,6 +186,7 @@ export interface ProductFormInput {
   price: number;
   mrp: number;
   stock?: number;
+  stockPincode?: string;
   sizes: GarmentSize[];
   sizeStock: SizeStockMap;
   color: string;
@@ -209,6 +214,7 @@ export async function createProductListing(
     body: JSON.stringify({
       ...input,
       category: normalizeCategory(input.category),
+      stockPincode: (input.stockPincode || '').replace(/\s+/g, '').trim(),
       imageUrl: imgs[0] || '',
       imageUrls: imgs,
     }),
@@ -231,6 +237,7 @@ export async function updateProductListing(
     body: JSON.stringify({
       ...input,
       category: normalizeCategory(input.category),
+      stockPincode: (input.stockPincode || '').replace(/\s+/g, '').trim(),
       imageUrl: imgs[0] || '',
       imageUrls: imgs,
     }),
@@ -277,6 +284,7 @@ export interface AdminProductEditInput {
   price?: number;
   mrp?: number;
   stock?: number;
+  stockPincode?: string;
   sizeStock?: SizeStockMap;
   status?: 'active' | 'paused' | 'inactive';
   imageUrl?: string;

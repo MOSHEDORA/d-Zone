@@ -131,7 +131,13 @@ public class StoreService {
         store.setStoreName(storeName);
         store.setTagline(clamp(str(body.get("tagline")), 160));
         store.setCategoryFocus(clamp(strOr(body.get("categoryFocus"), "Multi-Category Superstore"), 64));
+        if (body.containsKey("addressLine")) {
+            store.setAddressLine(clamp(str(body.get("addressLine")), 200));
+        }
         store.setCity(city);
+        if (body.containsKey("postalCode")) {
+            store.setPostalCode(clamp(str(body.get("postalCode")).replaceAll("\\s+", ""), 16));
+        }
         store.setGstVerified(Boolean.TRUE.equals(body.get("gstVerified")));
         if (body.get("registeredCategories") instanceof List<?> rawCats) {
             List<String> cats = rawCats.stream().map(String::valueOf).map(String::trim).filter(s -> !s.isEmpty()).distinct().limit(12).toList();
@@ -141,8 +147,23 @@ public class StoreService {
             store.setRegisteredCategories(new ArrayList<>(List.of("Apparel & Fashion")));
         }
         SellerStoreEntity saved = sellerRepo.save(store);
+        vendorLocationRepo.findByVendorIdAndVendorType(saved.getSellerId(), "seller").ifPresent(loc -> {
+            boolean changed = false;
+            if (!saved.getCity().isBlank() && !saved.getCity().equals(loc.getCity())) {
+                loc.setCity(saved.getCity());
+                changed = true;
+            }
+            if (!saved.getPostalCode().isBlank() && !saved.getPostalCode().equals(loc.getPostalCode())) {
+                loc.setPostalCode(saved.getPostalCode());
+                changed = true;
+            }
+            if (changed) {
+                vendorLocationRepo.save(loc);
+            }
+        });
         serviceRegionService.syncUnconfiguredDefaultWithSellerCity(saved.getSellerId(), saved.getCity());
         sse.publish("seller", principal.uid());
+        sse.publish("products", null);
         return saved;
     }
 
@@ -307,6 +328,17 @@ public class StoreService {
             p.setAttributes(new LinkedHashMap<>());
         }
 
+        if (body.containsKey("stockPincode")) {
+            String rawPin = clamp(str(body.get("stockPincode")).replaceAll("\\s+", ""), 16);
+            p.setStockPincode(rawPin);
+        }
+        if (p.getStockPincode().isBlank()) {
+            String resolvedSellerPin = resolveDefaultSellerPostalCode(p.getSellerId(), store);
+            if (!resolvedSellerPin.isBlank()) {
+                p.setStockPincode(resolvedSellerPin);
+            }
+        }
+
         if (p.getStock() <= 0) {
             if (p.getOutOfStockSince() == null) {
                 p.setOutOfStockSince(java.time.Instant.now());
@@ -317,9 +349,31 @@ public class StoreService {
 
         ProductEntity saved = productRepo.save(p);
         verticalRegistryService.syncProductToVerticalTable(saved);
+        VerticalAppSupportService.enrichProductLocations(List.of(saved), sellerRepo, vendorLocationRepo);
         sse.publish("products", null);
         sse.publish("admin", null);
         return saved;
+    }
+
+    private String resolveDefaultSellerPostalCode(String sellerId, SellerStoreEntity store) {
+        if (sellerId != null && !sellerId.isBlank()) {
+            String locPin = vendorLocationRepo.findByVendorIdAndVendorType(sellerId, "seller")
+                    .map(VendorLocationEntity::getPostalCode)
+                    .map(String::trim)
+                    .orElse("");
+            if (!locPin.isBlank()) return clamp(locPin.replaceAll("\\s+", ""), 16);
+        }
+        if (store != null && store.getPostalCode() != null && !store.getPostalCode().isBlank()) {
+            return clamp(store.getPostalCode().replaceAll("\\s+", ""), 16);
+        }
+        if (sellerId != null && !sellerId.isBlank()) {
+            String userPin = userRepo.findById(sellerId)
+                    .map(AppUserEntity::getPostalCode)
+                    .map(String::trim)
+                    .orElse("");
+            if (!userPin.isBlank()) return clamp(userPin.replaceAll("\\s+", ""), 16);
+        }
+        return "";
     }
 
     @Transactional
