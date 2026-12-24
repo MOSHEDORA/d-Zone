@@ -24,6 +24,18 @@ spring:
   jackson:
     serialization:
       write-dates-as-timestamps: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      auto-startup: ${DZONE_KAFKA_ENABLED:false}
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:dzone-backend}
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
 
 dzone:
   jwt:
@@ -64,5 +76,14 @@ dzone:
     interval-ms: ${DZONE_KEEPALIVE_INTERVAL_MS:780000}
     initial-delay-ms: ${DZONE_KEEPALIVE_INITIAL_DELAY_MS:120000}
     target-url: ${DZONE_KEEPALIVE_URL:}
+  kafka:
+    enabled: ${DZONE_KAFKA_ENABLED:false}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    group-id: ${KAFKA_CONSUMER_GROUP:dzone-backend}
+    topic-prefix: ${KAFKA_TOPIC_PREFIX:dzone.events}
+  solr:
+    enabled: ${DZONE_SOLR_ENABLED:false}
+    url: ${DZONE_SOLR_URL:http://localhost:8983/solr}
+    core: ${DZONE_SOLR_CORE:dzone_products}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,https://*.onrender.com}

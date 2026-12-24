@@ -163,7 +163,7 @@ public class StoreService {
         });
         serviceRegionService.syncUnconfiguredDefaultWithSellerCity(saved.getSellerId(), saved.getCity());
         sse.publish("seller", principal.uid());
-        sse.publish("products", null);
+        sse.publishEvent("products", null, "", "reindex");
         return saved;
     }
 
@@ -350,7 +350,7 @@ public class StoreService {
         ProductEntity saved = productRepo.save(p);
         verticalRegistryService.syncProductToVerticalTable(saved);
         VerticalAppSupportService.enrichProductLocations(List.of(saved), sellerRepo, vendorLocationRepo);
-        sse.publish("products", null);
+        sse.publishEvent("products", null, saved.getProductId(), "upsert");
         sse.publish("admin", null);
         return saved;
     }
@@ -387,7 +387,7 @@ public class StoreService {
         p.setStatus("inactive");
         ProductEntity saved = productRepo.save(p);
         verticalRegistryService.syncProductToVerticalTable(saved);
-        sse.publish("products", null);
+        sse.publishEvent("products", null, saved.getProductId(), "delete");
         sse.publish("admin", null);
         return saved;
     }
@@ -865,7 +865,7 @@ public class StoreService {
         cartRepo.deleteAllById(checkedOutIds);
         checkedOutIds.forEach(verticalAppSupportService::removeCartItemFromAllDedicated);
         sse.publish("orders", null);
-        sse.publish("products", null);
+        sse.publishEvent("products", null, "", "reindex");
         sse.publish("cart", principal.uid());
         return createdSummaries;
     }
@@ -1094,7 +1094,7 @@ public class StoreService {
             }
             productRepo.save(prod);
             verticalRegistryService.syncProductToVerticalTable(prod);
-            sse.publish("products", null);
+            sse.publishEvent("products", null, prod.getProductId(), "upsert");
         });
     }
 

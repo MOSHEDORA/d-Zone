@@ -44,3 +44,13 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      - key: DZONE_KAFKA_ENABLED
+        value: "false"
+      - key: KAFKA_BOOTSTRAP_SERVERS
+        sync: false
+      - key: DZONE_SOLR_ENABLED
+        value: "false"
+      - key: DZONE_SOLR_URL
+        sync: false
+      - key: DZONE_SOLR_CORE
+        value: dzone_products

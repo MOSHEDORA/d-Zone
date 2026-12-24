@@ -19,6 +19,8 @@ public class AppProperties {
     private PythonMl pythonMl = new PythonMl();
     private Logistics logistics = new Logistics();
     private KeepAlive keepalive = new KeepAlive();
+    private Kafka kafka = new Kafka();
+    private Solr solr = new Solr();
 
     public Jwt getJwt() { return jwt; }
     public void setJwt(Jwt jwt) { this.jwt = jwt; }
@@ -42,6 +44,51 @@ public class AppProperties {
     public void setLogistics(Logistics logistics) { this.logistics = logistics; }
     public KeepAlive getKeepalive() { return keepalive; }
     public void setKeepalive(KeepAlive keepalive) { this.keepalive = keepalive; }
+    public Kafka getKafka() { return kafka; }
+    public void setKafka(Kafka kafka) { this.kafka = kafka; }
+    public Solr getSolr() { return solr; }
+    public void setSolr(Solr solr) { this.solr = solr; }
+
+    public static class Kafka {
+        private boolean enabled = false;
+        private String bootstrapServers = "localhost:9092";
+        private String groupId = "dzone-backend";
+        private String topicPrefix = "dzone.events";
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getBootstrapServers() { return bootstrapServers; }
+        public void setBootstrapServers(String bootstrapServers) { this.bootstrapServers = bootstrapServers; }
+        public String getGroupId() { return groupId; }
+        public void setGroupId(String groupId) { this.groupId = groupId; }
+        public String getTopicPrefix() { return topicPrefix; }
+        public void setTopicPrefix(String topicPrefix) { this.topicPrefix = topicPrefix; }
+
+        public String resolveKafkaTopic(String domainTopic) {
+            String t = domainTopic == null ? "" : domainTopic.trim().toLowerCase();
+            return switch (t) {
+                case "products", "seller" -> topicPrefix + ".products";
+                case "orders", "cart", "wishlist", "shopping_list", "payouts" -> topicPrefix + ".orders";
+                case "delivery", "returns" -> topicPrefix + ".delivery";
+                case "services", "geo" -> topicPrefix + ".services";
+                case "profile", "support" -> topicPrefix + ".notifications";
+                default -> topicPrefix + ".general";
+            };
+        }
+    }
+
+    public static class Solr {
+        private boolean enabled = false;
+        private String url = "http://localhost:8983/solr";
+        private String core = "dzone_products";
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getUrl() { return url; }
+        public void setUrl(String url) { this.url = url; }
+        public String getCore() { return core; }
+        public void setCore(String core) { this.core = core; }
+    }
 
     public static class KeepAlive {
         private boolean enabled = true;

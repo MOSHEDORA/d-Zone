@@ -46,7 +46,8 @@ public class SecurityConfig {
                 }))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/h2-console/**").permitAll()
-                        .requestMatchers("/api/health", "/api/keepalive", "/api/auth/**").permitAll()
+                        .requestMatchers("/api/health", "/api/keepalive", "/api/infra/status", "/api/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/search/products").permitAll()
                         .requestMatchers("/api/catalog/**", "/api/pymodel/smart-search", "/api/pymodel/assistant", "/api/pymodel/signal", "/api/pymodel/service-apply-agent", "/api/pymodel/status", "/api/agent/intake").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/store/products/**", "/api/store/product-images/**", "/api/store/sellers/**", "/api/store/coupons").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/services/providers", "/api/services/offerings").permitAll()
