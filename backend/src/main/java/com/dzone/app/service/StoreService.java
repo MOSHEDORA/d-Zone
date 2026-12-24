@@ -141,6 +141,7 @@ public class StoreService {
             store.setRegisteredCategories(new ArrayList<>(List.of("Apparel & Fashion")));
         }
         SellerStoreEntity saved = sellerRepo.save(store);
+        serviceRegionService.syncUnconfiguredDefaultWithSellerCity(saved.getSellerId(), saved.getCity());
         sse.publish("seller", principal.uid());
         return saved;
     }
@@ -152,6 +153,7 @@ public class StoreService {
         if (clean.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select at least one category.");
         store.setRegisteredCategories(new ArrayList<>(clean));
         SellerStoreEntity saved = sellerRepo.save(store);
+        serviceRegionService.syncUnconfiguredDefaultWithSellerCity(saved.getSellerId(), saved.getCity());
         sse.publish("seller", principal.uid());
         return saved;
     }

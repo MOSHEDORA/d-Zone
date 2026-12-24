@@ -296,6 +296,33 @@ function BubblyCategoryTile({
   );
 }
 
+function resolveCatalogBuyerLocation(
+  searchLocation: string,
+  buyerGeo: { city?: string; postalCode?: string },
+  userProfile?: UserProfile | null
+): { buyerCity: string; buyerPostalCode: string } {
+  const cleanLoc = searchLocation.trim();
+  const typedPin = /^\d{3,6}$/.test(cleanLoc) ? cleanLoc : '';
+  if (typedPin) {
+    const geoMatchedPin =
+      buyerGeo.postalCode && buyerGeo.postalCode.replace(/\s+/g, '') === typedPin;
+    return {
+      buyerCity: geoMatchedPin ? buyerGeo.city || '' : '',
+      buyerPostalCode: typedPin,
+    };
+  }
+  if (cleanLoc.length >= 2) {
+    return {
+      buyerCity: cleanLoc,
+      buyerPostalCode: buyerGeo.postalCode || '',
+    };
+  }
+  return {
+    buyerCity: buyerGeo.city || userProfile?.city || '',
+    buyerPostalCode: buyerGeo.postalCode || userProfile?.postalCode || '',
+  };
+}
+
 export function BuyerStorefront({
   storefrontSection,
   products,
@@ -1760,14 +1787,8 @@ export function BuyerStorefront({
 
         {/* Delivery Pincode & Configured Region Availability Bar (Visible Before Opening Any Product) */}
         {(() => {
-          const cleanLoc = searchLocation.trim();
-          const typedPin = /^\d{3,6}$/.test(cleanLoc) ? cleanLoc : '';
-          const activeBuyerPin = typedPin || buyerGeo.postalCode || userProfile?.postalCode || '';
-          const activeBuyerCity =
-            buyerGeo.city ||
-            (!typedPin && cleanLoc ? cleanLoc : '') ||
-            userProfile?.city ||
-            '';
+          const { buyerCity: activeBuyerCity, buyerPostalCode: activeBuyerPin } =
+            resolveCatalogBuyerLocation(searchLocation, buyerGeo, userProfile);
           const globalCheck = evaluateCatalogRegionAvailability(publicRegions, {
             buyerCity: activeBuyerCity,
             buyerPostalCode: activeBuyerPin,
@@ -1804,14 +1825,24 @@ export function BuyerStorefront({
                   onChange={(e) => {
                     const val = e.target.value;
                     setSearchLocation(val);
-                    if (/^\d{6}$/.test(val.trim())) {
+                    const trimmed = val.trim();
+                    if (/^\d{3,6}$/.test(trimmed)) {
                       setBuyerGeo((prev) => ({
                         ...prev,
-                        postalCode: val.trim(),
+                        postalCode: trimmed,
                         city: '',
+                        label: trimmed,
                         fromGps: false,
                       }));
-                    } else if (!val.trim()) {
+                    } else if (trimmed.length >= 2) {
+                      setBuyerGeo((prev) => ({
+                        ...prev,
+                        city: trimmed,
+                        postalCode: '',
+                        label: trimmed,
+                        fromGps: false,
+                      }));
+                    } else {
                       setBuyerGeo((prev) => ({ ...prev, city: '', postalCode: '', fromGps: false }));
                     }
                   }}
@@ -2281,15 +2312,8 @@ export function BuyerStorefront({
                             {(() => {
                               const sla = getDeliveryPromise(normalizedCat, product.attributes?.prepTimeMins);
                               const itemDistKm = liveSellerDistanceMap[product.sellerId];
-                              const cleanLoc = searchLocation.trim();
-                              const typedPin = /^\d{3,6}$/.test(cleanLoc) ? cleanLoc : '';
-                              const activeBuyerPin =
-                                typedPin || buyerGeo.postalCode || userProfile?.postalCode || '';
-                              const activeBuyerCity =
-                                buyerGeo.city ||
-                                (!typedPin && cleanLoc ? cleanLoc : '') ||
-                                userProfile?.city ||
-                                '';
+                              const { buyerCity: activeBuyerCity, buyerPostalCode: activeBuyerPin } =
+                                resolveCatalogBuyerLocation(searchLocation, buyerGeo, userProfile);
                               const cardRegion = evaluateCatalogRegionAvailability(publicRegions, {
                                 buyerCity: activeBuyerCity,
                                 buyerPostalCode: activeBuyerPin,
@@ -2483,15 +2507,8 @@ export function BuyerStorefront({
                                   </button>
                                 </div>
                               ) : (() => {
-                                const cleanLoc = searchLocation.trim();
-                                const typedPin = /^\d{3,6}$/.test(cleanLoc) ? cleanLoc : '';
-                                const activeBuyerPin =
-                                  typedPin || buyerGeo.postalCode || userProfile?.postalCode || '';
-                                const activeBuyerCity =
-                                  buyerGeo.city ||
-                                  (!typedPin && cleanLoc ? cleanLoc : '') ||
-                                  userProfile?.city ||
-                                  '';
+                                const { buyerCity: activeBuyerCity, buyerPostalCode: activeBuyerPin } =
+                                  resolveCatalogBuyerLocation(searchLocation, buyerGeo, userProfile);
                                 const ctaRegion = evaluateCatalogRegionAvailability(publicRegions, {
                                   buyerCity: activeBuyerCity,
                                   buyerPostalCode: activeBuyerPin,

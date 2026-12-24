@@ -53,7 +53,7 @@ public class ServiceRegionService {
     }
 
     public ServiceRegionConfigEntity getOrCreateConfig() {
-        return configRepo.findById(DEFAULT_CONFIG_ID).orElseGet(() -> {
+        ServiceRegionConfigEntity cfg = configRepo.findById(DEFAULT_CONFIG_ID).orElseGet(() -> {
             ServiceRegionConfigEntity created = new ServiceRegionConfigEntity();
             created.setConfigId(DEFAULT_CONFIG_ID);
             created.setRestrictToConfiguredRegions(true);
@@ -68,6 +68,57 @@ public class ServiceRegionService {
             created.setOutOfAreaMessage("");
             return configRepo.save(created);
         });
+        if (cfg.getUpdatedByEmail() == null || cfg.getUpdatedByEmail().isBlank()) {
+            boolean changed = false;
+            List<String> current = new ArrayList<>(parseCsvList(cfg.getActiveCitiesCsv()));
+            for (SellerStoreEntity s : sellerRepo.findAll()) {
+                if (s.getSellerId() == null || s.getSellerId().startsWith("usr_demo_")) continue;
+                String rawCity = s.getCity() == null ? "" : s.getCity().trim();
+                if (rawCity.length() < 2) continue;
+                if (appendCityIfMissing(current, rawCity)) {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                cfg.setActiveCitiesCsv(String.join(", ", current));
+                cfg = configRepo.save(cfg);
+            }
+        }
+        return cfg;
+    }
+
+    @Transactional
+    public void syncUnconfiguredDefaultWithSellerCity(String sellerId, String city) {
+        if (sellerId == null || sellerId.isBlank() || sellerId.startsWith("usr_demo_")) {
+            return;
+        }
+        String cleanCity = city == null ? "" : city.trim();
+        if (cleanCity.length() < 2) {
+            return;
+        }
+        ServiceRegionConfigEntity cfg = getOrCreateConfig();
+        if (cfg.getUpdatedByEmail() != null && !cfg.getUpdatedByEmail().isBlank()) {
+            return;
+        }
+        List<String> current = new ArrayList<>(parseCsvList(cfg.getActiveCitiesCsv()));
+        if (appendCityIfMissing(current, cleanCity)) {
+            cfg.setActiveCitiesCsv(String.join(", ", current));
+            configRepo.save(cfg);
+            sse.publish("admin", null);
+            sse.publish("regions", null);
+        }
+    }
+
+    private boolean appendCityIfMissing(List<String> list, String cityToAdd) {
+        String targetNorm = GeoDispatchService.normalizeCityName(cityToAdd);
+        if (targetNorm.isBlank()) return false;
+        for (String existing : list) {
+            if (GeoDispatchService.normalizeCityName(existing).equals(targetNorm)) {
+                return false;
+            }
+        }
+        list.add(cityToAdd.length() > 60 ? cityToAdd.substring(0, 60) : cityToAdd);
+        return true;
     }
 
     public Map<String, Object> getPublicRegionSummary() {

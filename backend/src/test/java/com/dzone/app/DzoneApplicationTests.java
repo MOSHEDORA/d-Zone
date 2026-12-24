@@ -3,6 +3,8 @@ package com.dzone.app;
 import com.dzone.app.config.RenderDatabaseUrlPostProcessor;
 import com.dzone.app.model.ProductEntity;
 import com.dzone.app.repository.ProductRepository;
+import com.dzone.app.repository.SellerStoreRepository;
+import com.dzone.app.repository.ServiceRegionConfigRepository;
 import com.dzone.app.service.RenderKeepAliveService;
 import com.dzone.app.verticals.food.FoodCartRepository;
 import com.dzone.app.verticals.food.FoodOrderRepository;
@@ -44,6 +46,12 @@ class DzoneApplicationTests {
 
     @Autowired
     private RenderKeepAliveService keepAliveService;
+
+    @Autowired
+    private SellerStoreRepository sellerStoreRepo;
+
+    @Autowired
+    private ServiceRegionConfigRepository serviceRegionConfigRepo;
 
     @Autowired
     private KiranaCartRepository kiranaCartRepo;
@@ -3125,6 +3133,60 @@ class DzoneApplicationTests {
             assertEquals("http://127.0.0.1:" + server.getAddress().getPort() + "/api/health", result.get("lastTargetUrl"));
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void nonDemoSellerCityAutoIncludedWhenRegionNotManuallyLocked() throws Exception {
+        long ts = System.currentTimeMillis();
+        var prevCfgOpt = serviceRegionConfigRepo.findById("default");
+        String prevCsv = prevCfgOpt.map(c -> c.getActiveCitiesCsv()).orElse("Bengaluru");
+        String prevUpdatedBy = prevCfgOpt.map(c -> c.getUpdatedByEmail()).orElse(null);
+
+        serviceRegionConfigRepo.findById("default").ifPresent(cfg -> {
+            cfg.setActiveCitiesCsv("Bengaluru");
+            cfg.setUpdatedByEmail(null);
+            serviceRegionConfigRepo.save(cfg);
+        });
+
+        MvcResult sellerReg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "email", "kakistore_" + ts + "@dzone.in",
+                                "password", "Seller@123",
+                                "displayName", "Kakinada Auto Store",
+                                "accountMode", "seller"
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode regJson = mapper.readTree(sellerReg.getResponse().getContentAsString());
+        String sellerToken = regJson.get("token").asText();
+        String sellerUid = regJson.get("user").get("uid").asText();
+
+        try {
+            mockMvc.perform(put("/api/store/seller/store")
+                            .header("Authorization", "Bearer " + sellerToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(mapper.writeValueAsString(Map.of(
+                                    "storeName", "Coastal Silks Kakinada",
+                                    "tagline", "Authentic Kakinada Weaves",
+                                    "categoryFocus", "Apparel & Fashion",
+                                    "registeredCategories", java.util.List.of("Apparel & Fashion"),
+                                    "city", "Kakinada",
+                                    "gstVerified", false
+                            ))))
+                    .andExpect(status().isOk());
+
+            mockMvc.perform(get("/api/service-regions/check").param("city", "Kakinada").param("postalCode", "533001"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.serviceable").value(true));
+        } finally {
+            sellerStoreRepo.deleteById(sellerUid);
+            serviceRegionConfigRepo.findById("default").ifPresent(cfg -> {
+                cfg.setActiveCitiesCsv(prevCsv);
+                cfg.setUpdatedByEmail(prevUpdatedBy);
+                serviceRegionConfigRepo.save(cfg);
+            });
         }
     }
 }
