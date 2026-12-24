@@ -278,10 +278,10 @@ export function ProductDetailModal({
 
                 <div className="mt-3 px-3 py-2 bg-[#FAF9F7] border border-[#E7E3DC] text-[11px] text-[#4A453F] space-y-0.5">
                   <p className="font-semibold text-[#171514]">
-                    JioMart-Style Promo Offers &amp; Rewards
+                    DZone Promo Offers &amp; Rewards
                   </p>
                   <p>
-                    Apply <strong className="font-mono">JIOMART50</strong> (Flat ₹50 OFF ₹399+) or{' '}
+                    Apply <strong className="font-mono">DZONE50</strong> (Flat ₹50 OFF ₹399+) or{' '}
                     <strong className="font-mono">SMART10</strong> (10% OFF ₹999+) in Bag · Earn{' '}
                     <strong className="text-[#047857]">
                       +{Math.max(1, Math.floor(product.price * 0.02))} D-Zone Rewards pts

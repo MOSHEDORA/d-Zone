@@ -502,12 +502,12 @@ public class StoreService {
         return true;
     }
 
-    // ==================== JIOMART COUPONS, REWARDS & SHOPPING LIST ====================
+    // ==================== DZONE COUPONS, REWARDS & SHOPPING LIST ====================
 
     public List<Map<String, Object>> listStoreCoupons() {
         return List.of(
                 Map.of(
-                        "code", "JIOMART50",
+                        "code", "DZONE50",
                         "title", "Flat ₹50 OFF",
                         "description", "Instant ₹50 savings on any bag of ₹399 or above",
                         "minOrder", 399,

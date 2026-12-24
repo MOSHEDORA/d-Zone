@@ -923,12 +923,12 @@ export function CartDrawer({
                             })}
                           </AnimatePresence>
 
-                          {/* JioMart Promo Coupons & Rewards Points */}
+                          {/* DZone Promo Coupons & Rewards Points */}
                           <div className="p-3.5 bg-[#FAF9F7] border border-[#E7E3DC] space-y-3">
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-xs font-semibold text-[#171514] inline-flex items-center gap-1.5">
                                 <Tag className="w-3.5 h-3.5 text-[#9E1B32]" />
-                                <span>JioMart-Style Coupons &amp; Super Savings</span>
+                                <span>DZone Coupons &amp; Super Savings</span>
                               </p>
                               {totalBagSavings > 0 && (
                                 <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
@@ -942,7 +942,7 @@ export function CartDrawer({
                                 type="text"
                                 value={couponInput}
                                 onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                                placeholder="Promo code (e.g. JIOMART50)"
+                                placeholder="Promo code (e.g. DZONE50)"
                                 className="flex-1 min-h-[36px] px-2.5 text-xs font-mono uppercase bg-white border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                               />
                               {appliedCouponCode ? (
@@ -1164,7 +1164,7 @@ export function CartDrawer({
                       </div>
                     )}
 
-                    {/* JioMart Quick vs Scheduled Delivery Slot Selector */}
+                    {/* DZone Quick vs Scheduled Delivery Slot Selector */}
                     <div className="pt-3 border-t border-[#EFECE6] space-y-2.5">
                       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A]">
                         2. Delivery Speed &amp; Preferred Slot

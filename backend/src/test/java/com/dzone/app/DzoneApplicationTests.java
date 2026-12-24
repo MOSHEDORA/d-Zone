@@ -2919,13 +2919,13 @@ class DzoneApplicationTests {
     }
 
     @Test
-    void jiomartCouponsLoyaltySlotsAndShoppingListEndToEnd() throws Exception {
+    void dzoneCouponsLoyaltySlotsAndShoppingListEndToEnd() throws Exception {
         long ts = System.currentTimeMillis();
 
         // 1. Public coupons endpoint works without auth
         mockMvc.perform(get("/api/store/coupons"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.coupons[0].code").value("JIOMART50"));
+                .andExpect(jsonPath("$.coupons[0].code").value("DZONE50"));
 
         // 2. Seller creates active Groceries item (₹500)
         MvcResult adminLogin = mockMvc.perform(post("/api/auth/quick-signin")
@@ -2955,7 +2955,7 @@ class DzoneApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
                                 "storeName", "Smart Kirana Mart",
-                                "tagline", "JioMart Value Staples",
+                                "tagline", "DZone Value Staples",
                                 "categoryFocus", "Groceries & Essentials",
                                 "registeredCategories", java.util.List.of("Groceries & Essentials"),
                                 "city", "Bengaluru",
@@ -3036,7 +3036,7 @@ class DzoneApplicationTests {
                         .header("Authorization", "Bearer " + buyerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
-                                "couponCode", "JIOMART50",
+                                "couponCode", "DZONE50",
                                 "subtotal", 500,
                                 "vertical", "kirana",
                                 "redeemLoyaltyPoints", true
@@ -3056,13 +3056,13 @@ class DzoneApplicationTests {
                                 "shippingCity", "Bengaluru",
                                 "shippingPostalCode", "560038",
                                 "paymentMethod", "COD",
-                                "couponCode", "JIOMART50",
+                                "couponCode", "DZONE50",
                                 "redeemLoyaltyPoints", true,
                                 "deliverySpeedMode", "scheduled",
                                 "deliverySlot", "Tomorrow · 7 AM – 10 AM"
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.orders[0].couponCode").value("JIOMART50"))
+                .andExpect(jsonPath("$.orders[0].couponCode").value("DZONE50"))
                 .andExpect(jsonPath("$.orders[0].couponDiscount").value(50.0))
                 .andExpect(jsonPath("$.orders[0].loyaltyPointsRedeemed").value(50))
                 .andExpect(jsonPath("$.orders[0].totalAmount").value(400.0))
@@ -3072,7 +3072,7 @@ class DzoneApplicationTests {
         mockMvc.perform(get("/api/kirana/orders")
                         .header("Authorization", "Bearer " + buyerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].couponCode").value("JIOMART50"))
+                .andExpect(jsonPath("$[0].couponCode").value("DZONE50"))
                 .andExpect(jsonPath("$[0].couponDiscount").value(50.0))
                 .andExpect(jsonPath("$[0].loyaltyPointsEarned").value(8))
                 .andExpect(jsonPath("$[0].deliverySlot").value("Tomorrow · 7 AM – 10 AM"));

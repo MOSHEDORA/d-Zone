@@ -181,7 +181,7 @@ public class StoreController {
         return Map.of("saved", saved);
     }
 
-    // ---- JioMart Coupons, Rewards & Monthly Shopping List ----
+    // ---- DZone Coupons, Rewards & Monthly Shopping List ----
     @GetMapping("/coupons")
     public Map<String, Object> listCoupons() {
         return Map.of("coupons", storeService.listStoreCoupons());

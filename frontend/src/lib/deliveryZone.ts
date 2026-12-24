@@ -1,4 +1,4 @@
-import { getDeliveryPromise, type Product } from '../types';
+import { getDeliveryPromise, normalizeCategory, type Product } from '../types';
 
 export type DeliverySpeedTab = 'quick' | 'normal';
 
@@ -15,6 +15,7 @@ export interface CustomerDeliveryLocation {
 export interface ProductDeliveryClassification {
   tab: DeliverySpeedTab;
   isNearCustomer: boolean;
+  isQuickOnlyCategory: boolean;
   stockPincode: string;
   reason: string;
   badgeLabel: string;
@@ -44,6 +45,14 @@ function cleanPin(pin?: string | null): string {
 }
 
 /**
+ * Returns true for categories that must ONLY appear in Quick delivery (Groceries & Food).
+ */
+export function isQuickOnlyCategory(category?: string | null): boolean {
+  const cat = normalizeCategory(category);
+  return cat === 'Groceries & Essentials' || cat === 'Food & Restaurants';
+}
+
+/**
  * Returns the effective pincode where a product's stock is available,
  * preferring the explicit stockPincode and falling back to the seller's address pincode.
  */
@@ -52,17 +61,18 @@ export function getEffectiveStockPincode(product: Pick<Product, 'stockPincode' |
 }
 
 /**
- * Classifies a product into Quick Delivery (near the customer) or Normal Delivery
- * based on stock pincode, seller distance in km, and city matching.
+ * Classifies a product into Quick Delivery ("Quick delivery available") or
+ * Normal Delivery ("Normal delivery only available") based on stock pincode,
+ * seller distance in km, and city matching.
  *
- * When the customer has not set any location yet, hyperlocal same-day categories
- * default to Quick Delivery while multi-day categories default to Normal Delivery.
+ * Groceries & Essentials and Food & Restaurants are always Quick Delivery only.
  */
 export function classifyProductDeliveryTab(
   product: Pick<Product, 'stockPincode' | 'sellerPostalCode' | 'sellerCity' | 'category' | 'attributes'>,
   customer: CustomerDeliveryLocation,
   sellerDistanceKm?: number
 ): ProductDeliveryClassification {
+  const quickOnly = isQuickOnlyCategory(product.category);
   const stockPin = getEffectiveStockPincode(product);
   const sellerPin = cleanPin(product.sellerPostalCode);
   const explicitStockOverride = Boolean(cleanPin(product.stockPincode) && cleanPin(product.stockPincode) !== sellerPin);
@@ -76,109 +86,79 @@ export function classifyProductDeliveryTab(
 
   const sla = getDeliveryPromise(product.category, product.attributes?.prepTimeMins);
 
-  // 1. Pincode comparison takes priority whenever stock PIN and customer PIN are known.
-  if (hasBuyerPin && stockPin.length >= 3) {
-    if (buyerPin.length === 6 && stockPin.length === 6 && buyerPin === stockPin) {
+  const makeQuick = (reason: string, isNearCustomer: boolean, distanceKm?: number): ProductDeliveryClassification => ({
+    tab: 'quick',
+    isNearCustomer,
+    isQuickOnlyCategory: quickOnly,
+    stockPincode: stockPin,
+    reason,
+    badgeLabel: 'Quick delivery available',
+    distanceKm,
+  });
+
+  const makeNormal = (reason: string, distanceKm?: number): ProductDeliveryClassification => {
+    // Food & Groceries MUST remain in Quick delivery only.
+    if (quickOnly) {
       return {
         tab: 'quick',
-        isNearCustomer: true,
+        isNearCustomer: false,
+        isQuickOnlyCategory: true,
         stockPincode: stockPin,
-        reason: `Same PIN ${stockPin}`,
-        badgeLabel: `Quick · Same PIN ${stockPin}`,
-        distanceKm: explicitStockOverride ? undefined : sellerDistanceKm,
-      };
-    }
-    if (buyerPin.slice(0, 3) === stockPin.slice(0, 3)) {
-      return {
-        tab: 'quick',
-        isNearCustomer: true,
-        stockPincode: stockPin,
-        reason: `Nearby PIN ${stockPin}`,
-        badgeLabel: `Quick · Nearby (${stockPin})`,
-        distanceKm: explicitStockOverride ? undefined : sellerDistanceKm,
-      };
-    }
-    // If stock is at the seller's store (not overridden) and live GPS confirms <= 20km, allow Quick.
-    if (!explicitStockOverride && hasBuyerCoords && (sellerDistanceKm as number) <= QUICK_DELIVERY_MAX_KM) {
-      const km = sellerDistanceKm as number;
-      return {
-        tab: 'quick',
-        isNearCustomer: true,
-        stockPincode: stockPin,
-        reason: `${km.toFixed(1)} km away`,
-        badgeLabel: `Quick · ${km.toFixed(1)} km away`,
-        distanceKm: km,
+        reason: stockPin ? `Quick delivery only · Stock PIN ${stockPin}` : 'Quick delivery only',
+        badgeLabel: 'Quick delivery available',
+        distanceKm,
       };
     }
     return {
       tab: 'normal',
       isNearCustomer: false,
+      isQuickOnlyCategory: false,
       stockPincode: stockPin,
-      reason: `Stock at PIN ${stockPin}`,
-      badgeLabel: `Normal · PIN ${stockPin}`,
-      distanceKm: explicitStockOverride ? undefined : sellerDistanceKm,
+      reason,
+      badgeLabel: 'Normal delivery only available',
+      distanceKm,
     };
+  };
+
+  // 1. Pincode comparison takes priority whenever stock PIN and customer PIN are known.
+  if (hasBuyerPin && stockPin.length >= 3) {
+    if (buyerPin.length === 6 && stockPin.length === 6 && buyerPin === stockPin) {
+      return makeQuick(`Same PIN ${stockPin}`, true, explicitStockOverride ? undefined : sellerDistanceKm);
+    }
+    if (buyerPin.slice(0, 3) === stockPin.slice(0, 3)) {
+      return makeQuick(`Nearby PIN ${stockPin}`, true, explicitStockOverride ? undefined : sellerDistanceKm);
+    }
+    if (!explicitStockOverride && hasBuyerCoords && (sellerDistanceKm as number) <= QUICK_DELIVERY_MAX_KM) {
+      const km = sellerDistanceKm as number;
+      return makeQuick(`${km.toFixed(1)} km away`, true, km);
+    }
+    return makeNormal(`Stock at PIN ${stockPin}`, explicitStockOverride ? undefined : sellerDistanceKm);
   }
 
   // 2. GPS distance check when stock is at the seller's store location.
   if (!explicitStockOverride && hasBuyerCoords) {
     const km = sellerDistanceKm as number;
     if (km <= QUICK_DELIVERY_MAX_KM) {
-      return {
-        tab: 'quick',
-        isNearCustomer: true,
-        stockPincode: stockPin,
-        reason: `${km.toFixed(1)} km away`,
-        badgeLabel: `Quick · ${km.toFixed(1)} km away`,
-        distanceKm: km,
-      };
+      return makeQuick(`${km.toFixed(1)} km away`, true, km);
     }
-    return {
-      tab: 'normal',
-      isNearCustomer: false,
-      stockPincode: stockPin,
-      reason: `${km.toFixed(1)} km away`,
-      badgeLabel: `Normal · ${km.toFixed(1)} km away`,
-      distanceKm: km,
-    };
+    return makeNormal(`${km.toFixed(1)} km away`, km);
   }
 
   // 3. City match fallback when pincodes/coords are unavailable.
   if (hasBuyerCity && sellerCity.length >= 2) {
     if (normalizeCityName(buyerCity) === normalizeCityName(sellerCity)) {
-      return {
-        tab: 'quick',
-        isNearCustomer: true,
-        stockPincode: stockPin,
-        reason: `Local stock in ${sellerCity}`,
-        badgeLabel: `Quick · ${sellerCity}`,
-      };
+      return makeQuick(`Local stock in ${sellerCity}`, true);
     }
-    return {
-      tab: 'normal',
-      isNearCustomer: false,
-      stockPincode: stockPin,
-      reason: `Ships from ${sellerCity}`,
-      badgeLabel: `Normal · From ${sellerCity}`,
-    };
+    return makeNormal(`Ships from ${sellerCity}`);
   }
 
-  // 4. Customer location not set yet -> fall back to category SLA so both tabs stay meaningful.
-  if (sla.isSameDay) {
-    return {
-      tab: 'quick',
-      isNearCustomer: false,
-      stockPincode: stockPin,
-      reason: stockPin ? `Stock PIN ${stockPin} · Set your PIN to verify` : 'Same-day category · Set your PIN',
-      badgeLabel: stockPin ? `Quick · PIN ${stockPin}` : `Quick · ${sla.etaWindow}`,
-    };
+  // 4. Customer location not set yet -> hyperlocal / quick-only stay in Quick; others in Normal.
+  if (quickOnly || sla.isSameDay) {
+    return makeQuick(
+      stockPin ? `Stock PIN ${stockPin}` : 'Same-day Quick Delivery',
+      false
+    );
   }
 
-  return {
-    tab: 'normal',
-    isNearCustomer: false,
-    stockPincode: stockPin,
-    reason: stockPin ? `Stock PIN ${stockPin}` : 'Set your PIN to check Quick Delivery',
-    badgeLabel: stockPin ? `Normal · PIN ${stockPin}` : `Normal · ${sla.etaWindow}`,
-  };
+  return makeNormal(stockPin ? `Stock PIN ${stockPin}` : 'Set your PIN to check Quick Delivery');
 }

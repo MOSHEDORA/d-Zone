@@ -480,6 +480,72 @@ export function BuyerStorefront({
     }
   };
 
+  const didAutoDetectLocationRef = useRef(false);
+
+  // Auto-detect customer location once when app loads (silent GPS first, smart fallback second).
+  useEffect(() => {
+    if (didAutoDetectLocationRef.current) return;
+    if (searchLocation.trim() || buyerGeo.fromGps) {
+      didAutoDetectLocationRef.current = true;
+      return;
+    }
+    didAutoDetectLocationRef.current = true;
+    let active = true;
+    const autoDetect = async () => {
+      try {
+        const loc = await detectBrowserGps({
+          city: userProfile?.city || '',
+          postalCode: userProfile?.postalCode || '',
+        });
+        if (!active) return;
+        const label = loc.city || loc.areaName || loc.postalCode || 'My GPS';
+        setBuyerGeo({
+          lat: loc.lat,
+          lng: loc.lng,
+          label,
+          city: loc.city || '',
+          postalCode: loc.postalCode || '',
+          hasCoords: true,
+          fromGps: true,
+        });
+        if (loc.city || loc.postalCode) {
+          skipNextSearchLocGeocodeRef.current = true;
+          setSearchLocation((prev) => prev || loc.city || loc.postalCode);
+        }
+        setGpsPermission('granted');
+      } catch {
+        // Silently fall back to smart location lookup (profile/IP/default) without showing an error banner on initial load.
+        try {
+          const fallback = await detectLocationSmart({
+            city: userProfile?.city || '',
+            postalCode: userProfile?.postalCode || '',
+          });
+          if (!active) return;
+          if (fallback.city || fallback.postalCode) {
+            const label = fallback.city || fallback.postalCode || 'Detected';
+            setBuyerGeo({
+              lat: fallback.lat,
+              lng: fallback.lng,
+              label,
+              city: fallback.city || '',
+              postalCode: fallback.postalCode || '',
+              hasCoords: Math.abs(fallback.lat) > 0.001 || Math.abs(fallback.lng) > 0.001,
+              fromGps: false,
+            });
+            skipNextSearchLocGeocodeRef.current = true;
+            setSearchLocation((prev) => prev || fallback.city || fallback.postalCode);
+          }
+        } catch {
+          // Ignore quietly; user can still set PIN/GPS manually
+        }
+      }
+    };
+    void autoDetect();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     setSearchQuery('');
     setSellerSearchQuery('');
@@ -489,6 +555,9 @@ export function BuyerStorefront({
     setVisibleCount(36);
     setDealFilter('all');
     setFoodCuisineFilter('All');
+    if (storefrontSection === 'groceries' || storefrontSection === 'food') {
+      setDeliverySpeedTab('quick');
+    }
   }, [storefrontSection]);
 
   useEffect(() => {
@@ -946,6 +1015,9 @@ export function BuyerStorefront({
     buyerGeo.hasCoords,
   ]);
 
+  const isQuickOnlySection = storefrontSection === 'groceries' || storefrontSection === 'food';
+  const effectiveDeliveryTab: DeliverySpeedTab = isQuickOnlySection ? 'quick' : deliverySpeedTab;
+
   const deliveryTabCounts = useMemo(() => {
     let quick = 0;
     let normal = 0;
@@ -959,9 +1031,9 @@ export function BuyerStorefront({
   const filteredProducts = useMemo(
     () =>
       baseFilteredProducts.filter(
-        (p) => (productDeliveryMap[p.productId]?.tab || 'normal') === deliverySpeedTab
+        (p) => (productDeliveryMap[p.productId]?.tab || 'normal') === effectiveDeliveryTab
       ),
-    [baseFilteredProducts, productDeliveryMap, deliverySpeedTab]
+    [baseFilteredProducts, productDeliveryMap, effectiveDeliveryTab]
   );
 
   useEffect(() => {
@@ -974,7 +1046,7 @@ export function BuyerStorefront({
     sortBy,
     dealFilter,
     foodCuisineFilter,
-    deliverySpeedTab,
+    effectiveDeliveryTab,
   ]);
 
   const visibleProducts = useMemo(
@@ -1079,7 +1151,7 @@ export function BuyerStorefront({
   }, [storefrontSection]);
 
   const primaryCoupon = storeCoupons[0] || {
-    code: 'JIOMART50',
+    code: 'DZONE50',
     title: 'Flat ₹50 OFF',
     description: 'On orders above ₹399',
   };
@@ -1127,7 +1199,7 @@ export function BuyerStorefront({
 
   return (
     <main className="bg-[#FAF9F7]">
-      {/* Row 1: Dark Top Folder-Tab Bar (Quick Delivery & Normal Delivery) */}
+      {/* Row 1: Dark Top Folder-Tab Bar (Quick Delivery & Normal Delivery; Quick-only for Food & Groceries) */}
       <div style={{ backgroundColor: theme.topBarBg }} className="pt-2.5 sm:pt-3">
         <div
           role="tablist"
@@ -1138,15 +1210,15 @@ export function BuyerStorefront({
           <button
             type="button"
             role="tab"
-            aria-selected={deliverySpeedTab === 'quick'}
+            aria-selected={effectiveDeliveryTab === 'quick'}
             onClick={() => setDeliverySpeedTab('quick')}
             style={
-              deliverySpeedTab === 'quick'
+              effectiveDeliveryTab === 'quick'
                 ? { backgroundColor: theme.activeTabBg, color: theme.activeTabText }
                 : undefined
             }
             className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
-              deliverySpeedTab === 'quick'
+              effectiveDeliveryTab === 'quick'
                 ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
                 : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
             }`}
@@ -1155,7 +1227,7 @@ export function BuyerStorefront({
             <span className="truncate">Quick Delivery</span>
             <span
               className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
-                deliverySpeedTab === 'quick'
+                effectiveDeliveryTab === 'quick'
                   ? 'bg-white/85 text-[#171514]'
                   : 'bg-[#171514]/10 text-[#171514]'
               }`}
@@ -1164,43 +1236,56 @@ export function BuyerStorefront({
             </span>
           </button>
 
-          {/* Normal Delivery Tab */}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={deliverySpeedTab === 'normal'}
-            onClick={() => setDeliverySpeedTab('normal')}
-            style={
-              deliverySpeedTab === 'normal'
-                ? { backgroundColor: theme.activeTabBg, color: theme.activeTabText }
-                : undefined
-            }
-            className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
-              deliverySpeedTab === 'normal'
-                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
-                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
-            }`}
-          >
-            <Truck className="w-4 h-4 shrink-0" />
-            <span className="truncate">Normal Delivery</span>
-            <span
-              className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
-                deliverySpeedTab === 'normal'
-                  ? 'bg-white/85 text-[#171514]'
-                  : 'bg-[#171514]/10 text-[#171514]'
+          {/* Normal Delivery Tab (hidden for Quick-only Food & Groceries sections) */}
+          {isQuickOnlySection ? (
+            <div className="mb-1.5 h-[40px] px-3.5 sm:px-4 rounded-xl bg-white/15 border border-white/25 text-white/90 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0">
+              <Zap className="w-3.5 h-3.5 text-[#FDE68A]" />
+              <span>
+                {storefrontSection === 'food'
+                  ? 'Food · Quick delivery only'
+                  : 'Groceries · Quick delivery only'}
+              </span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveDeliveryTab === 'normal'}
+              onClick={() => setDeliverySpeedTab('normal')}
+              style={
+                effectiveDeliveryTab === 'normal'
+                  ? { backgroundColor: theme.activeTabBg, color: theme.activeTabText }
+                  : undefined
+              }
+              className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
+                effectiveDeliveryTab === 'normal'
+                  ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
+                  : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
               }`}
             >
-              {deliveryTabCounts.normal}
-            </span>
-          </button>
+              <Truck className="w-4 h-4 shrink-0" />
+              <span className="truncate">Normal Delivery</span>
+              <span
+                className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
+                  effectiveDeliveryTab === 'normal'
+                    ? 'bg-white/85 text-[#171514]'
+                    : 'bg-[#171514]/10 text-[#171514]'
+                }`}
+              >
+                {deliveryTabCounts.normal}
+              </span>
+            </button>
+          )}
 
           {/* Right desktop hint on dark bar */}
           <div className="hidden md:flex ml-auto mb-2.5 items-center gap-2 text-[11px] font-medium text-white/80">
             <MapPin className="w-3.5 h-3.5 text-[#E8D5B0]" />
             <span>
-              {deliverySpeedTab === 'quick'
-                ? 'Showing stock near your PIN / city'
-                : 'Showing standard nationwide delivery stock'}
+              {isQuickOnlySection
+                ? 'Food & Groceries are available in Quick delivery only'
+                : effectiveDeliveryTab === 'quick'
+                  ? 'Quick delivery available for stock near you'
+                  : 'Normal delivery only available for distant stock'}
             </span>
           </div>
         </div>
@@ -2059,8 +2144,8 @@ export function BuyerStorefront({
             <div>
               <p className="text-xs font-medium text-[#6A625A] mb-1">
                 {isGlobalSearchActive
-                  ? `${deliverySpeedTab === 'quick' ? 'Quick Delivery' : 'Normal Delivery'} · ${filteredProducts.length} matching in-stock items`
-                  : `${deliverySpeedTab === 'quick' ? 'Quick Delivery (Near You)' : 'Normal Delivery'} · ${filteredProducts.length} live stocked item${filteredProducts.length === 1 ? '' : 's'}`}
+                  ? `${effectiveDeliveryTab === 'quick' ? 'Quick Delivery' : 'Normal Delivery'} · ${filteredProducts.length} matching in-stock items`
+                  : `${effectiveDeliveryTab === 'quick' ? 'Quick Delivery' : 'Normal Delivery'} · ${filteredProducts.length} live stocked item${filteredProducts.length === 1 ? '' : 's'}`}
               </p>
               <h2 className="text-2xl sm:text-3xl font-semibold text-[#171514]">
                 {isGlobalSearchActive
@@ -2183,13 +2268,13 @@ export function BuyerStorefront({
           );
         })()}
 
-        {/* JioMart Offers & Monthly Shopping List Bar */}
+        {/* DZone Offers & Monthly Shopping List Bar */}
         {(storeCoupons.length > 0 || isSignedIn) && (
           <div className="mb-5 p-3.5 bg-white border border-[#E7E3DC] rounded-xl space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide bg-[#9E1B32] text-white">
-                  JioMart Deals &amp; Rewards
+                  DZone Deals &amp; Rewards
                 </span>
                 {storeCoupons.slice(0, 3).map((cp) => (
                   <span
@@ -2405,17 +2490,17 @@ export function BuyerStorefront({
               </span>
             </div>
             <h3 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#171514] mb-2">
-              {deliverySpeedTab === 'quick' && deliveryTabCounts.normal > 0
-                ? 'No Quick Delivery stock near your location'
-                : deliverySpeedTab === 'normal' && deliveryTabCounts.quick > 0
+              {effectiveDeliveryTab === 'quick' && deliveryTabCounts.normal > 0
+                ? 'Quick delivery not available for these items'
+                : effectiveDeliveryTab === 'normal' && deliveryTabCounts.quick > 0
                   ? 'No Normal Delivery items for this filter'
                   : 'No stock available in database'}
             </h3>
             <p className="text-sm text-[#6A625A] max-w-md mx-auto mb-6 leading-relaxed">
-              {deliverySpeedTab === 'quick' && deliveryTabCounts.normal > 0
-                ? `${deliveryTabCounts.normal} matching item${deliveryTabCounts.normal === 1 ? ' is' : 's are'} available under Normal Delivery from other pincodes.`
-                : deliverySpeedTab === 'normal' && deliveryTabCounts.quick > 0
-                  ? `${deliveryTabCounts.quick} matching item${deliveryTabCounts.quick === 1 ? ' is' : 's are'} stocked near you under Quick Delivery.`
+              {effectiveDeliveryTab === 'quick' && deliveryTabCounts.normal > 0
+                ? `Normal delivery only available for ${deliveryTabCounts.normal} matching item${deliveryTabCounts.normal === 1 ? '' : 's'} from other pincodes.`
+                : effectiveDeliveryTab === 'normal' && deliveryTabCounts.quick > 0
+                  ? `Quick delivery available for ${deliveryTabCounts.quick} matching item${deliveryTabCounts.quick === 1 ? '' : 's'} stocked near you.`
                   : searchQuery.trim()
                     ? `No stocked items in the database match "${searchQuery.trim()}".`
                     : storefrontSection === 'groceries'
@@ -2429,7 +2514,7 @@ export function BuyerStorefront({
                             : 'No stocked products are currently stored in the database.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
-              {deliverySpeedTab === 'quick' && deliveryTabCounts.normal > 0 && (
+              {!isQuickOnlySection && effectiveDeliveryTab === 'quick' && deliveryTabCounts.normal > 0 && (
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.03 }}
@@ -2441,7 +2526,7 @@ export function BuyerStorefront({
                   <span>View Normal Delivery ({deliveryTabCounts.normal})</span>
                 </motion.button>
               )}
-              {deliverySpeedTab === 'normal' && deliveryTabCounts.quick > 0 && (
+              {effectiveDeliveryTab === 'normal' && deliveryTabCounts.quick > 0 && (
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.03 }}
