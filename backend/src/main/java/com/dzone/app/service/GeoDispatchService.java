@@ -126,113 +126,300 @@ public class GeoDispatchService {
         return locate(city, postalCode, areaName, null);
     }
 
-    public Map<String, Object> locate(String city, String postalCode, String areaName, String addressText) {
-        List<String> parts = new ArrayList<>();
-        if (addressText != null && !addressText.isBlank()) parts.add(addressText.trim());
-        if (areaName != null && !areaName.isBlank()) parts.add(areaName.trim());
-        if (city != null && !city.isBlank()) {
-            String c = city.trim();
-            if (parts.stream().noneMatch(p -> p.toLowerCase().contains(c.toLowerCase()))) parts.add(c);
+    private static String firstNonBlank(com.fasterxml.jackson.databind.JsonNode node, String... fields) {
+        if (node == null || node.isMissingNode() || node.isNull()) return "";
+        for (String f : fields) {
+            com.fasterxml.jackson.databind.JsonNode child = node.path(f);
+            if (!child.isMissingNode() && !child.isNull()) {
+                String val = child.asText("").trim();
+                if (!val.isBlank()) return val;
+            }
         }
-        if (postalCode != null && !postalCode.isBlank()) {
-            String pin = postalCode.trim();
-            if (parts.stream().noneMatch(p -> p.contains(pin))) parts.add(pin);
+        return "";
+    }
+
+    private static String cleanPostalDigits(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("\\D", "").trim();
+    }
+
+    private static int scoreGeocodeCandidate(
+            String candCity,
+            String candPin,
+            String candFormatted,
+            double candLat,
+            double candLng,
+            String reqCity,
+            String reqPin,
+            String reqArea
+    ) {
+        int score = 0;
+        String cPinDigits = cleanPostalDigits(candPin);
+        String rPinDigits = cleanPostalDigits(reqPin);
+        String fmtLower = candFormatted == null ? "" : candFormatted.toLowerCase();
+        String cCityNorm = normalizeCityName(candCity);
+        String rCityNorm = normalizeCityName(reqCity);
+
+        if (!rPinDigits.isBlank() && !cPinDigits.isBlank()) {
+            if (rPinDigits.length() == 6 && rPinDigits.equals(cPinDigits)) score += 120;
+            else if (rPinDigits.length() >= 3 && cPinDigits.startsWith(rPinDigits.substring(0, 3))) score += 45;
+            else score -= 35;
+        }
+        if (!rCityNorm.isBlank()) {
+            if (!cCityNorm.isBlank() && cCityNorm.equals(rCityNorm)) {
+                score += 80;
+            } else if (fmtLower.contains(rCityNorm) || fmtLower.contains(reqCity.trim().toLowerCase())) {
+                score += 55;
+            } else if (INDIAN_CITY_COORDS.containsKey(rCityNorm)) {
+                double[] ref = INDIAN_CITY_COORDS.get(rCityNorm);
+                double km = ServiceMarketplaceService.haversineKm(candLat, candLng, ref[0], ref[1]);
+                if (km <= 25.0) score += 35;
+                else if (km > 60.0) score -= 120;
+            }
+        }
+        if (reqArea != null && !reqArea.isBlank() && fmtLower.contains(reqArea.trim().toLowerCase())) {
+            score += 30;
+        }
+        return score;
+    }
+
+    private boolean isWithinKnownCityRadius(double lat, double lng, String city, double maxKm) {
+        String norm = normalizeCityName(city);
+        if (norm.isBlank() || !INDIAN_CITY_COORDS.containsKey(norm)) return true;
+        double[] ref = INDIAN_CITY_COORDS.get(norm);
+        return ServiceMarketplaceService.haversineKm(lat, lng, ref[0], ref[1]) <= maxKm;
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode fetchJson(String urlStr, int timeoutMs) {
+        try {
+            java.net.HttpURLConnection http = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+            http.setRequestProperty("Accept", "application/json");
+            http.setRequestProperty("User-Agent", "DZoneMarketplace/1.0");
+            http.setConnectTimeout(timeoutMs);
+            http.setReadTimeout(timeoutMs);
+            try {
+                if (http.getResponseCode() == 200) {
+                    return new com.fasterxml.jackson.databind.ObjectMapper().readTree(http.getInputStream());
+                }
+            } finally {
+                http.disconnect();
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private Map<String, String> lookupIndiaPostPincode(String pin) {
+        String cleanPin = cleanPostalDigits(pin);
+        if (cleanPin.length() != 6) return null;
+        var root = fetchJson("https://api.postalpincode.in/pincode/" + cleanPin, 4000);
+        if (root != null && root.isArray() && root.size() > 0) {
+            var first = root.get(0);
+            if ("Success".equalsIgnoreCase(first.path("Status").asText(""))) {
+                var offices = first.path("PostOffice");
+                if (offices.isArray() && offices.size() > 0) {
+                    var po = offices.get(0);
+                    String name = firstNonBlank(po, "Name");
+                    String block = firstNonBlank(po, "Block");
+                    String district = firstNonBlank(po, "District");
+                    String state = firstNonBlank(po, "State");
+                    Map<String, String> info = new LinkedHashMap<>();
+                    info.put("areaName", !block.isBlank() && !"NA".equalsIgnoreCase(block) ? block : name);
+                    info.put("city", district);
+                    info.put("state", state);
+                    info.put("postalCode", cleanPin);
+                    return info;
+                }
+            }
+        }
+        return null;
+    }
+
+    public Map<String, Object> locate(String city, String postalCode, String areaName, String addressText) {
+        String reqCity = city == null ? "" : city.trim();
+        String parsedPin = cleanPostalDigits(postalCode);
+        String reqPin = !parsedPin.isBlank() ? parsedPin : (postalCode == null ? "" : postalCode.trim());
+        String reqArea = areaName == null ? "" : areaName.trim();
+        String reqAddr = addressText == null ? "" : addressText.trim();
+
+        List<String> parts = new ArrayList<>();
+        if (!reqAddr.isBlank()) parts.add(reqAddr);
+        if (!reqArea.isBlank()) parts.add(reqArea);
+        if (!reqCity.isBlank() && parts.stream().noneMatch(p -> p.toLowerCase().contains(reqCity.toLowerCase()))) {
+            parts.add(reqCity);
+        }
+        if (!reqPin.isBlank() && parts.stream().noneMatch(p -> p.contains(reqPin))) {
+            parts.add(reqPin);
         }
         String queryStr = String.join(", ", parts);
-        String cacheKey = queryStr.toLowerCase();
-        if (!cacheKey.isBlank()) {
+        String cacheKey = "v2|" + (reqAddr + "|" + reqArea + "|" + reqCity + "|" + reqPin).toLowerCase();
+        if (!queryStr.isBlank()) {
             Map<String, Object> cached = locateCache.get(cacheKey);
             if (cached != null) return cached;
         }
 
-        // 1. Geoapify Forward Geocoding (Kirana, Food, Medicines, Services)
-        String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
-        if (geoapifyKey != null && !geoapifyKey.isBlank() && !queryStr.isBlank()) {
-            try {
-                String urlStr = "https://api.geoapify.com/v1/geocode/search?text="
-                        + java.net.URLEncoder.encode(queryStr, java.nio.charset.StandardCharsets.UTF_8)
-                        + "&limit=1&apiKey="
-                        + java.net.URLEncoder.encode(geoapifyKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
-                java.net.HttpURLConnection http = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
-                http.setRequestProperty("Accept", "application/json");
-                http.setConnectTimeout(2000);
-                http.setReadTimeout(2000);
-                try {
-                    if (http.getResponseCode() == 200) {
-                        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(http.getInputStream());
-                        var features = json.path("features");
-                        if (features.isArray() && features.size() > 0) {
-                            var props = features.get(0).path("properties");
-                            var coordsNode = features.get(0).path("geometry").path("coordinates");
-                            double gLng = coordsNode.size() >= 2 ? coordsNode.get(0).asDouble() : props.path("lon").asDouble();
-                            double gLat = coordsNode.size() >= 2 ? coordsNode.get(1).asDouble() : props.path("lat").asDouble();
-                            if (Math.abs(gLat) > 0.001 || Math.abs(gLng) > 0.001) {
-                                String resolvedCity = props.path("city").asText(props.path("town").asText(props.path("county").asText(
-                                        (city == null || city.isBlank()) ? "India" : city.trim())));
-                                String resolvedPin = props.path("postcode").asText(postalCode == null ? "" : postalCode.trim());
-                                String resolvedArea = props.path("suburb").asText(props.path("district").asText(
-                                        areaName == null ? "" : areaName.trim()));
-                                String formatted = props.path("formatted").asText(queryStr);
-                                Map<String, Object> out = new LinkedHashMap<>();
-                                out.put("lat", gLat);
-                                out.put("lng", gLng);
-                                out.put("city", resolvedCity);
-                                out.put("postalCode", resolvedPin);
-                                out.put("areaName", resolvedArea);
-                                out.put("formattedAddress", formatted);
-                                out.put("source", "geoapify");
-                                out.put("label", formatted);
-                                if (!cacheKey.isBlank()) locateCache.put(cacheKey, out);
-                                return out;
-                            }
-                        }
-                    }
-                } finally {
-                    http.disconnect();
+        // If user provided a 6-digit Indian PIN code, fetch authoritative India Post locality/district first for better accuracy & fallback.
+        Map<String, String> indiaPostInfo = reqPin.length() == 6 ? lookupIndiaPostPincode(reqPin) : null;
+        String effectiveCity = !reqCity.isBlank() ? reqCity : (indiaPostInfo != null ? indiaPostInfo.getOrDefault("city", "") : "");
+        String effectiveArea = !reqArea.isBlank() ? reqArea : (indiaPostInfo != null ? indiaPostInfo.getOrDefault("areaName", "") : "");
+
+        Map<String, Object> bestMatch = null;
+        int bestScore = Integer.MIN_VALUE;
+
+        // 1. Google Maps Geocoding first if API key is configured (most accurate for Indian streets & PIN codes)
+        String googleKey = properties.getGeo().getGoogleMapsApiKey();
+        if (googleKey != null && !googleKey.isBlank() && !queryStr.isBlank()) {
+            String url = "https://maps.googleapis.com/maps/api/geocode/json?address="
+                    + java.net.URLEncoder.encode(queryStr, java.nio.charset.StandardCharsets.UTF_8)
+                    + "&components=country:IN"
+                    + (reqPin.length() == 6 ? "%7Cpostal_code:" + reqPin : "")
+                    + "&language=en&region=in&key="
+                    + java.net.URLEncoder.encode(googleKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
+            var json = fetchJson(url, 4500);
+            if (json != null && "OK".equals(json.path("status").asText()) && json.path("results").isArray() && json.path("results").size() > 0) {
+                var first = json.path("results").get(0);
+                double gLat = first.path("geometry").path("location").path("lat").asDouble();
+                double gLng = first.path("geometry").path("location").path("lng").asDouble();
+                String formatted = firstNonBlank(first, "formatted_address");
+                String gCity = effectiveCity;
+                String gPin = reqPin;
+                String gArea = effectiveArea;
+                for (var comp : first.path("address_components")) {
+                    String typesStr = comp.path("types").toString();
+                    String val = comp.path("long_name").asText("").trim();
+                    if (typesStr.contains("\"postal_code\"") && !val.isBlank()) gPin = val;
+                    else if (typesStr.contains("\"locality\"") && !val.isBlank()) gCity = val;
+                    else if ((typesStr.contains("\"sublocality\"") || typesStr.contains("\"neighborhood\"")) && !val.isBlank() && gArea.isBlank()) gArea = val;
                 }
-            } catch (Exception ignored) {}
+                if ((Math.abs(gLat) > 0.001 || Math.abs(gLng) > 0.001) && isWithinKnownCityRadius(gLat, gLng, effectiveCity, 65.0)) {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("lat", gLat);
+                    out.put("lng", gLng);
+                    out.put("city", gCity.isBlank() ? "India" : gCity);
+                    out.put("postalCode", gPin);
+                    out.put("areaName", gArea);
+                    out.put("formattedAddress", formatted);
+                    out.put("source", "google_maps");
+                    out.put("label", formatted.isBlank() ? gCity : formatted);
+                    locateCache.put(cacheKey, out);
+                    return out;
+                }
+            }
         }
 
-        // 2. Fallback: Google Maps Geocoding if configured
-        String apiKey = properties.getGeo().getGoogleMapsApiKey();
-        if (apiKey != null && !apiKey.isBlank() && !queryStr.isBlank()) {
-            try {
-                String url = "https://maps.googleapis.com/maps/api/geocode/json?address="
-                        + java.net.URLEncoder.encode(queryStr, java.nio.charset.StandardCharsets.UTF_8)
-                        + "&components=country:IN&language=en&region=in&key="
-                        + java.net.URLEncoder.encode(apiKey, java.nio.charset.StandardCharsets.UTF_8);
-                var client = java.net.http.HttpClient.newHttpClient();
-                var req = java.net.http.HttpRequest.newBuilder().uri(java.net.URI.create(url)).GET().build();
-                var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-                if (resp.statusCode() == 200) {
-                    var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
-                    if ("OK".equals(json.path("status").asText()) && json.path("results").size() > 0) {
-                        var first = json.path("results").get(0);
-                        double gLat = first.path("geometry").path("location").path("lat").asDouble();
-                        double gLng = first.path("geometry").path("location").path("lng").asDouble();
-                        String formatted = first.path("formatted_address").asText("");
-                        if (Math.abs(gLat) > 0.001 || Math.abs(gLng) > 0.001) {
+        // 2. Geoapify Forward Geocoding restricted to India with multi-candidate scoring
+        String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
+        if (geoapifyKey != null && !geoapifyKey.isBlank() && !queryStr.isBlank()) {
+            List<String> queriesToTry = new ArrayList<>();
+            queriesToTry.add(queryStr);
+            if (indiaPostInfo != null) {
+                String ipQuery = String.join(", ",
+                        indiaPostInfo.getOrDefault("areaName", ""),
+                        indiaPostInfo.getOrDefault("city", ""),
+                        indiaPostInfo.getOrDefault("state", ""),
+                        reqPin,
+                        "India").replaceAll("(,\\s*)+", ", ").replaceAll("^,\\s*", "");
+                if (!ipQuery.isBlank() && !ipQuery.equalsIgnoreCase(queryStr)) queriesToTry.add(ipQuery);
+            } else if (!effectiveCity.isBlank() && !reqAddr.isBlank()) {
+                queriesToTry.add(String.join(", ", effectiveArea, effectiveCity, reqPin, "India").replaceAll("(,\\s*)+", ", ").replaceAll("^,\\s*", ""));
+            }
+
+            for (String candidateQuery : queriesToTry) {
+                String urlStr = "https://api.geoapify.com/v1/geocode/search?text="
+                        + java.net.URLEncoder.encode(candidateQuery, java.nio.charset.StandardCharsets.UTF_8)
+                        + "&filter=countrycode:in&lang=en&limit=5&apiKey="
+                        + java.net.URLEncoder.encode(geoapifyKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
+                var json = fetchJson(urlStr, 4500);
+                var features = json != null ? json.path("features") : null;
+                if (features != null && features.isArray()) {
+                    for (var feat : features) {
+                        var props = feat.path("properties");
+                        var coordsNode = feat.path("geometry").path("coordinates");
+                        double gLng = coordsNode.size() >= 2 ? coordsNode.get(0).asDouble() : props.path("lon").asDouble();
+                        double gLat = coordsNode.size() >= 2 ? coordsNode.get(1).asDouble() : props.path("lat").asDouble();
+                        if (Math.abs(gLat) <= 0.001 && Math.abs(gLng) <= 0.001) continue;
+
+                        String resolvedCity = firstNonBlank(props, "city", "town", "village", "state_district", "county");
+                        if (resolvedCity.isBlank()) resolvedCity = effectiveCity;
+                        String resolvedPin = firstNonBlank(props, "postcode");
+                        if (resolvedPin.isBlank()) resolvedPin = reqPin;
+                        String resolvedArea = firstNonBlank(props, "suburb", "neighbourhood", "district", "quarter", "street");
+                        if (resolvedArea.isBlank()) resolvedArea = effectiveArea;
+                        String formatted = firstNonBlank(props, "formatted");
+                        if (formatted.isBlank()) formatted = candidateQuery;
+
+                        int score = scoreGeocodeCandidate(resolvedCity, resolvedPin, formatted, gLat, gLng, effectiveCity, reqPin, effectiveArea);
+                        if (score > bestScore && score >= 0) {
+                            bestScore = score;
                             Map<String, Object> out = new LinkedHashMap<>();
                             out.put("lat", gLat);
                             out.put("lng", gLng);
-                            out.put("city", (city == null || city.isBlank()) ? "India" : city.trim());
-                            out.put("postalCode", postalCode == null ? "" : postalCode.trim());
-                            out.put("areaName", areaName == null ? "" : areaName.trim());
+                            out.put("city", resolvedCity.isBlank() ? "India" : resolvedCity);
+                            out.put("postalCode", resolvedPin);
+                            out.put("areaName", resolvedArea);
                             out.put("formattedAddress", formatted);
-                            out.put("source", "google_maps");
+                            out.put("source", "geoapify");
                             out.put("label", formatted);
-                            return out;
+                            bestMatch = out;
                         }
                     }
                 }
-            } catch (Exception ignored) {}
+                if (bestScore >= 80) break;
+            }
+            if (bestMatch != null) {
+                locateCache.put(cacheKey, bestMatch);
+                return bestMatch;
+            }
         }
 
-        String key = city == null ? "" : city.trim().toLowerCase();
+        // 3. Fallback: OpenStreetMap Nominatim restricted to India with candidate scoring
+        if (!queryStr.isBlank()) {
+            String nomQuery = indiaPostInfo != null && !effectiveCity.isBlank()
+                    ? String.join(", ", effectiveArea, effectiveCity, reqPin, "India")
+                    : queryStr;
+            String nomUrl = "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=in&accept-language=en&limit=5&q="
+                    + java.net.URLEncoder.encode(nomQuery, java.nio.charset.StandardCharsets.UTF_8);
+            var arr = fetchJson(nomUrl, 4500);
+            if (arr != null && arr.isArray()) {
+                for (var item : arr) {
+                    double nLat = item.path("lat").asDouble(0.0);
+                    double nLng = item.path("lon").asDouble(0.0);
+                    if (Math.abs(nLat) <= 0.001 && Math.abs(nLng) <= 0.001) continue;
+                    var addr = item.path("address");
+                    String nCity = firstNonBlank(addr, "city", "town", "village", "state_district", "county");
+                    if (nCity.isBlank()) nCity = effectiveCity;
+                    String nPin = firstNonBlank(addr, "postcode");
+                    if (nPin.isBlank()) nPin = reqPin;
+                    String nArea = firstNonBlank(addr, "suburb", "neighbourhood", "quarter", "road");
+                    if (nArea.isBlank()) nArea = effectiveArea;
+                    String formatted = firstNonBlank(item, "display_name");
+                    int score = scoreGeocodeCandidate(nCity, nPin, formatted, nLat, nLng, effectiveCity, reqPin, effectiveArea);
+                    if (score > bestScore && score >= 0) {
+                        bestScore = score;
+                        Map<String, Object> out = new LinkedHashMap<>();
+                        out.put("lat", nLat);
+                        out.put("lng", nLng);
+                        out.put("city", nCity.isBlank() ? "India" : nCity);
+                        out.put("postalCode", nPin);
+                        out.put("areaName", nArea);
+                        out.put("formattedAddress", formatted);
+                        out.put("source", "nominatim");
+                        out.put("label", formatted.isBlank() ? nCity : formatted);
+                        bestMatch = out;
+                    }
+                }
+            }
+            if (bestMatch != null) {
+                locateCache.put(cacheKey, bestMatch);
+                return bestMatch;
+            }
+        }
+
+        // 4. Known Indian city center fallback (using India Post city if PIN matched)
+        String key = normalizeCityName(effectiveCity);
         double[] coords = INDIAN_CITY_COORDS.getOrDefault(key, new double[]{12.9716, 77.5946});
-        String resolvedCity = (city == null || city.isBlank()) ? "Bengaluru" : city.trim();
-        String resolvedPin = (postalCode == null || postalCode.isBlank()) ? "560001" : postalCode.trim();
-        String resolvedArea = (areaName == null || areaName.isBlank()) ? resolvedCity : areaName.trim();
+        String resolvedCity = effectiveCity.isBlank() ? "Bengaluru" : effectiveCity;
+        String resolvedPin = !reqPin.isBlank() ? reqPin : (effectiveCity.isBlank() ? "560001" : "");
+        String resolvedArea = effectiveArea.isBlank() ? resolvedCity : effectiveArea;
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("lat", coords[0]);
@@ -240,78 +427,95 @@ public class GeoDispatchService {
         out.put("city", resolvedCity);
         out.put("postalCode", resolvedPin);
         out.put("areaName", resolvedArea);
-        out.put("formattedAddress", resolvedArea + ", " + resolvedCity + " - " + resolvedPin);
-        out.put("source", "city_lookup");
+        out.put("formattedAddress", resolvedPin.isBlank() ? (resolvedArea + ", " + resolvedCity) : (resolvedArea + ", " + resolvedCity + " - " + resolvedPin));
+        out.put("source", indiaPostInfo != null ? "pin_lookup" : "city_lookup");
         out.put("label", resolvedCity);
         return out;
     }
 
     public Map<String, Object> reverseGeocode(double lat, double lng) {
-        String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
-        if (geoapifyKey != null && !geoapifyKey.isBlank()) {
-            try {
-                String urlStr = "https://api.geoapify.com/v1/geocode/reverse?lat=" + lat
-                        + "&lon=" + lng
-                        + "&apiKey=" + java.net.URLEncoder.encode(geoapifyKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
-                java.net.HttpURLConnection http = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
-                http.setRequestProperty("Accept", "application/json");
-                http.setConnectTimeout(4000);
-                http.setReadTimeout(4000);
-                try {
-                    if (http.getResponseCode() == 200) {
-                        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(http.getInputStream());
-                        var features = json.path("features");
-                        if (features.isArray() && features.size() > 0) {
-                            var props = features.get(0).path("properties");
-                            String city = props.path("city").asText(props.path("town").asText(props.path("county").asText("")));
-                            String pin = props.path("postcode").asText("");
-                            String area = props.path("suburb").asText(props.path("neighbourhood").asText(props.path("street").asText("")));
-                            String formatted = props.path("formatted").asText("");
-                            if (!city.isBlank() || !pin.isBlank() || !formatted.isBlank()) {
-                                return Map.of(
-                                        "city", city,
-                                        "postalCode", pin,
-                                        "areaName", area,
-                                        "formattedAddress", formatted,
-                                        "source", "geoapify"
-                                );
-                            }
-                        }
-                    }
-                } finally {
-                    http.disconnect();
-                }
-            } catch (Exception ignored) {}
-        }
+        String resolvedCity = "";
+        String resolvedPin = "";
+        String resolvedArea = "";
+        String resolvedFormatted = "";
+        String resolvedSource = "";
 
-        try {
-            String url = "https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat="
-                    + lat + "&lon=" + lng;
-            var client = java.net.http.HttpClient.newHttpClient();
-            var req = java.net.http.HttpRequest.newBuilder()
-                    .uri(java.net.URI.create(url))
-                    .header("User-Agent", "DZoneMarketplace/1.0")
-                    .timeout(java.time.Duration.ofSeconds(3))
-                    .GET()
-                    .build();
-            var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() == 200) {
-                var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
-                var addr = json.path("address");
-                String city = addr.path("city").asText(addr.path("town").asText(addr.path("village").asText(addr.path("state_district").asText(""))));
-                String pin = addr.path("postcode").asText("");
-                String area = addr.path("suburb").asText(addr.path("neighbourhood").asText(addr.path("road").asText("")));
-                if (!city.isBlank() || !pin.isBlank()) {
-                    return Map.of(
-                            "city", city,
-                            "postalCode", pin,
-                            "areaName", area,
-                            "formattedAddress", json.path("display_name").asText(""),
-                            "source", "nominatim"
-                    );
+        // 1. Google Maps Reverse Geocoding if API key is configured
+        String googleKey = properties.getGeo().getGoogleMapsApiKey();
+        if (googleKey != null && !googleKey.isBlank()) {
+            String url = "https://maps.googleapis.com/maps/api/geocode/json?latlng=" + lat + "," + lng
+                    + "&language=en&key=" + java.net.URLEncoder.encode(googleKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
+            var json = fetchJson(url, 4500);
+            if (json != null && "OK".equals(json.path("status").asText()) && json.path("results").isArray() && json.path("results").size() > 0) {
+                var first = json.path("results").get(0);
+                resolvedFormatted = firstNonBlank(first, "formatted_address");
+                for (var comp : first.path("address_components")) {
+                    String typesStr = comp.path("types").toString();
+                    String val = comp.path("long_name").asText("").trim();
+                    if (typesStr.contains("\"postal_code\"") && !val.isBlank()) resolvedPin = val;
+                    else if (typesStr.contains("\"locality\"") && !val.isBlank() && resolvedCity.isBlank()) resolvedCity = val;
+                    else if (typesStr.contains("\"administrative_area_level_2\"") && !val.isBlank() && resolvedCity.isBlank()) resolvedCity = val;
+                    else if ((typesStr.contains("\"sublocality_level_1\"") || typesStr.contains("\"sublocality\"") || typesStr.contains("\"neighborhood\"")) && !val.isBlank() && resolvedArea.isBlank()) resolvedArea = val;
+                }
+                if (!resolvedCity.isBlank() || !resolvedPin.isBlank()) {
+                    resolvedSource = "google_maps";
                 }
             }
-        } catch (Exception ignored) {}
+        }
+
+        // 2. Geoapify Reverse Geocoding with proper non-blank field fallback & language=en
+        if (resolvedSource.isBlank()) {
+            String geoapifyKey = properties.getGeo().getGeoapifyApiKey();
+            if (geoapifyKey != null && !geoapifyKey.isBlank()) {
+                String urlStr = "https://api.geoapify.com/v1/geocode/reverse?lat=" + lat
+                        + "&lon=" + lng
+                        + "&lang=en&limit=1&apiKey="
+                        + java.net.URLEncoder.encode(geoapifyKey.trim(), java.nio.charset.StandardCharsets.UTF_8);
+                var json = fetchJson(urlStr, 4500);
+                var features = json != null ? json.path("features") : null;
+                if (features != null && features.isArray() && features.size() > 0) {
+                    var props = features.get(0).path("properties");
+                    resolvedCity = firstNonBlank(props, "city", "town", "village", "state_district", "county");
+                    resolvedPin = firstNonBlank(props, "postcode");
+                    resolvedArea = firstNonBlank(props, "suburb", "neighbourhood", "quarter", "district", "street", "name");
+                    resolvedFormatted = firstNonBlank(props, "formatted");
+                    if (!resolvedCity.isBlank() || !resolvedPin.isBlank() || !resolvedFormatted.isBlank()) {
+                        resolvedSource = "geoapify";
+                    }
+                }
+            }
+        }
+
+        // 3. Nominatim zoom=18 Reverse Geocoding (also enriches missing 6-digit PIN from Geoapify!)
+        if (resolvedSource.isBlank() || cleanPostalDigits(resolvedPin).length() != 6 || resolvedArea.isBlank()) {
+            String url = "https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=18&accept-language=en&lat="
+                    + lat + "&lon=" + lng;
+            var json = fetchJson(url, 4500);
+            if (json != null && !json.path("address").isMissingNode()) {
+                var addr = json.path("address");
+                String nCity = firstNonBlank(addr, "city", "town", "village", "municipality", "state_district", "county");
+                String nPin = firstNonBlank(addr, "postcode");
+                String nArea = firstNonBlank(addr, "suburb", "neighbourhood", "quarter", "residential", "road", "hamlet");
+                String nFormatted = firstNonBlank(json, "display_name");
+                if (resolvedCity.isBlank() && !nCity.isBlank()) resolvedCity = nCity;
+                if (cleanPostalDigits(resolvedPin).length() != 6 && !nPin.isBlank()) resolvedPin = nPin;
+                if (resolvedArea.isBlank() && !nArea.isBlank()) resolvedArea = nArea;
+                if (resolvedFormatted.isBlank() && !nFormatted.isBlank()) resolvedFormatted = nFormatted;
+                if (resolvedSource.isBlank() && (!resolvedCity.isBlank() || !resolvedPin.isBlank())) {
+                    resolvedSource = "nominatim";
+                }
+            }
+        }
+
+        if (!resolvedSource.isBlank()) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("city", resolvedCity);
+            out.put("postalCode", cleanPostalDigits(resolvedPin).length() == 6 ? cleanPostalDigits(resolvedPin) : resolvedPin);
+            out.put("areaName", resolvedArea);
+            out.put("formattedAddress", resolvedFormatted);
+            out.put("source", resolvedSource);
+            return out;
+        }
 
         String bestCity = "Bengaluru";
         double bestDist = Double.MAX_VALUE;
@@ -324,8 +528,8 @@ public class GeoDispatchService {
         }
         return Map.of(
                 "city", bestCity,
-                "postalCode", "560001",
-                "areaName", bestCity + " Central",
+                "postalCode", "",
+                "areaName", "",
                 "formattedAddress", bestCity + ", India",
                 "source", "city_lookup"
         );

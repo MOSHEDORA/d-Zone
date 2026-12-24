@@ -43,6 +43,7 @@ export interface SmartDetectedLocation {
     | 'pin_lookup'
     | 'default';
   message: string;
+  accuracyMeters?: number;
   permissionState?: LocationPermissionState;
 }
 
@@ -159,7 +160,7 @@ function getPositionPromise(options: PositionOptions): Promise<GeolocationPositi
   });
 }
 
-async function acquireBrowserCoordinates(): Promise<{ lat: number; lng: number }> {
+async function acquireBrowserCoordinates(): Promise<{ lat: number; lng: number; accuracyMeters: number }> {
   const perm = await getLocationPermissionState();
   if (perm === 'insecure') {
     throw new Error(
@@ -175,39 +176,120 @@ async function acquireBrowserCoordinates(): Promise<{ lat: number; lng: number }
     );
   }
 
-  try {
-    const pos = await getPositionPromise({
-      enableHighAccuracy: true,
-      timeout: 12000,
-      maximumAge: 60000,
-    });
-    return {
-      lat: Number(pos.coords.latitude.toFixed(5)),
-      lng: Number(pos.coords.longitude.toFixed(5)),
+  // Sample fresh high-accuracy GPS readings for up to 6s, stopping early once accuracy <= 35m.
+  const bestFix = await new Promise<{ lat: number; lng: number; accuracyMeters: number }>((resolve, reject) => {
+    let settled = false;
+    let watchId: number | null = null;
+    let best: { lat: number; lng: number; accuracyMeters: number } | null = null;
+
+    const cleanup = () => {
+      if (watchId !== null) {
+        try {
+          navigator.geolocation.clearWatch(watchId);
+        } catch {
+          // Ignore cleanup errors
+        }
+        watchId = null;
+      }
+      window.clearTimeout(settleTimer);
+      window.clearTimeout(hardTimer);
     };
-  } catch (err) {
+
+    const finishWithBest = () => {
+      if (settled || !best) return;
+      settled = true;
+      cleanup();
+      resolve(best);
+    };
+
+    const settleTimer = window.setTimeout(() => {
+      if (best) finishWithBest();
+    }, 6000);
+
+    const hardTimer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (best) {
+        resolve(best);
+      } else {
+        reject(Object.assign(new Error('GPS timeout'), { code: 3 }));
+      }
+    }, 12000);
+
+    try {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc =
+            typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+              ? pos.coords.accuracy
+              : 9999;
+          const candidate = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            accuracyMeters: Number(acc.toFixed(1)),
+          };
+          if (!best || candidate.accuracyMeters < best.accuracyMeters) {
+            best = candidate;
+          }
+          // Stop immediately once we have a crisp street-level fix (<= 35m)
+          if (candidate.accuracyMeters <= 35) {
+            finishWithBest();
+          }
+        },
+        (err) => {
+          if (settled) return;
+          // Permission denied should abort immediately; transient errors wait if we already have a reading
+          if (err && err.code === 1) {
+            settled = true;
+            cleanup();
+            reject(err);
+          } else if (!best && err && err.code === 2) {
+            settled = true;
+            cleanup();
+            reject(err);
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 12000,
+          maximumAge: 0,
+        }
+      );
+    } catch (syncErr) {
+      settled = true;
+      cleanup();
+      reject(syncErr);
+    }
+  }).catch(async (err) => {
     const code =
       err && typeof err === 'object' && 'code' in err
         ? Number((err as { code?: number }).code)
         : 0;
-    // Retry once with standard network/Wi-Fi accuracy if high-accuracy hardware GPS timed out/unavailable
     if (code === 2 || code === 3) {
       try {
         const fastPos = await getPositionPromise({
           enableHighAccuracy: false,
           timeout: 7000,
-          maximumAge: 180000,
+          maximumAge: 30000,
         });
+        const acc =
+          typeof fastPos.coords.accuracy === 'number' && Number.isFinite(fastPos.coords.accuracy)
+            ? Number(fastPos.coords.accuracy.toFixed(1))
+            : 0;
         return {
-          lat: Number(fastPos.coords.latitude.toFixed(5)),
-          lng: Number(fastPos.coords.longitude.toFixed(5)),
+          lat: Number(fastPos.coords.latitude.toFixed(6)),
+          lng: Number(fastPos.coords.longitude.toFixed(6)),
+          accuracyMeters: acc,
         };
       } catch (fallbackErr) {
         throw formatGeolocationError(fallbackErr);
       }
     }
     throw formatGeolocationError(err);
-  }
+  });
+
+  return bestFix;
 }
 
 export async function detectLocationSmart(hint?: {
@@ -220,7 +302,7 @@ export async function detectLocationSmart(hint?: {
   const hintPin = (hint?.postalCode || '').trim();
   const hintArea = (hint?.areaName || '').trim();
   const hasTextHint = Boolean(hintCity || hintPin || hintArea);
-  const cacheKey = `${hintCity.toLowerCase()}|${hintPin.toLowerCase()}|${hintArea.toLowerCase()}`;
+  const cacheKey = `v2|${hintCity.toLowerCase()}|${hintPin.toLowerCase()}|${hintArea.toLowerCase()}`;
 
   if (hasTextHint && !hint?.forceGps) {
     const hit = smartLocateCache.get(cacheKey);
@@ -232,9 +314,9 @@ export async function detectLocationSmart(hint?: {
     try {
       const gps = await acquireBrowserCoordinates();
 
-      let resolvedCity = hintCity;
-      let resolvedPin = hintPin;
-      let resolvedArea = hintArea;
+      let resolvedCity = '';
+      let resolvedPin = '';
+      let resolvedArea = '';
       let formattedAddress = '';
 
       try {
@@ -250,6 +332,7 @@ export async function detectLocationSmart(hint?: {
       const placeParts = [resolvedArea, resolvedCity, resolvedPin ? `PIN ${resolvedPin}` : ''].filter(
         Boolean
       );
+      const accuracyNote = gps.accuracyMeters > 0 ? ` ±${Math.round(gps.accuracyMeters)}m` : '';
       return {
         lat: gps.lat,
         lng: gps.lng,
@@ -257,12 +340,13 @@ export async function detectLocationSmart(hint?: {
         postalCode: resolvedPin,
         areaName: resolvedArea,
         formattedAddress,
+        accuracyMeters: gps.accuracyMeters,
         source: 'gps',
         permissionState: 'granted',
         message:
           placeParts.length > 0
-            ? `GPS locked: ${placeParts.join(', ')} (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}).`
-            : `Live GPS coordinates locked (${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}).`,
+            ? `GPS locked (${accuracyNote.trim()}): ${placeParts.join(', ')} (${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}).`
+            : `Live GPS coordinates locked${accuracyNote} (${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}).`,
       };
     } catch (gpsErr) {
       // If user explicitly clicked Use Current GPS, surface permission / GPS block clearly instead of silent wrong-city fallback

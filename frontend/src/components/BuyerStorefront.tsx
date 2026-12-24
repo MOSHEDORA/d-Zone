@@ -361,6 +361,9 @@ export function BuyerStorefront({
     label: string;
     city?: string;
     postalCode?: string;
+    areaName?: string;
+    formattedAddress?: string;
+    accuracyMeters?: number;
     hasCoords: boolean;
     fromGps?: boolean;
   }>({
@@ -369,6 +372,8 @@ export function BuyerStorefront({
     label: userProfile?.city || '',
     city: userProfile?.city || '',
     postalCode: userProfile?.postalCode || '',
+    areaName: '',
+    formattedAddress: '',
     hasCoords: false,
     fromGps: false,
   });
@@ -452,19 +457,22 @@ export function BuyerStorefront({
         city: searchLocation.trim() && !/^\d{6}$/.test(searchLocation.trim()) ? searchLocation.trim() : '',
         postalCode: /^\d{6}$/.test(searchLocation.trim()) ? searchLocation.trim() : '',
       });
-      const label = loc.city || loc.areaName || loc.postalCode || 'My GPS';
+      const label = [loc.areaName, loc.city].filter(Boolean).join(', ') || loc.postalCode || 'My GPS';
       setBuyerGeo({
         lat: loc.lat,
         lng: loc.lng,
         label,
         city: loc.city || '',
         postalCode: loc.postalCode || '',
+        areaName: loc.areaName || '',
+        formattedAddress: loc.formattedAddress || '',
+        accuracyMeters: loc.accuracyMeters,
         hasCoords: true,
         fromGps: true,
       });
-      if (loc.city || loc.postalCode) {
+      if (loc.postalCode || loc.city) {
         skipNextSearchLocGeocodeRef.current = true;
-        setSearchLocation(loc.city || loc.postalCode);
+        setSearchLocation(loc.postalCode || loc.city);
       }
       setGpsPermission('granted');
     } catch (err) {
@@ -498,19 +506,22 @@ export function BuyerStorefront({
           postalCode: userProfile?.postalCode || '',
         });
         if (!active) return;
-        const label = loc.city || loc.areaName || loc.postalCode || 'My GPS';
+        const label = [loc.areaName, loc.city].filter(Boolean).join(', ') || loc.postalCode || 'My GPS';
         setBuyerGeo({
           lat: loc.lat,
           lng: loc.lng,
           label,
           city: loc.city || '',
           postalCode: loc.postalCode || '',
+          areaName: loc.areaName || '',
+          formattedAddress: loc.formattedAddress || '',
+          accuracyMeters: loc.accuracyMeters,
           hasCoords: true,
           fromGps: true,
         });
-        if (loc.city || loc.postalCode) {
+        if (loc.postalCode || loc.city) {
           skipNextSearchLocGeocodeRef.current = true;
-          setSearchLocation((prev) => prev || loc.city || loc.postalCode);
+          setSearchLocation((prev) => prev || loc.postalCode || loc.city);
         }
         setGpsPermission('granted');
       } catch {
@@ -522,18 +533,21 @@ export function BuyerStorefront({
           });
           if (!active) return;
           if (fallback.city || fallback.postalCode) {
-            const label = fallback.city || fallback.postalCode || 'Detected';
+            const label = [fallback.areaName, fallback.city].filter(Boolean).join(', ') || fallback.postalCode || 'Detected';
             setBuyerGeo({
               lat: fallback.lat,
               lng: fallback.lng,
               label,
               city: fallback.city || '',
               postalCode: fallback.postalCode || '',
+              areaName: fallback.areaName || '',
+              formattedAddress: fallback.formattedAddress || '',
+              accuracyMeters: fallback.accuracyMeters,
               hasCoords: Math.abs(fallback.lat) > 0.001 || Math.abs(fallback.lng) > 0.001,
               fromGps: false,
             });
             skipNextSearchLocGeocodeRef.current = true;
-            setSearchLocation((prev) => prev || fallback.city || fallback.postalCode);
+            setSearchLocation((prev) => prev || fallback.postalCode || fallback.city);
           }
         } catch {
           // Ignore quietly; user can still set PIN/GPS manually
@@ -1168,22 +1182,41 @@ export function BuyerStorefront({
   };
 
   const activeBuyerDisplayLabel = useMemo(() => {
+    const area = buyerGeo.areaName?.trim();
     const pin = activeCustomerLoc.postalCode?.trim();
     const city = activeCustomerLoc.city?.trim();
+    if (area && city && area.toLowerCase() !== city.toLowerCase()) {
+      return pin ? `${area}, ${city} · ${pin}` : `${area}, ${city}`;
+    }
     if (city && pin) return `${city} · ${pin}`;
     if (pin) return `PIN ${pin}`;
     if (city) return city;
     return 'Set delivery location';
-  }, [activeCustomerLoc.city, activeCustomerLoc.postalCode]);
+  }, [buyerGeo.areaName, activeCustomerLoc.city, activeCustomerLoc.postalCode]);
 
   const activeBuyerSubline = useMemo(() => {
+    const accTag =
+      buyerGeo.fromGps && typeof buyerGeo.accuracyMeters === 'number' && buyerGeo.accuracyMeters > 0
+        ? ` · ±${Math.round(buyerGeo.accuracyMeters)}m`
+        : '';
+    if (buyerGeo.fromGps && buyerGeo.formattedAddress?.trim()) {
+      return `${buyerGeo.formattedAddress.trim()}${accTag}`;
+    }
     if (userProfile?.addressLine?.trim()) return userProfile.addressLine.trim();
-    if (buyerGeo.fromGps) return 'Detected via live GPS · tap to edit';
+    if (buyerGeo.fromGps) return `Live GPS locked${accTag} · tap to edit`;
     if (activeCustomerLoc.postalCode || activeCustomerLoc.city) {
       return `Showing Quick stock near ${activeBuyerDisplayLabel}`;
     }
     return 'Tap to enter city or 6-digit PIN code';
-  }, [userProfile?.addressLine, buyerGeo.fromGps, activeCustomerLoc.postalCode, activeCustomerLoc.city, activeBuyerDisplayLabel]);
+  }, [
+    buyerGeo.fromGps,
+    buyerGeo.accuracyMeters,
+    buyerGeo.formattedAddress,
+    userProfile?.addressLine,
+    activeCustomerLoc.postalCode,
+    activeCustomerLoc.city,
+    activeBuyerDisplayLabel,
+  ]);
 
   const profileInitials = useMemo(() => {
     const name = (userProfile?.displayName || '').trim();
