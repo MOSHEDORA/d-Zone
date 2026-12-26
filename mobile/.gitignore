@@ -1,0 +1,13 @@
+# Gradle & Android Studio build artifacts (keep source + final APK in mobile/apk/)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/app/*.iml
+
+# Local signing keystores (never commit private signing keys)
+keystore/*.jks
+keystore/*.keystore
+keystore/*.properties

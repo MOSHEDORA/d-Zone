@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">D-Zone</string>
+    <string name="offline_title">You\'re offline</string>
+    <string name="offline_subtitle">Check your mobile data or Wi-Fi. D-Zone automatically reconnects and syncs with your web account as soon as you\'re back online.</string>
+    <string name="retry">Retry</string>
+    <string name="server_settings">Server URL</string>
+    <string name="press_back_again">Press back again to exit D-Zone</string>
+    <string name="shortcut_marketplace">Buy Products</string>
+    <string name="shortcut_services">Services</string>
+    <string name="shortcut_seller">Seller Hub</string>
+</resources>

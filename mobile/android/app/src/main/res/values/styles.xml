@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DZone" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/dzone_crimson</item>
+        <item name="colorPrimaryDark">@color/dzone_top_bar</item>
+        <item name="colorAccent">@color/dzone_gold</item>
+        <item name="android:statusBarColor">@color/dzone_top_bar</item>
+        <item name="android:navigationBarColor">@color/dzone_ink</item>
+        <item name="android:windowBackground">@color/dzone_top_bar</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

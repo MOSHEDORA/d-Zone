@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dzone_top_bar">#241016</color>
+    <color name="dzone_crimson">#9E1B32</color>
+    <color name="dzone_crimson_dark">#7A1226</color>
+    <color name="dzone_gold">#D4AF6A</color>
+    <color name="dzone_cream">#FAF9F7</color>
+    <color name="dzone_ink">#171514</color>
+    <color name="dzone_emerald">#10B981</color>
+    <color name="dzone_muted">#6A625A</color>
+    <color name="dzone_border">#E7E3DC</color>
+</resources>

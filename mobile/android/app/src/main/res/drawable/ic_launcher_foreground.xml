@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Subtle inner border frame -->
+    <path
+        android:pathData="M140,108 L372,108 A32,32 0 0 1 404,140 L404,372 A32,32 0 0 1 372,404 L140,404 A32,32 0 0 1 108,372 L108,140 A32,32 0 0 1 140,108 Z"
+        android:strokeWidth="6"
+        android:strokeColor="#28FFFFFF"
+        android:fillColor="#00000000" />
+    <!-- Gold serif "D" monogram -->
+    <path
+        android:fillColor="#F0D8A8"
+        android:pathData="M174,168 L254,168 C318,168 358,204 358,258 C358,314 316,350 250,350 L174,350 L174,334 L198,328 L198,190 L174,184 Z M234,188 L234,330 L250,330 C295,330 320,302 320,258 C320,214 295,188 252,188 Z" />
+    <!-- Emerald live sync status dot -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M342,158 m-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0" />
+</vector>
