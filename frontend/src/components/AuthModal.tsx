@@ -654,7 +654,7 @@ export function AuthModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 24, scale: 0.98 }}
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto glass-panel border-t sm:border border-[#E2DCD2] rounded-t-2xl sm:rounded-none shadow-2xl p-5 sm:p-8 safe-bottom"
+            className="relative z-10 w-full max-w-xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain glass-panel border-t sm:border border-[#E2DCD2] rounded-t-2xl sm:rounded-none shadow-2xl p-5 sm:p-8 safe-bottom"
           >
             {/* Mobile grab indicator */}
             <div className="sm:hidden flex justify-center mb-3">

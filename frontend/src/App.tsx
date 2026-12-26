@@ -35,6 +35,7 @@ import {
 import { EmployeePortal } from './components/EmployeePortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlossyViewTransition } from './components/GlossySurface';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { Navbar } from './components/Navbar';
 import { OrderByAttachmentModal } from './components/OrderByAttachmentModal';
 import { ProductDetailModal } from './components/ProductDetailModal';
@@ -1081,6 +1082,137 @@ function DivineFashionsApp() {
     () => incomingServiceAlerts.filter((a) => a.status === 'new').length,
     [incomingServiceAlerts]
   );
+
+  // Sync native Android status bar tint with the active storefront/services palette
+  useEffect(() => {
+    const color =
+      rolePickerOpen
+        ? '#241016'
+        : activeView === 'services' || activeView === 'service_supplier'
+          ? '#111B36'
+          : storefrontSection === 'groceries'
+            ? '#052B20'
+            : storefrontSection === 'pharmacy'
+              ? '#3A0A17'
+              : storefrontSection === 'food'
+                ? '#431407'
+                : '#241016';
+    try {
+      (
+        window as unknown as {
+          DZoneNative?: { setStatusBarColor?: (hex: string) => void };
+        }
+      ).DZoneNative?.setStatusBarColor?.(color);
+    } catch {
+      // Ignore in non-native browsers
+    }
+  }, [activeView, storefrontSection, rolePickerOpen]);
+
+  // Global scroll lock + overlay flag so drawers/modals never drag background or trigger pull-to-refresh
+  const hasOpenOverlay = Boolean(
+    mobileSidebarOpen ||
+      selectedProduct ||
+      cartOpen ||
+      wishlistOpen ||
+      attachmentModalOpen ||
+      authModalOpen ||
+      rolePickerOpen ||
+      deniedPortal
+  );
+  useEffect(() => {
+    const win = window as unknown as { __dzoneHasOpenOverlay?: boolean };
+    win.__dzoneHasOpenOverlay = hasOpenOverlay;
+    if (!hasOpenOverlay) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [hasOpenOverlay]);
+
+  // Expose SPA back handler so Android hardware Back closes overlays and navigates back before exiting
+  useEffect(() => {
+    const win = window as unknown as { __dzoneHandleBack?: () => boolean };
+    win.__dzoneHandleBack = () => {
+      if (mobileSidebarOpen) {
+        setMobileSidebarOpen(false);
+        return true;
+      }
+      if (deniedPortal) {
+        setDeniedPortal(null);
+        return true;
+      }
+      if (authModalOpen) {
+        setAuthModalOpen(false);
+        return true;
+      }
+      if (attachmentModalOpen) {
+        setAttachmentModalOpen(false);
+        return true;
+      }
+      if (selectedProduct) {
+        setSelectedProduct(null);
+        return true;
+      }
+      if (cartOpen) {
+        setCartOpen(false);
+        return true;
+      }
+      if (wishlistOpen) {
+        setWishlistOpen(false);
+        return true;
+      }
+      if (rolePickerOpen) {
+        setRolePickerOpen(false);
+        return true;
+      }
+      if (activeView !== 'shop') {
+        if (userRole !== 'buyer' && userRole !== 'seller' && userRole !== 'admin' && userRole !== 'employee') {
+          setSessionRole('buyer');
+        }
+        if (activeView === 'orders' || activeView === 'support' || activeView === 'services') {
+          setSessionRole('buyer');
+          setActiveView('shop');
+          window.scrollTo({ top: 0 });
+          return true;
+        }
+        if (activeView === 'service_supplier') {
+          setSessionRole('buyer');
+          setActiveView('shop');
+          window.scrollTo({ top: 0 });
+          return true;
+        }
+      }
+      if (storefrontSection !== 'marketplace' && activeView === 'shop') {
+        setStorefrontSection('marketplace');
+        setActiveCategory('All');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      if (activeCategory !== 'All' && activeView === 'shop') {
+        setActiveCategory('All');
+        window.scrollTo({ top: 0 });
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__dzoneHandleBack;
+    };
+  }, [
+    mobileSidebarOpen,
+    deniedPortal,
+    authModalOpen,
+    attachmentModalOpen,
+    selectedProduct,
+    cartOpen,
+    wishlistOpen,
+    rolePickerOpen,
+    activeView,
+    userRole,
+    storefrontSection,
+    activeCategory,
+  ]);
 
   const openAuthForMode = (mode: AccountMode) => {
     setAuthDefaultMode(mode);
@@ -2480,6 +2612,55 @@ function DivineFashionsApp() {
           </motion.div>
         )}
       </AnimatePresence>
+      <MobileBottomNav
+        userRole={userRole}
+        activeView={activeView}
+        bagCount={bagCount}
+        ordersCount={buyerOrders.length}
+        newServiceAlertCount={newServiceAlertCount}
+        isSignedIn={Boolean(firebaseUser)}
+        choosingRole={showRoleChooser}
+        activeSupplierTab={supplierTab}
+        onSelectHome={() => handleSelectStorefrontSection(storefrontSection)}
+        onSelectServices={handleOpenServicesHome}
+        onOpenOrders={() => {
+          setCartOpen(false);
+          setWishlistOpen(false);
+          setSelectedProduct(null);
+          if (userRole !== 'buyer') {
+            setSessionRole('buyer');
+          }
+          setBuyerAccountTabRequest({ tab: 'orders', nonce: Date.now() });
+          setActiveView('orders');
+          window.scrollTo({ top: 0 });
+        }}
+        onOpenBag={() => {
+          setWishlistOpen(false);
+          setSelectedProduct(null);
+          setCartOpen(true);
+        }}
+        onOpenAccountOrAuth={() => {
+          setCartOpen(false);
+          setWishlistOpen(false);
+          setSelectedProduct(null);
+          if (!firebaseUser) {
+            openAuthForMode('buyer');
+            return;
+          }
+          if (userRole !== 'buyer') {
+            setSessionRole('buyer');
+          }
+          setBuyerAccountTabRequest({ tab: 'profile', nonce: Date.now() });
+          setActiveView('orders');
+          window.scrollTo({ top: 0 });
+        }}
+        onOpenSupplierTab={(tab) => {
+          setSupplierTab(tab);
+          setActiveView('service_supplier');
+          window.scrollTo({ top: 0 });
+        }}
+        onOpenMenu={() => setMobileSidebarOpen((v) => !v)}
+      />
     </div>
   );
 }

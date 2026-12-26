@@ -111,7 +111,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     : ROLE_LABELS[userRole];
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E8E3DA] safe-top safe-x">
+    <>
+    <header className="sticky top-0 z-40 bg-white/96 backdrop-blur-md border-b border-[#E8E3DA] safe-top safe-x">
       <div className="h-14 sm:h-16 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Three-Lines Left Navigation Pane Toggle + Clean Brand Mark */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
@@ -122,7 +123,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               aria-label="Toggle left navigation menu"
               aria-expanded={sidebarOpen}
               title="Open navigation menu (Buy Products, Services, Sale Products, Sale Services)"
-              className="h-9 w-9 sm:h-10 sm:w-10 rounded-md border border-[#E5E0D8] bg-[#FAF9F7] text-[#171514] hover:border-[#171514] hover:bg-white transition-colors inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="h-9 w-9 sm:h-10 sm:w-10 rounded-lg border border-[#E5E0D8] bg-[#FAF9F7] text-[#171514] hover:border-[#171514] hover:bg-white active:scale-95 transition-all inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
               <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
@@ -132,7 +133,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             onClick={onGoHome}
             title="Go to Marketplace Home"
-            className="flex items-center gap-2 text-left group min-w-0 cursor-pointer"
+            className="flex items-center gap-2 text-left group min-w-0 cursor-pointer active:scale-[0.98] transition-transform"
           >
             <span className="font-serif text-base sm:text-xl lg:text-2xl tracking-[0.08em] sm:tracking-[0.14em] font-semibold text-[#171514] group-hover:text-[#9E1B32] transition-colors whitespace-nowrap">
               D-ZONE
@@ -199,7 +200,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenRolePicker}
-              className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-md border border-[#E5E0D8] bg-[#FAF9F7] text-xs font-medium text-[#171514] hover:border-[#171514] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-lg border border-[#E5E0D8] bg-[#FAF9F7] text-xs font-medium text-[#171514] hover:border-[#171514] active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeftRight className="w-3.5 h-3.5 text-[#9E1B32]" />
               <span className="hidden sm:inline">Roles</span>
@@ -211,12 +212,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={onOpenBag}
               aria-label="Shopping Bag"
-              className="relative h-9 sm:h-10 px-2.5 sm:px-3 rounded-md border border-[#E5E0D8] bg-white text-xs font-medium text-[#171514] hover:border-[#171514] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+              className="relative h-9 sm:h-10 px-2.5 sm:px-3 rounded-lg border border-[#E5E0D8] bg-white text-xs font-medium text-[#171514] hover:border-[#171514] active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
               <span className="hidden sm:inline">Bag</span>
               {bagCount > 0 && (
-                <span className="min-w-[18px] h-[18px] px-1 rounded bg-[#9E1B32] text-white text-[11px] font-semibold inline-flex items-center justify-center">
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#9E1B32] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
                   {bagCount}
                 </span>
               )}
@@ -227,7 +228,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-md bg-[#171514] text-white text-xs font-medium hover:bg-[#9E1B32] transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-lg bg-[#171514] text-white text-xs font-medium hover:bg-[#9E1B32] active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Sign In</span>
@@ -235,45 +236,46 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
         </div>
       </div>
-
-      {/* Swipeable Mobile & Portrait-Tablet Screen Switcher (<1024px) */}
-      {!choosingRole && (
-        <div className="lg:hidden px-2.5 sm:px-6 pb-2.5 pt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x snap-mandatory border-t border-[#F2EFE9]">
-          {STOREFRONT_SECTION_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = isShopView && storefrontSection === tab.id;
-            return (
-              <button
-                key={`mob-${tab.id}`}
-                type="button"
-                onClick={() => onSelectStorefrontSection(tab.id)}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap transition-all cursor-pointer ${
-                  isActive
-                    ? tab.activeClass
-                    : 'bg-[#FAF9F7] border-[#E6E0D6] text-[#4A453F]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={onSelectServices}
-            aria-current={isServicesHome ? 'page' : undefined}
-            className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap transition-all cursor-pointer ${
-              isServicesHome
-                ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
-                : 'bg-[#FAF9F7] border-[#E6E0D6] text-[#4A453F]'
-            }`}
-          >
-            <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span>Services</span>
-          </button>
-        </div>
-      )}
       <GlossyScrollSheen />
     </header>
+
+    {/* Scroll-away Mobile & Tablet Screen Switcher (<1024px) so vertical space stays open while scrolling */}
+    {!choosingRole && (
+      <div className="lg:hidden bg-white border-b border-[#EFEAE1] px-2.5 sm:px-6 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x snap-mandatory touch-pan-x safe-x">
+        {STOREFRONT_SECTION_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = isShopView && storefrontSection === tab.id;
+          return (
+            <button
+              key={`mob-${tab.id}`}
+              type="button"
+              onClick={() => onSelectStorefrontSection(tab.id)}
+              className={`min-h-[34px] px-3 rounded-full border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap active:scale-95 transition-all cursor-pointer ${
+                isActive
+                  ? tab.activeClass
+                  : 'bg-[#FAF9F7] border-[#E6E0D6] text-[#4A453F]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{tab.shortLabel}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={onSelectServices}
+          aria-current={isServicesHome ? 'page' : undefined}
+          className={`min-h-[34px] px-3 rounded-full border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap active:scale-95 transition-all cursor-pointer ${
+            isServicesHome
+              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+              : 'bg-[#FAF9F7] border-[#E6E0D6] text-[#4A453F]'
+          }`}
+        >
+          <Wrench className="w-3.5 h-3.5 shrink-0" />
+          <span>Services</span>
+        </button>
+      </div>
+    )}
+    </>
   );
 };

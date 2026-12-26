@@ -117,7 +117,7 @@ export function ProductDetailModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.98 }}
             transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-4xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto bg-white border-t sm:border border-[#E7E3DC] rounded-t-2xl sm:rounded-none shadow-2xl grid grid-cols-1 md:grid-cols-2"
+            className="relative z-10 w-full max-w-4xl max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto overscroll-contain bg-white border-t sm:border border-[#E7E3DC] rounded-t-2xl sm:rounded-none shadow-2xl grid grid-cols-1 md:grid-cols-2"
           >
             {/* Mobile bottom-sheet drag indicator */}
             <div className="sm:hidden sticky top-0 z-30 bg-white/90 backdrop-blur-md pt-2.5 pb-1.5 flex justify-center">

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -17,10 +18,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.provider.MediaStore
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -44,7 +47,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -53,9 +55,12 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
-    private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var swipeRefresh: SmartSwipeRefreshLayout
     private lateinit var webView: WebView
-    private lateinit var popupContainer: FrameLayout
+    private lateinit var popupContainer: LinearLayout
+    private lateinit var popupTitle: TextView
+    private lateinit var popupCloseButton: Button
+    private lateinit var popupWebViewSlot: FrameLayout
     private lateinit var progressBar: ProgressBar
     private lateinit var splashOverlay: LinearLayout
     private lateinit var splashStatusText: TextView
@@ -121,8 +126,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var pendingFileChooserParams: WebChromeClient.FileChooserParams? = null
-
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    inner class DZoneNativeBridge {
+        @JavascriptInterface
+        fun setStatusBarColor(hex: String) {
+            runOnUiThread {
+                try {
+                    val color = Color.parseColor(hex)
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = color
+                    rootContainer.setBackgroundColor(color)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun vibrateTap() {
+            runOnUiThread {
+                rootContainer.performHapticFeedback(
+                    HapticFeedbackConstants.CLOCK_TICK,
+                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun setOverlayOpen(isOpen: Boolean) {
+            swipeRefresh.overlayBlocked = isOpen
+        }
+
+        @JavascriptInterface
+        fun setRefreshEnabled(enabled: Boolean) {
+            runOnUiThread {
+                swipeRefresh.isEnabled = enabled
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,6 +173,9 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh = findViewById(R.id.swipeRefresh)
         webView = findViewById(R.id.webView)
         popupContainer = findViewById(R.id.popupContainer)
+        popupTitle = findViewById(R.id.popupTitle)
+        popupCloseButton = findViewById(R.id.popupCloseButton)
+        popupWebViewSlot = findViewById(R.id.popupWebViewSlot)
         progressBar = findViewById(R.id.progressBar)
         splashOverlay = findViewById(R.id.splashOverlay)
         splashStatusText = findViewById(R.id.splashStatusText)
@@ -142,11 +186,15 @@ class MainActivity : AppCompatActivity() {
         retryButton = findViewById(R.id.retryButton)
         serverSettingsButton = findViewById(R.id.serverSettingsButton)
 
-        // Keep content clear of status bar & gesture navigation bar on Android 15+
+        // Keep content clear of status bar, gesture nav bar, AND soft keyboard on Android 15+
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
+        }
+
+        popupCloseButton.setOnClickListener {
+            closePopupWindow()
         }
 
         configureWebView(webView)
@@ -184,7 +232,6 @@ class MainActivity : AppCompatActivity() {
         val settings = target.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.databaseEnabled = true
         settings.setGeolocationEnabled(true)
         settings.loadsImagesAutomatically = true
         settings.mediaPlaybackRequiresUserGesture = false
@@ -198,6 +245,7 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.setSupportMultipleWindows(true)
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        settings.textZoom = 100
         settings.cacheMode = if (isNetworkAvailable()) {
             WebSettings.LOAD_DEFAULT
         } else {
@@ -209,9 +257,11 @@ class MainActivity : AppCompatActivity() {
         val cleanUa = defaultUa.replace("; wv", "").trim()
         settings.userAgentString = "$cleanUa DZoneAndroid/${BuildConfig.VERSION_NAME}"
 
+        // Leave layerType as NONE so Android WebView uses its native tile GPU compositor smoothly
         target.isVerticalScrollBarEnabled = true
         target.isHorizontalScrollBarEnabled = false
-        target.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        target.scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+        target.addJavascriptInterface(DZoneNativeBridge(), "DZoneNative")
 
         target.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -236,6 +286,7 @@ class MainActivity : AppCompatActivity() {
                 swipeRefresh.isRefreshing = false
                 progressBar.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                injectOverlayScrollObserver(view)
 
                 if (!mainFrameLoadFailed) {
                     offlineOverlay.visibility = View.GONE
@@ -357,9 +408,11 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 configurePopupWebView(popup)
-                popupContainer.removeAllViews()
-                popupContainer.addView(popup)
+                popupTitle.text = "Secure Sign-In / Payment"
+                popupWebViewSlot.removeAllViews()
+                popupWebViewSlot.addView(popup)
                 popupContainer.visibility = View.VISIBLE
+                swipeRefresh.overlayBlocked = true
                 popupWebView = popup
 
                 val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
@@ -372,6 +425,34 @@ class MainActivity : AppCompatActivity() {
                 closePopupWindow()
             }
         }
+    }
+
+    /**
+     * Watches body overflow changes (modals, CartDrawer, WishlistDrawer, sidebar, auth sheet)
+     * and notifies SmartSwipeRefreshLayout immediately so pulling down inside overlays never reloads.
+     */
+    private fun injectOverlayScrollObserver(view: WebView) {
+        val js = """
+            (function() {
+              if (window.__dzoneObserverAttached) return;
+              window.__dzoneObserverAttached = true;
+              function sync() {
+                try {
+                  var locked = !!window.__dzoneHasOpenOverlay || document.body.style.overflow === 'hidden';
+                  if (window.DZoneNative && window.DZoneNative.setOverlayOpen) {
+                    window.DZoneNative.setOverlayOpen(locked);
+                  }
+                } catch (e) {}
+              }
+              var mo = new MutationObserver(sync);
+              if (document.body) {
+                mo.observe(document.body, { attributes: true, attributeFilter: ['style', 'class'] });
+              }
+              document.addEventListener('touchstart', sync, { passive: true });
+              sync();
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -393,8 +474,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 return false
             }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                val title = view.title?.takeIf { it.isNotBlank() } ?: "Secure Sign-In / Payment"
+                popupTitle.text = title
+            }
         }
         popup.webChromeClient = object : WebChromeClient() {
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                if (!title.isNullOrBlank()) {
+                    popupTitle.text = title
+                }
+            }
+
             override fun onCloseWindow(window: WebView) {
                 closePopupWindow()
             }
@@ -403,11 +496,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun closePopupWindow() {
         popupWebView?.let { popup ->
-            popupContainer.removeView(popup)
+            popupWebViewSlot.removeView(popup)
             popup.destroy()
         }
         popupWebView = null
         popupContainer.visibility = View.GONE
+        swipeRefresh.overlayBlocked = false
         CookieManager.getInstance().flush()
     }
 
@@ -418,8 +512,13 @@ class MainActivity : AppCompatActivity() {
             R.color.dzone_emerald
         )
         swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.dzone_cream)
-        // Only trigger pull-to-refresh when WebView is scrolled right to the top
-        swipeRefresh.setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
+        swipeRefresh.setDistanceToTriggerSync((resources.displayMetrics.density * 140).toInt())
+        swipeRefresh.setOnChildScrollUpCallback { _, _ ->
+            popupWebView != null ||
+                swipeRefresh.overlayBlocked ||
+                webView.scrollY > 0 ||
+                webView.canScrollVertically(-1)
+        }
         swipeRefresh.setOnRefreshListener {
             if (isNetworkAvailable()) {
                 webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
@@ -460,20 +559,28 @@ class MainActivity : AppCompatActivity() {
                     }
                     return
                 }
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                    return
-                }
-                val now = System.currentTimeMillis()
-                if (now - lastBackPressAt < 2000) {
-                    finish()
-                } else {
-                    lastBackPressAt = now
-                    Toast.makeText(
-                        this@MainActivity,
-                        getString(R.string.press_back_again),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                // Let the SPA close drawers/modals/sub-screens cleanly before exiting
+                webView.evaluateJavascript(
+                    "(function(){ try { return window.__dzoneHandleBack ? !!window.__dzoneHandleBack() : false; } catch(e) { return false; } })()"
+                ) { result ->
+                    if (result == "true") {
+                        return@evaluateJavascript
+                    }
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                        return@evaluateJavascript
+                    }
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackPressAt < 2000) {
+                        finish()
+                    } else {
+                        lastBackPressAt = now
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.press_back_again),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         })
@@ -500,14 +607,12 @@ class MainActivity : AppCompatActivity() {
         try {
             cm.registerNetworkCallback(request, callback)
         } catch (_: Exception) {
-            // Safe fallback on restricted ROMs
         }
     }
 
     private fun handleUrlNavigation(uri: Uri): Boolean {
         val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
 
-        // Launch native apps for UPI payments, calls, WhatsApp, email, maps & intent URIs
         if (isExternalScheme(uri)) {
             openExternalUri(uri)
             return true

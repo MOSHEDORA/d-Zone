@@ -631,7 +631,7 @@ export function CartDrawer({
             )}
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5">
+            <div className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5">
               {errorMsg && (
                 <div className="mb-4 p-3 bg-[#9E1B32]/8 border border-[#9E1B32]/25 text-xs text-[#881327]">
                   {errorMsg}

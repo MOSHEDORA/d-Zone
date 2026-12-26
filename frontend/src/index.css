@@ -17,11 +17,11 @@
   html {
     font-family: var(--font-sans);
     font-size: clamp(13.5px, 0.28vw + 12.6px, 16px);
-    scroll-behavior: smooth;
     background-color: #FAF9F7;
     color: #171514;
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
+    overscroll-behavior-y: none;
   }
 
   main,
@@ -32,6 +32,13 @@
   .overflow-x-auto {
     max-width: 100%;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+  }
+
+  .overflow-y-auto {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
   }
 
   /* Prevent Safari/iOS zoom when tapping form controls on phones */

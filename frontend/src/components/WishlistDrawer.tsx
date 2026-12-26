@@ -56,7 +56,7 @@ export function WishlistDrawer({
               </motion.button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5">
+            <div className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5">
               {wishlist.length === 0 ? (
                 <div className="py-16 text-center space-y-3">
                   <Heart className="w-10 h-10 text-[#C5BCB0] mx-auto stroke-[1.4]" />

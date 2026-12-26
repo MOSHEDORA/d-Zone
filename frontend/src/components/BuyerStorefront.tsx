@@ -2161,7 +2161,7 @@ export function BuyerStorefront({
       {/* Section 4: Live Database Inventory Grid */}
       <section
         id="dzone-catalog"
-        className="scroll-mt-20 max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-12"
+        className="scroll-mt-16 max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-9 lg:py-11"
       >
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-6 sm:mb-8 pb-5 border-b border-[#E7E3DC]">
           <div className="flex items-start gap-3.5">
@@ -2616,12 +2616,10 @@ export function BuyerStorefront({
           </motion.div>
         ) : (
           <>
-            <motion.div
-              layout
+            <div
               className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3"
             >
-              <AnimatePresence mode="popLayout">
-                {visibleProducts.map((product, index) => {
+                {visibleProducts.map((product) => {
                   const normalizedCat = normalizeCategory(product.category);
                   const discount = getDiscountPercent(product.price, product.mrp);
                   const wishlisted = wishlistIds.has(product.productId);
@@ -2657,19 +2655,7 @@ export function BuyerStorefront({
                   };
 
                   return (
-                    <motion.div
-                      key={product.productId}
-                      layout="position"
-                      initial={{ opacity: 0, y: 12 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.97 }}
-                      viewport={{ once: true, margin: '-30px' }}
-                      transition={{
-                        duration: 0.28,
-                        delay: Math.min(index * 0.02, 0.14),
-                        ease: [0.16, 1, 0.3, 1],
-                      }}
-                    >
+                    <div key={product.productId} className="h-full">
                       <GlossySurface
                         lift
                         className="group bg-white border border-[#EFE6DA] hover:border-[#9E1B32]/40 shadow-sm hover:shadow-md transition-shadow flex flex-col h-full rounded-xl overflow-hidden"
@@ -3075,11 +3061,10 @@ export function BuyerStorefront({
                           </div>
                         </div>
                       </GlossySurface>
-                    </motion.div>
+                    </div>
                   );
                 })}
-              </AnimatePresence>
-            </motion.div>
+            </div>
 
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-white border border-[#E7E3DC] rounded-2xl px-5 py-4">
               <p className="text-xs text-[#57524C] font-mono tabular-nums">
