@@ -1,0 +1,730 @@
+import 'package:flutter/material.dart';
+import '../models/dzone_models.dart';
+import '../services/app_store.dart';
+import '../services/media_helper.dart';
+import '../theme/dzone_theme.dart';
+
+class ServiceSupplierScreen extends StatefulWidget {
+  final AppStore store;
+
+  const ServiceSupplierScreen({super.key, required this.store});
+
+  @override
+  State<ServiceSupplierScreen> createState() => _ServiceSupplierScreenState();
+}
+
+class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 3, vsync: this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      await widget.store.refreshServiceSupplierWorkspace();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating, backgroundColor: DZoneTheme.ink),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.store;
+    final pr = s.myServiceProvider;
+    final myOfferings = s.serviceOfferings
+        .where((o) => o.providerId == (pr?.providerId ?? s.user?.uid))
+        .toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Service Pro Studio', style: TextStyle(fontWeight: FontWeight.w800)),
+        backgroundColor: DZoneTheme.servicesPalette.topBarBg,
+        bottom: TabBar(
+          controller: _tabs,
+          indicatorColor: const Color(0xFF93C5FD),
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          tabs: const [
+            Tab(text: 'Profile & KYC'),
+            Tab(text: 'Packages'),
+            Tab(text: 'Jobs & Alerts'),
+          ],
+        ),
+      ),
+      floatingActionButton: pr != null
+          ? FloatingActionButton.extended(
+              backgroundColor: DZoneTheme.sapphire,
+              foregroundColor: Colors.white,
+              onPressed: _openAddOfferingSheet,
+              icon: const Icon(Icons.add_task_rounded),
+              label: const Text('Add Package', style: TextStyle(fontWeight: FontWeight.w700)),
+            )
+          : null,
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: DZoneTheme.sapphire))
+          : TabBarView(
+              controller: _tabs,
+              children: [
+                _buildProfileTab(s, pr),
+                _buildPackagesTab(s, myOfferings),
+                _buildJobsTab(s),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildProfileTab(AppStore s, ServiceProvider? pr) {
+    final kyc = s.serviceSupplierKyc;
+    return RefreshIndicator(
+      color: DZoneTheme.sapphire,
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+        children: [
+          if (pr != null)
+            Container(
+              padding: const EdgeInsets.all(14),
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: pr.isOnline ? const Color(0xFFECFDF5) : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: pr.isOnline ? DZoneTheme.emerald : DZoneTheme.border),
+              ),
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  pr.isOnline ? 'You are ONLINE (Receiving Jobs)' : 'You are OFFLINE',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: pr.isOnline ? DZoneTheme.emerald : DZoneTheme.ink,
+                  ),
+                ),
+                subtitle: Text('${pr.city} · ${pr.radiusKm} km radius · ${pr.completedJobs} completed'),
+                value: pr.isOnline,
+                onChanged: (v) async {
+                  try {
+                    await s.api.toggleSupplierOnline(v);
+                    _toast(v ? 'You are now online!' : 'Switched offline');
+                    await _load();
+                  } catch (e) {
+                    _toast(e.toString());
+                  }
+                },
+              ),
+            ),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: DZoneTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Specialist Profile', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                if (pr == null)
+                  const Text('Register as an electrician, AC technician, plumber, salon pro, driver, or helper to receive instant jobs.', style: TextStyle(fontSize: 12.5, color: DZoneTheme.muted))
+                else ...[
+                  Text(pr.businessName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  Text('${pr.ownerName} · ${pr.experienceYears} yrs exp · ${pr.areaName}, ${pr.city}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: pr.categories.map((c) => Chip(label: Text(c, style: const TextStyle(fontSize: 10.5)), visualDensity: VisualDensity.compact)).toList(),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: DZoneTheme.sapphire),
+                  onPressed: () => _openProviderSheet(pr),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: Text(pr == null ? 'Register as Service Pro' : 'Edit Pro Profile'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: DZoneTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Supplier KYC Proof', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text(
+                  kyc == null
+                      ? 'Not submitted yet. Upload Government ID proof to get verified.'
+                      : 'Status: ${kyc.status.replaceAll('_', ' ').toUpperCase()} · ${kyc.proofType} (${kyc.proofNumberMasked})',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () => _openSupplierKycSheet(pr?.businessName ?? ''),
+                  icon: const Icon(Icons.upload_file_rounded, size: 18),
+                  label: Text(kyc == null ? 'Upload KYC Proof' : 'Update KYC Proof'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPackagesTab(AppStore s, List<ServiceOffering> offerings) {
+    if (offerings.isEmpty) {
+      return ListView(
+        children: const [
+          SizedBox(height: 110),
+          Center(child: Text('No service packages added yet.', style: TextStyle(color: DZoneTheme.muted))),
+        ],
+      );
+    }
+    return RefreshIndicator(
+      color: DZoneTheme.sapphire,
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+        itemCount: offerings.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (_, idx) {
+          final o = offerings[idx];
+          return Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: DZoneTheme.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(o.title, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text('${o.category} · ${o.durationMins} mins · ${o.warrantyDays}d warranty', style: const TextStyle(fontSize: 11.5, color: DZoneTheme.muted)),
+                      const SizedBox(height: 4),
+                      Text('${formatINR(o.price)}  (${o.status.toUpperCase()})', style: const TextStyle(fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: o.status == 'active',
+                  onChanged: (v) async {
+                    await s.api.updateServiceOffering(o.offeringId, {'status': v ? 'active' : 'paused'});
+                    await _load();
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildJobsTab(AppStore s) {
+    return RefreshIndicator(
+      color: DZoneTheme.sapphire,
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+        children: [
+          Text('Incoming Job Alerts (${s.serviceAlerts.length})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          if (s.serviceAlerts.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text('No pending alerts right now.', style: TextStyle(fontSize: 12.5, color: DZoneTheme.muted)),
+            )
+          else
+            ...s.serviceAlerts.map((a) => Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(a.serviceTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text('${a.category} · ${a.areaLabel} · Earn ${formatINR(a.providerNetAmount)}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () async {
+                              await s.api.declineServiceAlert(a.alertId);
+                              await _load();
+                            },
+                            child: const Text('Decline'),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: DZoneTheme.sapphire),
+                            onPressed: () async {
+                              try {
+                                await s.api.acceptServiceAlert(a.alertId);
+                                _toast('Job accepted!');
+                                await _load();
+                              } catch (e) {
+                                _toast(e.toString());
+                              }
+                            },
+                            child: const Text('Accept Job'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )),
+          const SizedBox(height: 12),
+          Text('Assigned Bookings (${s.serviceBookings.length})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          ...s.serviceBookings.map((b) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: DZoneTheme.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(b.bookingNumber, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
+                        Text(b.status.toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                    Text(b.serviceTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text('${b.buyerName} · ${b.serviceAddress}, ${b.city}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        OutlinedButton(
+                          onPressed: () => _openEstimateSheet(b),
+                          child: const Text('Send Estimate', style: TextStyle(fontSize: 11.5)),
+                        ),
+                        if (b.status == 'accepted')
+                          FilledButton(
+                            onPressed: () async {
+                              await s.api.updateServiceBookingStatus(b.bookingId, 'en_route');
+                              await _load();
+                            },
+                            child: const Text('En Route', style: TextStyle(fontSize: 11.5)),
+                          ),
+                        if (b.status == 'en_route')
+                          FilledButton(
+                            onPressed: () async {
+                              await s.api.updateServiceBookingStatus(b.bookingId, 'in_progress');
+                              await _load();
+                            },
+                            child: const Text('Start Job', style: TextStyle(fontSize: 11.5)),
+                          ),
+                        if (b.status == 'in_progress')
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
+                            onPressed: () => _openCompleteOtpDialog(b),
+                            child: const Text('Complete', style: TextStyle(fontSize: 11.5)),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              )),
+        ],
+      ),
+    );
+  }
+
+  void _openProviderSheet(ServiceProvider? existing) {
+    final s = widget.store;
+    final bizCtrl = TextEditingController(text: existing?.businessName ?? '');
+    final ownerCtrl = TextEditingController(text: existing?.ownerName ?? s.profile?.displayName ?? s.user?.displayName ?? '');
+    final cityCtrl = TextEditingController(text: existing?.city ?? s.location.city);
+    final areaCtrl = TextEditingController(text: existing?.areaName ?? s.location.areaName);
+    final pinCtrl = TextEditingController(text: existing?.postalCode ?? s.location.postalCode);
+    final expCtrl = TextEditingController(text: '${existing?.experienceYears ?? 2}');
+    final radCtrl = TextEditingController(text: '${existing?.radiusKm ?? 15}');
+    final cats = <String>{...(existing?.categories ?? [kServiceCategories.first])};
+    bool saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Service Provider Profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                TextField(controller: bizCtrl, decoration: const InputDecoration(labelText: 'Business / Trade Name')),
+                const SizedBox(height: 8),
+                TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner / Specialist Name')),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: cityCtrl, decoration: const InputDecoration(labelText: 'City'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: pinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN Code'))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: areaCtrl, decoration: const InputDecoration(labelText: 'Area / Locality')),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: expCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Experience (yrs)'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: radCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Radius (km)'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text('Service Categories', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: kServiceCategories.map((c) {
+                    final on = cats.contains(c);
+                    return FilterChip(
+                      label: Text(c, style: const TextStyle(fontSize: 10.5)),
+                      selected: on,
+                      onSelected: (v) => setSheet(() {
+                        if (v) {
+                          cats.add(c);
+                        } else if (cats.length > 1) {
+                          cats.remove(c);
+                        }
+                      }),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: DZoneTheme.sapphire, minimumSize: const Size.fromHeight(46)),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          setSheet(() => saving = true);
+                          try {
+                            await s.api.saveMyServiceProvider({
+                              'businessName': bizCtrl.text.trim(),
+                              'ownerName': ownerCtrl.text.trim(),
+                              'categories': cats.toList(),
+                              'city': cityCtrl.text.trim(),
+                              'areaName': areaCtrl.text.trim(),
+                              'postalCode': pinCtrl.text.trim(),
+                              'lat': s.location.lat,
+                              'lng': s.location.lng,
+                              'hasCoords': s.location.lat != 0 || s.location.lng != 0,
+                              'radiusKm': int.tryParse(radCtrl.text.trim()) ?? 15,
+                              'experienceYears': int.tryParse(expCtrl.text.trim()) ?? 2,
+                              'isOnline': existing?.isOnline ?? true,
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            _toast('Service Pro profile saved!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          } finally {
+                            if (ctx.mounted) setSheet(() => saving = false);
+                          }
+                        },
+                  child: Text(saving ? 'Saving...' : 'Save Profile'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openSupplierKycSheet(String defaultBusiness) {
+    final bizCtrl = TextEditingController(text: defaultBusiness);
+    final legalCtrl = TextEditingController(text: widget.store.profile?.displayName ?? '');
+    final numCtrl = TextEditingController();
+    String proofType = kKycProofTypes.first;
+    PickedImagePayload? doc;
+    bool saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Service Supplier KYC', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                TextField(controller: bizCtrl, decoration: const InputDecoration(labelText: 'Business / Trade Name')),
+                const SizedBox(height: 8),
+                TextField(controller: legalCtrl, decoration: const InputDecoration(labelText: 'Full Legal Name')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: proofType,
+                  items: kKycProofTypes.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                  onChanged: (v) => setSheet(() => proofType = v ?? proofType),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: numCtrl, decoration: const InputDecoration(labelText: 'ID Number')),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await MediaHelper.pickImageDataUrl(ctx, maxWidth: 1200, maxHeight: 1200, imageQuality: 70);
+                    if (picked != null) setSheet(() => doc = picked);
+                  },
+                  icon: const Icon(Icons.camera_alt_outlined),
+                  label: Text(doc == null ? 'Upload Gov ID Photo' : 'Selected: ${doc!.fileName}'),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: DZoneTheme.sapphire, minimumSize: const Size.fromHeight(46)),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          if (numCtrl.text.trim().length < 6 || doc == null) {
+                            _toast('Enter valid ID number and upload photo.');
+                            return;
+                          }
+                          setSheet(() => saving = true);
+                          try {
+                            await widget.store.api.submitKyc(
+                              vendorRole: 'service_supplier',
+                              businessName: bizCtrl.text,
+                              legalName: legalCtrl.text,
+                              proofType: proofType,
+                              proofNumber: numCtrl.text,
+                              documentFileName: doc!.fileName,
+                              documentMimeType: doc!.mimeType,
+                              documentDataUrl: doc!.dataUrl,
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            _toast('KYC submitted for review!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          } finally {
+                            if (ctx.mounted) setSheet(() => saving = false);
+                          }
+                        },
+                  child: Text(saving ? 'Submitting...' : 'Submit KYC'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openAddOfferingSheet() {
+    final pr = widget.store.myServiceProvider;
+    String category = pr?.categories.isNotEmpty == true ? pr!.categories.first : kServiceCategories.first;
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    final mrpCtrl = TextEditingController();
+    final durCtrl = TextEditingController(text: '60');
+    final warCtrl = TextEditingController(text: '30');
+    bool saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Add Service Package', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: kServiceCategories.contains(category) ? category : kServiceCategories.first,
+                  items: kServiceCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                  onChanged: (v) => setSheet(() => category = v ?? category),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Service Title')),
+                const SizedBox(height: 8),
+                TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'What is included')),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price ₹'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: mrpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'MRP ₹'))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: durCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (mins)'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: warCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Warranty (days)'))),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: DZoneTheme.sapphire, minimumSize: const Size.fromHeight(46)),
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final price = double.tryParse(priceCtrl.text.trim()) ?? 0;
+                          if (titleCtrl.text.trim().isEmpty || price <= 0) return;
+                          setSheet(() => saving = true);
+                          try {
+                            await widget.store.api.createServiceOffering({
+                              'category': category,
+                              'title': titleCtrl.text.trim(),
+                              'description': descCtrl.text.trim(),
+                              'price': price,
+                              'mrp': double.tryParse(mrpCtrl.text.trim()) ?? price,
+                              'durationMins': int.tryParse(durCtrl.text.trim()) ?? 60,
+                              'warrantyDays': int.tryParse(warCtrl.text.trim()) ?? 30,
+                              'city': pr?.city ?? widget.store.location.city,
+                              'stock': 10,
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            _toast('Service package published!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          } finally {
+                            if (ctx.mounted) setSheet(() => saving = false);
+                          }
+                        },
+                  child: Text(saving ? 'Publishing...' : 'Publish Package'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openEstimateSheet(ServiceBooking b) {
+    final visitCtrl = TextEditingController(text: '99');
+    final svcCtrl = TextEditingController(text: b.price.toStringAsFixed(0));
+    final noteCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Send Job Estimate'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: visitCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Visiting Charge ₹')),
+            const SizedBox(height: 8),
+            TextField(controller: svcCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Service / Parts Charge ₹')),
+            const SizedBox(height: 8),
+            TextField(controller: noteCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Breakdown Note')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final v = double.tryParse(visitCtrl.text.trim()) ?? 0;
+              final sc = double.tryParse(svcCtrl.text.trim()) ?? 0;
+              await widget.store.api.submitServiceEstimate(
+                bookingId: b.bookingId,
+                visitingCharge: v,
+                serviceCharge: sc,
+                quotedEstimateAmount: v + sc,
+                quotedBreakdownNote: noteCtrl.text,
+              );
+              if (ctx.mounted) Navigator.pop(ctx);
+              _toast('Estimate sent to customer!');
+              await _load();
+            },
+            child: const Text('Send Quote'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openCompleteOtpDialog(ServiceBooking b) {
+    final otpCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Complete Service Job'),
+        content: TextField(controller: otpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Customer Completion OTP')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await widget.store.api.updateServiceBookingStatus(b.bookingId, 'completed', otp: otpCtrl.text);
+                if (ctx.mounted) Navigator.pop(ctx);
+                _toast('Job completed!');
+                await _load();
+              } catch (e) {
+                _toast(e.toString());
+              }
+            },
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+  }
+}

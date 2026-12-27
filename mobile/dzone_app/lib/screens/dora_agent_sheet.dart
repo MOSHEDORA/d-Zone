@@ -1,0 +1,295 @@
+import 'package:flutter/material.dart';
+import '../models/dzone_models.dart';
+import '../services/app_store.dart';
+import '../theme/dzone_theme.dart';
+
+class DoraAgentSheet extends StatefulWidget {
+  final AppStore store;
+
+  const DoraAgentSheet({super.key, required this.store});
+
+  static Future<void> show(BuildContext context, AppStore store) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DoraAgentSheet(store: store),
+    );
+  }
+
+  @override
+  State<DoraAgentSheet> createState() => _DoraAgentSheetState();
+}
+
+class _DoraMessage {
+  final bool fromUser;
+  final String text;
+  final List<Product> products;
+
+  const _DoraMessage({required this.fromUser, required this.text, this.products = const []});
+}
+
+class _DoraAgentSheetState extends State<DoraAgentSheet> {
+  final TextEditingController _ctrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
+  bool _sending = false;
+  final List<_DoraMessage> _messages = const [
+    _DoraMessage(
+      fromUser: false,
+      text: 'Hi! I am Dora, your D-Zone AI Shopping & Service Assistant. Ask me for product bundles, best deals, home repair pros, or seller tips!',
+    ),
+  ].toList();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send(String text) async {
+    final prompt = text.trim();
+    if (prompt.isEmpty || _sending) return;
+    _ctrl.clear();
+    setState(() {
+      _messages.add(_DoraMessage(fromUser: true, text: prompt));
+      _sending = true;
+    });
+    _scrollToBottom();
+    try {
+      final res = await widget.store.api.askDora(
+        prompt,
+        context: {
+          'city': widget.store.location.city,
+          'postalCode': widget.store.location.postalCode,
+          'section': widget.store.activeSection.name,
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _messages.add(_DoraMessage(
+            fromUser: false,
+            text: res.reply,
+            products: res.recommendedProducts,
+          ));
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _messages.add(_DoraMessage(
+            fromUser: false,
+            text: 'Could not reach Dora AI right now: $e',
+          ));
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+        _scrollToBottom();
+      }
+    }
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent + 120,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.sizeOf(context).height * 0.82;
+    return Container(
+      height: h,
+      decoration: const BoxDecoration(
+        color: DZoneTheme.cream,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 10, 12),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(colors: [Color(0xFF241016), Color(0xFF9E1B32)]),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.auto_awesome_rounded, color: Color(0xFFFDE68A), size: 20),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Dora AI Assistant', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                      Text('Powered by D-Zone Python ML Engine', style: TextStyle(color: Color(0xFFF6D8E0), fontSize: 11)),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+          // Quick prompts
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Row(
+              children: [
+                'Best grocery essentials',
+                'Suggest outfit under ₹1500',
+                'Book AC repair pro',
+                'How to become a Seller?',
+              ].map((q) => Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: DZoneTheme.border),
+                      label: Text(q, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                      onPressed: () => _send(q),
+                    ),
+                  )).toList(),
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              controller: _scrollCtrl,
+              padding: const EdgeInsets.all(14),
+              itemCount: _messages.length + (_sending ? 1 : 0),
+              itemBuilder: (_, idx) {
+                if (idx == _messages.length) {
+                  return const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Text('Dora is thinking...', style: TextStyle(color: DZoneTheme.muted, fontSize: 12.5, fontStyle: FontStyle.italic)),
+                    ),
+                  );
+                }
+                final m = _messages[idx];
+                return Align(
+                  alignment: m.fromUser ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.82),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: m.fromUser ? DZoneTheme.crimson : Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: m.fromUser ? null : Border.all(color: DZoneTheme.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          m.text,
+                          style: TextStyle(
+                            color: m.fromUser ? Colors.white : DZoneTheme.ink,
+                            fontSize: 13,
+                            height: 1.38,
+                          ),
+                        ),
+                        if (m.products.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          ...m.products.take(4).map((p) => Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: DZoneTheme.cream,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: DZoneTheme.border),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                          Text('${formatINR(p.price)} · ${p.storeName}', style: const TextStyle(fontSize: 11, color: DZoneTheme.muted)),
+                                        ],
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () async {
+                                        if (!widget.store.isSignedIn) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(content: Text('Please sign in to add items to your Bag.')),
+                                          );
+                                          return;
+                                        }
+                                        await widget.store.addToBag(p, p.sizes.first);
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text('${p.title} added to Bag!')),
+                                          );
+                                        }
+                                      },
+                                      child: const Text('+ Bag', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(12, 8, 8, MediaQuery.viewInsetsOf(context).bottom + 10),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: DZoneTheme.border)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _ctrl,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: _send,
+                      decoration: InputDecoration(
+                        hintText: 'Ask Dora anything...',
+                        isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(backgroundColor: DZoneTheme.crimson),
+                    onPressed: _sending ? null : () => _send(_ctrl.text),
+                    icon: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

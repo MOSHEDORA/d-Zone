@@ -39,13 +39,15 @@ This app connects directly to the live Spring Boot + PostgreSQL cloud backend at
 - Pull down to refresh anytime, plus automatic background sync every 25 seconds.
 - Tap **Change Server** in the **Account** tab to point to a custom or local backend URL anytime.
 
-## Native Features
+## Native Features (v2.1.0 — Full Web Parity)
 
-- **Real native Material 3 scrolling & navigation**: `CustomScrollView`, `SliverGrid`, `SliverList`, `RefreshIndicator`, `IndexedStack` (preserves scroll/tab state), haptic feedback, and native 5-tab bottom `NavigationBar`.
-- **Colorful D-Zone Marketplace UI**: Dark folder-tab bar (`Quick` / `Normal` with Food & Groceries locked to Quick only), seamless gradient header canvas, location picker + native GPS auto-detect, floating wallet & profile bubbles, pill search bar, coupon bento strip, and compact 2-column (tablet 3–5 col) product cards.
-- **Native Services Hub**: Royal Sapphire folder tabs (`Instant · 15-30m` / `Scheduled Slot`), online specialist carousel, service package cards, and native booking bottom sheet.
-- **Native Bag, Checkout, Orders & Account**: Quantity `- / +` steppers, coupon code field, Cash/UPI/Card checkout, order cancellation, service bookings list, profile & address editor (Buyer/Seller), and GPS pin auto-detect.
-- **True cross-platform GPS & external links**: `geolocator` on Android & iOS, `shared_preferences` persistent JWT/session storage, and `url_launcher` for external links/web studio.
+- **Authentication & Security**: Native **Continue with Google** (`google_sign_in` → `/api/auth/google-config` & `/api/auth/gmail`), email/password Sign In & Sign Up (Buyer / Seller), 2-step **Forgot Password** OTP reset, and role-aware sessions (`buyer`, `seller`, `employee`, `admin`).
+- **Real-time Cross-Device Marketplace & Services**: Colorful D-Zone folder tabs (`Quick` / `Normal`), GPS auto-detect, **Dora AI Assistant** floating chat (`/api/pymodel/assistant`), **Wishlist & Monthly Shopping List** (`Add All to Bag`), coupon chips + live server-side coupon validation + wallet points redemption, **Live Order Tracking** with GPS drop-pin update, Cancel with Reason, Returns & Replacements, Star Reviews, and Service Estimate approval.
+- **Native Seller Studio**: Store & multi-category setup, Government Proof (**KYC**) Camera/Gallery upload, Bank/UPI payout profile & payout requests, Inventory CRUD with photo upload & **AI Product URL Extractor**, Order status workflow & Rider Dispatch, Geo-Broadcast Alerts, Returns approval/rejection, Seller Score, and Review replies.
+- **Native Service Pro Studio**: Online/Offline live switch, provider profile & supplier KYC, service packages CRUD, incoming Job Alerts accept/decline, booking status workflow with OTP completion, and Estimate quoting.
+- **Support, Employee & Admin Portals**: Customer Support Desk (tickets, photo attachments, chat thread, assisted orders), Employee Operations Portal (support queue, delivery dispatches & live GPS push, radar broadcasts), and Admin Dashboard (GMV/KPIs, users mode toggle, employees roster, KYC approval/rejection queue, catalog moderation, payout settlement).
+
+> **Note for Native Google Sign-In (`google_sign_in`)**: Register your Android signing keystore SHA-1 fingerprint (`com.dzone.marketplace`) and iOS OAuth client ID in the same Google Cloud Console project as `GOOGLE_CLIENT_ID` so Google returns a verified `idToken` on device.
 
 ## Install or Build
 

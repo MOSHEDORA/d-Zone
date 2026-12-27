@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
 
@@ -17,7 +18,7 @@ class OrdersScreen extends StatefulWidget {
 }
 
 class _OrdersScreenState extends State<OrdersScreen> {
-  bool _showServices = false;
+  int _mode = 0; // 0 = Products, 1 = Services, 2 = Returns
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -33,7 +34,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final s = widget.store;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Orders & Bookings', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text('Orders, Bookings & Returns', style: TextStyle(fontWeight: FontWeight.w800)),
         backgroundColor: DZoneTheme.topBarDark,
       ),
       body: !s.isSignedIn
@@ -48,7 +49,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     const Text('Sign in to track orders', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 6),
                     const Text(
-                      'All product orders and service bookings sync live between web, Android, and iPhone.',
+                      'Product orders, live GPS tracking, returns, reviews, and service bookings sync across web, Android, and iPhone.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: DZoneTheme.muted),
                     ),
@@ -66,20 +67,25 @@ class _OrdersScreenState extends State<OrdersScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                  child: SegmentedButton<bool>(
+                  child: SegmentedButton<int>(
                     segments: [
-                      ButtonSegment(value: false, label: Text('Products (${s.orders.length})')),
-                      ButtonSegment(value: true, label: Text('Services (${s.serviceBookings.length})')),
+                      ButtonSegment(value: 0, label: Text('Items (${s.orders.length})', style: const TextStyle(fontSize: 12))),
+                      ButtonSegment(value: 1, label: Text('Services (${s.serviceBookings.length})', style: const TextStyle(fontSize: 12))),
+                      ButtonSegment(value: 2, label: Text('Returns (${s.buyerReturns.length})', style: const TextStyle(fontSize: 12))),
                     ],
-                    selected: {_showServices},
-                    onSelectionChanged: (v) => setState(() => _showServices = v.first),
+                    selected: {_mode},
+                    onSelectionChanged: (v) => setState(() => _mode = v.first),
                   ),
                 ),
                 Expanded(
                   child: RefreshIndicator(
                     color: DZoneTheme.crimson,
                     onRefresh: () => s.refreshAll(),
-                    child: _showServices ? _buildServiceList(s) : _buildProductOrdersList(s),
+                    child: _mode == 0
+                        ? _buildProductOrdersList(s)
+                        : _mode == 1
+                            ? _buildServiceList(s)
+                            : _buildReturnsList(s),
                   ),
                 ),
               ],
@@ -103,6 +109,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
       itemBuilder: (_, idx) {
         final o = s.orders[idx];
         final canCancel = o.status == 'placed' || o.status == 'confirmed';
+        final canReturn = o.status == 'delivered';
+        final canReview = o.status == 'delivered' || o.status == 'cancelled';
         return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -116,36 +124,42 @@ class _OrdersScreenState extends State<OrdersScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    o.orderNumber,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.muted),
-                  ),
+                  Text(o.orderNumber, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.muted)),
                   _StatusPill(status: o.status),
                 ],
               ),
               const SizedBox(height: 6),
               Text(o.productTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
               const SizedBox(height: 3),
-              Text(
-                '${o.size} × ${o.quantity} · ${o.storeName} · ${o.paymentMethod}',
-                style: const TextStyle(fontSize: 12, color: DZoneTheme.muted),
-              ),
+              Text('${o.size} × ${o.quantity} · ${o.storeName} · ${o.paymentMethod}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Text(formatINR(o.totalAmount), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
                 children: [
-                  Text(formatINR(o.totalAmount), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  OutlinedButton.icon(
+                    onPressed: () => _openLiveTrackSheet(o),
+                    icon: const Icon(Icons.location_on_outlined, size: 15),
+                    label: const Text('Track Live', style: TextStyle(fontSize: 11.5)),
+                  ),
+                  if (canReturn)
+                    OutlinedButton.icon(
+                      onPressed: () => _openReturnSheet(o),
+                      icon: const Icon(Icons.assignment_return_outlined, size: 15),
+                      label: const Text('Return', style: TextStyle(fontSize: 11.5)),
+                    ),
+                  if (canReview)
+                    OutlinedButton.icon(
+                      onPressed: () => _openReviewDialog(o),
+                      icon: const Icon(Icons.star_outline_rounded, size: 15),
+                      label: const Text('Review', style: TextStyle(fontSize: 11.5)),
+                    ),
                   if (canCancel)
                     TextButton(
-                      onPressed: () async {
-                        try {
-                          await s.cancelOrder(o.orderId);
-                          _toast('Order cancelled');
-                        } catch (e) {
-                          _toast(e.toString());
-                        }
-                      },
-                      child: const Text('Cancel', style: TextStyle(color: DZoneTheme.crimson)),
+                      onPressed: () => _openCancelDialog(o),
+                      child: const Text('Cancel', style: TextStyle(color: DZoneTheme.crimson, fontSize: 12)),
                     ),
                 ],
               ),
@@ -171,6 +185,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, idx) {
         final b = s.serviceBookings[idx];
+        final canCancel = b.status == 'searching' || b.status == 'pending' || b.status == 'accepted';
+        final hasEstimate = b.quotedEstimateAmount > 0 && !b.estimateApproved;
         return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -192,12 +208,336 @@ class _OrdersScreenState extends State<OrdersScreen> {
               Text(b.serviceTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
               const SizedBox(height: 2),
               Text('${b.category} · ${b.scheduledDate} · ${b.scheduledSlot}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+              if (b.completionOtp.isNotEmpty && b.status != 'completed' && b.status != 'cancelled')
+                Text('Completion OTP: ${b.completionOtp}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: DZoneTheme.emerald)),
               const SizedBox(height: 6),
               Text(formatINR(b.price), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              if (hasEstimate) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(10)),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text('Quote: ${formatINR(b.quotedEstimateAmount)} · ${b.quotedBreakdownNote}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      ),
+                      FilledButton(
+                        onPressed: () async {
+                          await s.approveServiceEstimate(b.bookingId);
+                          _toast('Estimate approved!');
+                        },
+                        child: const Text('Approve', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (canCancel)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () async {
+                      await s.cancelServiceBooking(b.bookingId);
+                      _toast('Booking cancelled');
+                    },
+                    child: const Text('Cancel Booking', style: TextStyle(color: DZoneTheme.crimson, fontSize: 12)),
+                  ),
+                ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildReturnsList(AppStore s) {
+    if (s.buyerReturns.isEmpty) {
+      return ListView(
+        children: const [
+          SizedBox(height: 120),
+          Center(child: Text('No return or replacement requests.', style: TextStyle(color: DZoneTheme.muted))),
+        ],
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(14),
+      itemCount: s.buyerReturns.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (_, idx) {
+        final r = s.buyerReturns[idx];
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: DZoneTheme.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('${r.type.toUpperCase()} · ${r.orderNumber}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: DZoneTheme.orange)),
+                  _StatusPill(status: r.status),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(r.productTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('${r.reasonCategory} · Refund: ${formatINR(r.refundAmount)}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+              if (r.resolutionNote.isNotEmpty)
+                Text('Update: ${r.resolutionNote}', style: const TextStyle(fontSize: 11.5, color: DZoneTheme.emerald, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openLiveTrackSheet(OrderRecord o) async {
+    OrderTrackingInfo? info;
+    String? err;
+    try {
+      info = await widget.store.api.trackOrder(o.orderNumber.isNotEmpty ? o.orderNumber : o.orderId);
+    } catch (e) {
+      err = e.toString();
+    }
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Live Tracking · ${o.orderNumber}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            if (err != null)
+              Text(err, style: const TextStyle(color: DZoneTheme.crimson))
+            else if (info != null) ...[
+              _TrackRow('Stage', info.stage.replaceAll('_', ' ').toUpperCase()),
+              if (info.trackingCode.isNotEmpty) _TrackRow('Tracking Code', info.trackingCode),
+              if (info.etaMinutes > 0) _TrackRow('ETA', '${info.etaMinutes} mins'),
+              if (info.remainingDistanceKm > 0) _TrackRow('Remaining Distance', '${info.remainingDistanceKm.toStringAsFixed(1)} km'),
+              if (info.deliveryBoyName.isNotEmpty) _TrackRow('Delivery Partner', info.deliveryBoyName),
+              if (info.courierPartner.isNotEmpty) _TrackRow('Courier Hub', '${info.courierPartner} · ${info.courierTrackingId}'),
+              if (info.deliveryNote.isNotEmpty) _TrackRow('Note', info.deliveryNote),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await widget.store.autoDetectLocation();
+                  final loc = widget.store.location;
+                  if (loc.lat != 0 || loc.lng != 0) {
+                    await widget.store.api.updateDropLocation(o.orderNumber, loc.lat, loc.lng);
+                    _toast('Drop pin updated from device GPS!');
+                  }
+                },
+                icon: const Icon(Icons.my_location_rounded, size: 16),
+                label: const Text('Update My Drop Pin via GPS'),
+              ),
+            ],
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openCancelDialog(OrderRecord o) {
+    String reason = kCancellationReasons.first;
+    final detailCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cancel Order'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: reason,
+              items: kCancellationReasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
+              onChanged: (v) => reason = v ?? reason,
+            ),
+            const SizedBox(height: 8),
+            TextField(controller: detailCtrl, decoration: const InputDecoration(labelText: 'Notes (optional)')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Keep Order')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: DZoneTheme.crimson),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              try {
+                await widget.store.cancelOrder(o, reason: reason, detail: detailCtrl.text);
+                _toast('Order cancelled');
+              } catch (e) {
+                _toast(e.toString());
+              }
+            },
+            child: const Text('Confirm Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openReturnSheet(OrderRecord o) {
+    String type = 'refund';
+    String reason = kReturnReasons.first;
+    final detailCtrl = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Return / Replace · ${o.orderNumber}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'refund', label: Text('Refund')),
+                  ButtonSegment(value: 'replacement', label: Text('Replace')),
+                ],
+                selected: {type},
+                onSelectionChanged: (v) => setSheet(() => type = v.first),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: reason,
+                items: kReturnReasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
+                onChanged: (v) => setSheet(() => reason = v ?? reason),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: detailCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Explain issue')),
+              const SizedBox(height: 12),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: DZoneTheme.crimson),
+                onPressed: () async {
+                  try {
+                    await widget.store.api.createReturnRequest({
+                      'type': type,
+                      'orderSource': 'marketplace',
+                      'orderId': o.orderId,
+                      'orderNumber': o.orderNumber,
+                      'productId': o.productId,
+                      'productTitle': o.productTitle,
+                      'productImage': o.productImage,
+                      'size': o.size,
+                      'quantity': o.quantity,
+                      'refundAmount': o.totalAmount,
+                      'sellerId': o.sellerId,
+                      'storeName': o.storeName,
+                      'buyerName': o.buyerName,
+                      'buyerPhone': o.buyerPhone,
+                      'shippingAddress': o.shippingAddress,
+                      'shippingCity': o.shippingCity,
+                      'shippingPostalCode': o.shippingPostalCode,
+                      'reasonCategory': reason,
+                      'reasonDetail': detailCtrl.text.trim(),
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    _toast('Return request submitted!');
+                    await widget.store.refreshAll();
+                  } catch (e) {
+                    _toast(e.toString());
+                  }
+                },
+                child: const Text('Submit Request'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openReviewDialog(OrderRecord o) {
+    int stars = 5;
+    final titleCtrl = TextEditingController();
+    final commentCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Write a Review'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  5,
+                  (i) => IconButton(
+                    onPressed: () => setDlg(() => stars = i + 1),
+                    icon: Icon(i < stars ? Icons.star_rounded : Icons.star_border_rounded, color: DZoneTheme.orange),
+                  ),
+                ),
+              ),
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Headline')),
+              const SizedBox(height: 8),
+              TextField(controller: commentCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Share your experience')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await widget.store.api.submitReview({
+                    'orderId': o.orderId,
+                    'orderNumber': o.orderNumber,
+                    'productId': o.productId,
+                    'productTitle': o.productTitle,
+                    'sellerId': o.sellerId,
+                    'storeName': o.storeName,
+                    'rating': stars,
+                    'title': titleCtrl.text.trim().isEmpty ? '$stars-star rating' : titleCtrl.text.trim(),
+                    'comment': commentCtrl.text.trim(),
+                    'orderOutcome': o.status == 'cancelled' ? 'cancelled' : 'delivered',
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _toast('Review submitted! Thank you.');
+                } catch (e) {
+                  _toast(e.toString());
+                }
+              },
+              child: const Text('Submit'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _TrackRow(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 130, child: Text(label, style: const TextStyle(fontSize: 12.5, color: DZoneTheme.muted))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
+        ],
+      ),
     );
   }
 }
@@ -211,10 +551,10 @@ class _StatusPill extends StatelessWidget {
     final s = status.toLowerCase();
     final Color bg;
     final Color fg;
-    if (s == 'delivered' || s == 'completed') {
+    if (s == 'delivered' || s == 'completed' || s == 'approved' || s == 'resolved') {
       bg = const Color(0xFFECFDF5);
       fg = DZoneTheme.emerald;
-    } else if (s == 'cancelled') {
+    } else if (s == 'cancelled' || s == 'rejected') {
       bg = const Color(0xFFFFF1F2);
       fg = DZoneTheme.crimson;
     } else {
@@ -224,10 +564,7 @@ class _StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-      child: Text(
-        status.replaceAll('_', ' ').toUpperCase(),
-        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: fg),
-      ),
+      child: Text(status.replaceAll('_', ' ').toUpperCase(), style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: fg)),
     );
   }
 }

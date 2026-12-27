@@ -30,6 +30,10 @@
 	<string>D-Zone uses your location to show Quick vs Normal delivery availability and nearby service specialists.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>D-Zone uses your location to show Quick vs Normal delivery availability and nearby service specialists.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>D-Zone uses your camera to capture product photos, KYC Government ID proofs, and support attachments.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>D-Zone accesses your photo library so you can upload product images, KYC Government ID proofs, and support attachments.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>https</string>

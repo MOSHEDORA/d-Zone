@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'screens/dora_agent_sheet.dart';
 import 'screens/account_screen.dart';
 import 'screens/bag_screen.dart';
 import 'screens/marketplace_screen.dart';
@@ -61,33 +62,44 @@ class _DZoneAppState extends State<DZoneApp> {
       theme: DZoneTheme.buildMaterialTheme(),
       home: !_store.initialized
           ? const _SplashScreen()
-          : Scaffold(
-              body: IndexedStack(
-                index: _tabIndex,
-                children: [
-                  MarketplaceScreen(
-                    store: _store,
-                    onOpenAccount: () => _goTo(4),
-                    onOpenBag: () => _goTo(3),
-                    onOpenServices: () => _goTo(1),
-                  ),
-                  ServicesScreen(
-                    store: _store,
-                    onOpenAccount: () => _goTo(4),
-                  ),
-                  OrdersScreen(
-                    store: _store,
-                    onOpenAccount: () => _goTo(4),
-                  ),
-                  BagScreen(
-                    store: _store,
-                    onOpenAccount: () => _goTo(4),
-                    onOrderPlaced: () => _goTo(2),
-                  ),
-                  AccountScreen(store: _store),
-                ],
-              ),
-              bottomNavigationBar: NavigationBar(
+          : Builder(
+              builder: (ctx) => Scaffold(
+                body: IndexedStack(
+                  index: _tabIndex,
+                  children: [
+                    MarketplaceScreen(
+                      store: _store,
+                      onOpenAccount: () => _goTo(4),
+                      onOpenBag: () => _goTo(3),
+                      onOpenServices: () => _goTo(1),
+                    ),
+                    ServicesScreen(
+                      store: _store,
+                      onOpenAccount: () => _goTo(4),
+                    ),
+                    OrdersScreen(
+                      store: _store,
+                      onOpenAccount: () => _goTo(4),
+                    ),
+                    BagScreen(
+                      store: _store,
+                      onOpenAccount: () => _goTo(4),
+                      onOrderPlaced: () => _goTo(2),
+                    ),
+                    AccountScreen(store: _store),
+                  ],
+                ),
+                floatingActionButton: (_tabIndex == 0 || _tabIndex == 1)
+                    ? FloatingActionButton.small(
+                        heroTag: 'dora_ai_fab',
+                        backgroundColor: DZoneTheme.topBarDark,
+                        foregroundColor: const Color(0xFFFDE68A),
+                        tooltip: 'Ask Dora AI',
+                        onPressed: () => DoraAgentSheet.show(ctx, _store),
+                        child: const Icon(Icons.auto_awesome_rounded),
+                      )
+                    : null,
+                bottomNavigationBar: NavigationBar(
                 selectedIndex: _tabIndex,
                 onDestinationSelected: _goTo,
                 destinations: [
@@ -129,6 +141,7 @@ class _DZoneAppState extends State<DZoneApp> {
                 ],
               ),
             ),
+          ),
     );
   }
 }

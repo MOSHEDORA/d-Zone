@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dzone_models.dart';
 import '../theme/dzone_theme.dart';
@@ -23,8 +24,14 @@ class AppStore extends ChangeNotifier {
   bool locatingGps = false;
   String? errorMessage;
 
+  // Auth & Role Access
   AuthUser? user;
   UserProfile? profile;
+  AccessProfile access = const AccessProfile();
+  GoogleAuthConfig googleConfig = const GoogleAuthConfig(configured: false, clientId: '');
+  PaymentConfig paymentConfig = const PaymentConfig();
+
+  // Storefront Navigation & Filters
   StorefrontSection activeSection = StorefrontSection.marketplace;
   bool isQuickDeliveryTab = true;
   bool isInstantServiceMode = true;
@@ -32,14 +39,33 @@ class AppStore extends ChangeNotifier {
   String searchQuery = '';
   String serviceSearchQuery = '';
 
+  // Buyer Catalog & Orders
   List<Product> products = [];
   List<Coupon> coupons = [];
   List<CartItem> cart = [];
   Set<String> wishlistIds = {};
+  List<ShoppingListItem> shoppingList = [];
   List<OrderRecord> orders = [];
+  List<ReturnRequest> buyerReturns = [];
   List<ServiceOffering> serviceOfferings = [];
   List<ServiceProvider> serviceProviders = [];
   List<ServiceBooking> serviceBookings = [];
+  List<SupportTicket> supportTickets = [];
+
+  // Seller & Service Supplier State
+  SellerStore? sellerStore;
+  SellerPayoutProfile? payoutProfile;
+  List<Product> sellerProducts = [];
+  List<OrderRecord> sellerOrders = [];
+  List<PayoutRecord> sellerPayouts = [];
+  List<ReturnRequest> sellerReturns = [];
+  List<CustomerReview> sellerReviews = [];
+  Map<String, SellerScore> sellerScores = {};
+  VendorKycRecord? sellerKyc;
+  VendorKycRecord? serviceSupplierKyc;
+  ServiceProvider? myServiceProvider;
+  List<ServiceAlert> serviceAlerts = [];
+  List<GeoBroadcast> vendorBroadcasts = [];
 
   GeoLocation location = const GeoLocation(
     city: '',
@@ -51,9 +77,17 @@ class AppStore extends ChangeNotifier {
   );
 
   bool get isSignedIn => user != null && (api.token?.isNotEmpty ?? false);
+  bool get isAdmin => access.isAdmin;
+  bool get isEmployee => access.isEmployee;
+  bool get isStaff => access.isAdmin || access.isEmployee;
+  bool get isSellerMode =>
+      (profile?.accountMode ?? user?.accountMode ?? 'buyer') == 'seller' || sellerStore != null;
   int get bagCount => cart.fold(0, (s, c) => s + c.quantity);
   double get bagSubtotal => cart.fold(0, (s, c) => s + c.price * c.quantity);
   int get walletPoints => profile?.loyaltyPoints ?? 50;
+
+  List<Product> get wishlistProducts =>
+      products.where((p) => wishlistIds.contains(p.productId)).toList();
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -87,10 +121,8 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
 
     await refreshAll();
-    // Silent auto-detect GPS on launch (same behavior as web app)
     unawaited(autoDetectLocation(silent: true));
 
-    // Periodic background sync so Web + Android + iPhone stay synced like Flipkart/Amazon
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       unawaited(refreshAll(silent: true));
@@ -125,25 +157,47 @@ class AppStore extends ChangeNotifier {
         api.fetchCoupons(),
         api.fetchServiceOfferings(),
         api.fetchServiceProviders(),
+        api.fetchGoogleConfig().catchError((_) => googleConfig),
+        api.fetchPaymentConfig().catchError((_) => paymentConfig),
+        api.fetchSellerScores().catchError((_) => sellerScores),
       ]);
       products = results[0] as List<Product>;
       coupons = results[1] as List<Coupon>;
       serviceOfferings = results[2] as List<ServiceOffering>;
       serviceProviders = results[3] as List<ServiceProvider>;
+      googleConfig = results[4] as GoogleAuthConfig;
+      paymentConfig = results[5] as PaymentConfig;
+      sellerScores = results[6] as Map<String, SellerScore>;
 
       if (isSignedIn) {
         final authed = await Future.wait([
           api.fetchProfile().catchError((_) => profile),
+          api.fetchAccessProfile().catchError((_) => access),
           api.fetchCart().catchError((_) => cart),
           api.fetchWishlistIds().catchError((_) => wishlistIds.toList()),
-          api.fetchOrders().catchError((_) => orders),
+          api.fetchShoppingList().catchError((_) => shoppingList),
+          api.fetchOrders(scope: 'buyer').catchError((_) => orders),
+          api.fetchReturns(scope: 'buyer').catchError((_) => buyerReturns),
           api.fetchServiceBookings().catchError((_) => serviceBookings),
+          api.fetchSupportTickets(scope: 'mine').catchError((_) => supportTickets),
+          api.fetchMyKyc().catchError((_) => (seller: sellerKyc, serviceSupplier: serviceSupplierKyc)),
+          api.fetchSellerStore(user!.uid).catchError((_) => sellerStore),
+          api.fetchMyServiceProvider().catchError((_) => myServiceProvider),
         ]);
         profile = authed[0] as UserProfile?;
-        cart = authed[1] as List<CartItem>;
-        wishlistIds = (authed[2] as List<String>).toSet();
-        orders = authed[3] as List<OrderRecord>;
-        serviceBookings = authed[4] as List<ServiceBooking>;
+        access = authed[1] as AccessProfile;
+        cart = authed[2] as List<CartItem>;
+        wishlistIds = (authed[3] as List<String>).toSet();
+        shoppingList = authed[4] as List<ShoppingListItem>;
+        orders = authed[5] as List<OrderRecord>;
+        buyerReturns = authed[6] as List<ReturnRequest>;
+        serviceBookings = authed[7] as List<ServiceBooking>;
+        supportTickets = authed[8] as List<SupportTicket>;
+        final kycPair = authed[9] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
+        sellerKyc = kycPair.seller;
+        serviceSupplierKyc = kycPair.serviceSupplier;
+        sellerStore = authed[10] as SellerStore?;
+        myServiceProvider = authed[11] as ServiceProvider?;
       }
       errorMessage = null;
     } catch (e) {
@@ -153,6 +207,56 @@ class AppStore extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  Future<void> refreshSellerWorkspace() async {
+    if (!isSignedIn) return;
+    final res = await Future.wait([
+      api.fetchSellerStore(user!.uid).catchError((_) => sellerStore),
+      api.fetchMyPayoutProfile().catchError((_) => payoutProfile),
+      api.fetchProducts(sellerId: user!.uid).catchError((_) => sellerProducts),
+      api.fetchOrders(scope: 'seller').catchError((_) => sellerOrders),
+      api.fetchPayouts(scope: 'seller').catchError((_) => sellerPayouts),
+      api.fetchReturns(scope: 'seller').catchError((_) => sellerReturns),
+      api.fetchReviews(sellerId: user!.uid).catchError((_) => sellerReviews),
+      api.fetchSellerScores().catchError((_) => sellerScores),
+      api.fetchMyKyc().catchError((_) => (seller: sellerKyc, serviceSupplier: serviceSupplierKyc)),
+      api.fetchGeoBroadcasts(scope: 'vendor').catchError((_) => vendorBroadcasts),
+    ]);
+    sellerStore = res[0] as SellerStore?;
+    payoutProfile = res[1] as SellerPayoutProfile?;
+    sellerProducts = res[2] as List<Product>;
+    sellerOrders = res[3] as List<OrderRecord>;
+    sellerPayouts = res[4] as List<PayoutRecord>;
+    sellerReturns = res[5] as List<ReturnRequest>;
+    sellerReviews = res[6] as List<CustomerReview>;
+    sellerScores = res[7] as Map<String, SellerScore>;
+    final kycPair = res[8] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
+    sellerKyc = kycPair.seller;
+    serviceSupplierKyc = kycPair.serviceSupplier;
+    vendorBroadcasts = res[9] as List<GeoBroadcast>;
+    notifyListeners();
+  }
+
+  Future<void> refreshServiceSupplierWorkspace() async {
+    if (!isSignedIn) return;
+    final res = await Future.wait([
+      api.fetchMyServiceProvider().catchError((_) => myServiceProvider),
+      api.fetchServiceOfferings().catchError((_) => serviceOfferings),
+      api.fetchServiceAlerts().catchError((_) => serviceAlerts),
+      api.fetchServiceBookings().catchError((_) => serviceBookings),
+      api.fetchMyKyc().catchError((_) => (seller: sellerKyc, serviceSupplier: serviceSupplierKyc)),
+    ]);
+    myServiceProvider = res[0] as ServiceProvider?;
+    serviceOfferings = res[1] as List<ServiceOffering>;
+    serviceAlerts = res[2] as List<ServiceAlert>;
+    serviceBookings = res[3] as List<ServiceBooking>;
+    final kycPair = res[4] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
+    sellerKyc = kycPair.seller;
+    serviceSupplierKyc = kycPair.serviceSupplier;
+    notifyListeners();
+  }
+
+  // ==================== FILTERS ====================
 
   void setSection(StorefrontSection section) {
     activeSection = section;
@@ -243,6 +347,8 @@ class AppStore extends ChangeNotifier {
     }).toList();
   }
 
+  // ==================== LOCATION ====================
+
   Future<void> autoDetectLocation({bool silent = false}) async {
     locatingGps = true;
     if (!silent) notifyListeners();
@@ -297,6 +403,8 @@ class AppStore extends ChangeNotifier {
     await prefs.setString(_kPin, loc.postalCode);
   }
 
+  // ==================== AUTH ACTIONS ====================
+
   Future<void> login(String email, String password) async {
     final (jwt, u) = await api.login(email, password);
     await _saveAuth(jwt, u);
@@ -314,6 +422,41 @@ class AppStore extends ChangeNotifier {
     await refreshAll();
   }
 
+  Future<void> signInWithGoogle() async {
+    var cfg = googleConfig;
+    if (!cfg.configured || cfg.clientId.isEmpty) {
+      cfg = await api.fetchGoogleConfig().catchError((_) => cfg);
+      googleConfig = cfg;
+    }
+    if (!cfg.configured || cfg.clientId.isEmpty) {
+      throw ApiException('Google OAuth is not configured on this server yet. Please use email & password sign-in.');
+    }
+
+    final gsi = GoogleSignIn(
+      scopes: const ['email', 'profile'],
+      serverClientId: cfg.clientId,
+    );
+    await gsi.signOut().catchError((_) => null);
+    final account = await gsi.signIn();
+    if (account == null) {
+      throw ApiException('Google sign-in cancelled.');
+    }
+    final authTokens = await account.authentication;
+    final idToken = authTokens.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw ApiException(
+        'Google did not return a verified ID token. Ensure this app\'s Android SHA-1 / iOS Client ID is added in Google Cloud Console, or sign in with your Gmail & password.',
+      );
+    }
+    final (jwt, u) = await api.signInWithGoogleIdToken(
+      idToken: idToken,
+      email: account.email,
+      displayName: account.displayName,
+    );
+    await _saveAuth(jwt, u);
+    await refreshAll();
+  }
+
   Future<void> _saveAuth(String jwt, AuthUser u) async {
     api.token = jwt;
     user = u;
@@ -324,21 +467,42 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    try {
+      await GoogleSignIn().signOut();
+    } catch (_) {}
     api.token = null;
     user = null;
     profile = null;
+    access = const AccessProfile();
     cart = [];
     wishlistIds = {};
+    shoppingList = [];
     orders = [];
+    buyerReturns = [];
     serviceBookings = [];
+    supportTickets = [];
+    sellerStore = null;
+    payoutProfile = null;
+    sellerProducts = [];
+    sellerOrders = [];
+    sellerPayouts = [];
+    sellerReturns = [];
+    sellerReviews = [];
+    sellerKyc = null;
+    serviceSupplierKyc = null;
+    myServiceProvider = null;
+    serviceAlerts = [];
+    vendorBroadcasts = [];
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kToken);
     await prefs.remove(_kUser);
     notifyListeners();
   }
 
-  Future<void> addToBag(Product product, String size) async {
-    await api.addToCart(productId: product.productId, size: size, quantity: 1);
+  // ==================== BUYER ACTIONS ====================
+
+  Future<void> addToBag(Product product, String size, {int quantity = 1}) async {
+    await api.addToCart(productId: product.productId, size: size, quantity: quantity);
     cart = await api.fetchCart();
     notifyListeners();
   }
@@ -359,6 +523,18 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> toggleShoppingList(Product product) async {
+    await api.toggleShoppingList(product);
+    shoppingList = await api.fetchShoppingList();
+    notifyListeners();
+  }
+
+  Future<void> addAllShoppingListToBag() async {
+    await api.addAllShoppingListToCart();
+    cart = await api.fetchCart();
+    notifyListeners();
+  }
+
   Future<List<OrderRecord>> placeOrder({
     required String name,
     required String phone,
@@ -367,6 +543,7 @@ class AppStore extends ChangeNotifier {
     required String postalCode,
     required String paymentMethod,
     String? couponCode,
+    bool redeemLoyaltyPoints = false,
   }) async {
     final created = await api.checkout(
       buyerName: name,
@@ -376,16 +553,33 @@ class AppStore extends ChangeNotifier {
       shippingPostalCode: postalCode,
       paymentMethod: paymentMethod,
       couponCode: couponCode,
+      redeemLoyaltyPoints: redeemLoyaltyPoints,
     );
     cart = await api.fetchCart();
-    orders = await api.fetchOrders();
+    orders = await api.fetchOrders(scope: 'buyer');
+    profile = await api.fetchProfile().catchError((_) => profile);
     notifyListeners();
     return created;
   }
 
-  Future<void> cancelOrder(String orderId) async {
-    await api.cancelOrder(orderId);
-    orders = await api.fetchOrders();
+  Future<void> cancelOrder(OrderRecord order, {String reason = 'Changed my mind', String detail = ''}) async {
+    await api.cancelOrder(order.orderId);
+    try {
+      await api.recordCancellationReason({
+        'orderId': order.orderId,
+        'orderNumber': order.orderNumber,
+        'productId': order.productId,
+        'productTitle': order.productTitle,
+        'sellerId': order.sellerId,
+        'storeName': order.storeName,
+        'buyerId': user?.uid ?? '',
+        'buyerName': profile?.displayName ?? user?.displayName ?? '',
+        'cancelledBy': 'buyer',
+        'reasonCategory': reason,
+        'reasonDetail': detail,
+      });
+    } catch (_) {}
+    orders = await api.fetchOrders(scope: 'buyer');
     notifyListeners();
   }
 
@@ -399,6 +593,7 @@ class AppStore extends ChangeNotifier {
   }) async {
     profile = await api.updateProfile(
       displayName: displayName,
+      email: user?.email ?? '',
       phone: phone,
       addressLine: addressLine,
       city: city,
@@ -411,6 +606,24 @@ class AppStore extends ChangeNotifier {
   Future<void> bookService(Map<String, dynamic> payload) async {
     await api.createServiceBooking(payload);
     serviceBookings = await api.fetchServiceBookings();
+    notifyListeners();
+  }
+
+  Future<void> cancelServiceBooking(String bookingId) async {
+    await api.cancelServiceBooking(bookingId);
+    serviceBookings = await api.fetchServiceBookings();
+    notifyListeners();
+  }
+
+  Future<void> approveServiceEstimate(String bookingId) async {
+    await api.approveServiceEstimate(bookingId);
+    serviceBookings = await api.fetchServiceBookings();
+    notifyListeners();
+  }
+
+  Future<void> refreshSupportTickets() async {
+    if (!isSignedIn) return;
+    supportTickets = await api.fetchSupportTickets(scope: 'mine');
     notifyListeners();
   }
 }

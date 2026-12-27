@@ -2,6 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import 'admin_dashboard_screen.dart';
+import 'dora_agent_sheet.dart';
+import 'employee_portal_screen.dart';
+import 'seller_studio_screen.dart';
+import 'service_supplier_screen.dart';
+import 'support_screen.dart';
+import 'wishlist_screen.dart';
 
 class AccountScreen extends StatefulWidget {
   final AppStore store;
@@ -12,19 +19,29 @@ class AccountScreen extends StatefulWidget {
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
+enum _AuthTab { signIn, register, forgot }
+
 class _AccountScreenState extends State<AccountScreen> {
-  bool _registerMode = false;
+  _AuthTab _authTab = _AuthTab.signIn;
   bool _busy = false;
+  bool _googleBusy = false;
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _resetCodeCtrl = TextEditingController();
+  final _newPassCtrl = TextEditingController();
   String _accountMode = 'buyer';
+  bool _forgotStepVerify = false;
+  String _onScreenResetCode = '';
+  String _authNotice = '';
 
   @override
   void dispose() {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
+    _resetCodeCtrl.dispose();
+    _newPassCtrl.dispose();
     super.dispose();
   }
 
@@ -35,6 +52,10 @@ class _AccountScreenState extends State<AccountScreen> {
       ..showSnackBar(
         SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating, backgroundColor: DZoneTheme.ink),
       );
+  }
+
+  void _push(Widget screen) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
   @override
@@ -49,7 +70,21 @@ class _AccountScreenState extends State<AccountScreen> {
         padding: const EdgeInsets.all(14),
         children: [
           if (!s.isSignedIn) _buildAuthCard(s) else _buildSignedInContent(s),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          // Dora AI available even before login
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFFFF1F2),
+                child: Icon(Icons.auto_awesome_rounded, color: DZoneTheme.crimson, size: 20),
+              ),
+              title: const Text('Ask Dora AI Assistant', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Smart shopping bundles, deals & service guidance'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => DoraAgentSheet.show(context, s),
+            ),
+          ),
+          const SizedBox(height: 14),
           // Server Sync Settings Card
           Container(
             padding: const EdgeInsets.all(14),
@@ -108,31 +143,129 @@ class _AccountScreenState extends State<AccountScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Sign In')),
-              ButtonSegment(value: true, label: Text('Create Account')),
+          // Native Google Login Button
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              side: const BorderSide(color: Color(0xFFDCD4C8), width: 1.2),
+              backgroundColor: Colors.white,
+              foregroundColor: DZoneTheme.ink,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: _googleBusy || _busy
+                ? null
+                : () async {
+                    setState(() {
+                      _googleBusy = true;
+                      _authNotice = '';
+                    });
+                    try {
+                      await s.signInWithGoogle();
+                      _toast('Signed in with Google & synced!');
+                    } catch (e) {
+                      setState(() => _authNotice = e.toString());
+                      _toast(e.toString());
+                    } finally {
+                      if (mounted) setState(() => _googleBusy = false);
+                    }
+                  },
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (_googleBusy)
+                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Text(
+                      'G',
+                      style: TextStyle(
+                        color: Color(0xFF4285F4),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 10),
+                Text(
+                  _googleBusy ? 'Connecting Google...' : 'Continue with Google',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          ),
+          if (_authNotice.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFCD34D)),
+              ),
+              child: Text(
+                _authNotice,
+                style: const TextStyle(fontSize: 11.5, color: Color(0xFF92400E)),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          const Row(
+            children: [
+              Expanded(child: Divider()),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: Text('OR USE EMAIL', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: DZoneTheme.muted)),
+              ),
+              Expanded(child: Divider()),
             ],
-            selected: {_registerMode},
-            onSelectionChanged: (v) => setState(() => _registerMode = v.first),
+          ),
+          const SizedBox(height: 12),
+          SegmentedButton<_AuthTab>(
+            segments: const [
+              ButtonSegment(value: _AuthTab.signIn, label: Text('Sign In', style: TextStyle(fontSize: 12))),
+              ButtonSegment(value: _AuthTab.register, label: Text('Sign Up', style: TextStyle(fontSize: 12))),
+              ButtonSegment(value: _AuthTab.forgot, label: Text('Reset', style: TextStyle(fontSize: 12))),
+            ],
+            selected: {_authTab},
+            onSelectionChanged: (v) => setState(() {
+              _authTab = v.first;
+              _authNotice = '';
+              if (_authTab != _AuthTab.forgot) {
+                _forgotStepVerify = false;
+                _onScreenResetCode = '';
+              }
+            }),
           ),
           const SizedBox(height: 14),
-          if (_registerMode) ...[
+
+          if (_authTab == _AuthTab.register) ...[
             TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Full Name')),
             const SizedBox(height: 10),
           ],
+
           TextField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'Email Address'),
+            decoration: const InputDecoration(labelText: 'Email / Gmail Address'),
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _passCtrl,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Password'),
-          ),
-          if (_registerMode) ...[
+
+          if (_authTab != _AuthTab.forgot) ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _passCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+          ],
+
+          if (_authTab == _AuthTab.register) ...[
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: _accountMode,
@@ -146,6 +279,37 @@ class _AccountScreenState extends State<AccountScreen> {
               },
             ),
           ],
+
+          if (_authTab == _AuthTab.forgot && _forgotStepVerify) ...[
+            if (_onScreenResetCode.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: DZoneTheme.emerald),
+                ),
+                child: Text(
+                  'Your 6-digit verification code: $_onScreenResetCode',
+                  style: const TextStyle(fontWeight: FontWeight.w800, color: DZoneTheme.emerald),
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              controller: _resetCodeCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: '6-digit Reset Code'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _newPassCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'New Password (min 6 chars)'),
+            ),
+          ],
+
           const SizedBox(height: 16),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -153,33 +317,80 @@ class _AccountScreenState extends State<AccountScreen> {
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
-            onPressed: _busy
-                ? null
-                : () async {
-                    setState(() => _busy = true);
-                    try {
-                      if (_registerMode) {
-                        await s.register(_emailCtrl.text, _passCtrl.text, _nameCtrl.text, _accountMode);
-                        _toast('Account created & synced!');
-                      } else {
-                        await s.login(_emailCtrl.text, _passCtrl.text);
-                        _toast('Signed in & synced!');
-                      }
-                    } catch (e) {
-                      _toast(e.toString());
-                    } finally {
-                      if (mounted) setState(() => _busy = false);
-                    }
-                  },
-            child: Text(_busy ? 'Please wait...' : (_registerMode ? 'Create Account' : 'Sign In')),
+            onPressed: _busy ? null : () => _submitAuth(s),
+            child: Text(
+              _busy
+                  ? 'Please wait...'
+                  : _authTab == _AuthTab.register
+                      ? 'Create Account'
+                      : _authTab == _AuthTab.forgot
+                          ? (_forgotStepVerify ? 'Update Password' : 'Send Reset Code')
+                          : 'Sign In',
+            ),
           ),
         ],
       ),
     );
   }
 
+  Future<void> _submitAuth(AppStore s) async {
+    setState(() {
+      _busy = true;
+      _authNotice = '';
+    });
+    try {
+      if (_authTab == _AuthTab.register) {
+        await s.register(_emailCtrl.text, _passCtrl.text, _nameCtrl.text, _accountMode);
+        _toast('Account created & synced!');
+        if (_accountMode == 'seller' && mounted) {
+          _push(SellerStudioScreen(store: s));
+        }
+      } else if (_authTab == _AuthTab.signIn) {
+        await s.login(_emailCtrl.text, _passCtrl.text);
+        _toast('Signed in & synced!');
+      } else {
+        if (!_forgotStepVerify) {
+          final res = await s.api.requestPasswordReset(_emailCtrl.text);
+          setState(() {
+            _forgotStepVerify = true;
+            _onScreenResetCode = res.verificationCode;
+            _authNotice = res.message;
+          });
+          _toast('Reset code generated!');
+        } else {
+          final msg = await s.api.confirmPasswordReset(
+            email: _emailCtrl.text,
+            code: _resetCodeCtrl.text,
+            newPassword: _newPassCtrl.text,
+          );
+          setState(() {
+            _authTab = _AuthTab.signIn;
+            _forgotStepVerify = false;
+            _onScreenResetCode = '';
+            _resetCodeCtrl.clear();
+            _newPassCtrl.clear();
+            _authNotice = msg;
+          });
+          _toast(msg);
+        }
+      }
+    } catch (e) {
+      setState(() => _authNotice = e.toString());
+      _toast(e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _buildSignedInContent(AppStore s) {
     final name = s.profile?.displayName.isNotEmpty == true ? s.profile!.displayName : (s.user?.displayName ?? 'Member');
+    final roleLabel = s.isAdmin
+        ? 'ADMIN'
+        : s.isEmployee
+            ? 'EMPLOYEE'
+            : s.isSellerMode
+                ? 'SELLER'
+                : 'BUYER';
     return Column(
       children: [
         // Branded Profile + Wallet Card
@@ -197,7 +408,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 radius: 26,
                 backgroundColor: const Color(0xFFF6D8E0),
                 child: Text(
-                  name.substring(0, 1).toUpperCase(),
+                  name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'D',
                   style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: DZoneTheme.crimson),
                 ),
               ),
@@ -206,7 +417,19 @@ class _AccountScreenState extends State<AccountScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8)),
+                          child: Text(roleLabel, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
                     Text(s.user?.email ?? '', style: const TextStyle(color: Color(0xFFF6D8E0), fontSize: 12)),
                     const SizedBox(height: 6),
                     Container(
@@ -227,6 +450,75 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
         ),
         const SizedBox(height: 12),
+
+        // Native Feature Workspaces Hub
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.favorite_outline_rounded, color: DZoneTheme.crimson),
+                title: Text('Wishlist & Monthly List (${s.wishlistIds.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Saved items & repeat grocery staples'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _push(WishlistScreen(store: s)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.storefront_outlined, color: DZoneTheme.sapphire),
+                title: const Text('Seller Studio', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  s.sellerKyc == null
+                      ? 'Inventory, AI URL import, Orders, Payouts & KYC'
+                      : 'KYC: ${s.sellerKyc!.status.replaceAll('_', ' ').toUpperCase()} · Tap to manage store',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _push(SellerStudioScreen(store: s)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.handyman_outlined, color: DZoneTheme.emerald),
+                title: const Text('Service Pro Studio', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  s.myServiceProvider == null
+                      ? 'Offer services, accept nearby jobs & quote estimates'
+                      : '${s.myServiceProvider!.isOnline ? "ONLINE" : "OFFLINE"} · ${s.myServiceProvider!.businessName}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _push(ServiceSupplierScreen(store: s)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.support_agent_outlined, color: DZoneTheme.orange),
+                title: Text('Customer Support (${s.supportTickets.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Tickets, photo slips, chat & assisted orders'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _push(SupportScreen(store: s)),
+              ),
+              if (s.isStaff) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.local_shipping_outlined, color: DZoneTheme.sapphire),
+                  title: const Text('Employee Operations Portal', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Support queue, rider GPS dispatch & radar'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _push(EmployeePortalScreen(store: s)),
+                ),
+              ],
+              if (s.isAdmin) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.admin_panel_settings_outlined, color: DZoneTheme.crimson),
+                  title: const Text('Admin Dashboard', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('GMV, KYC approvals, catalog & payouts'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _push(AdminDashboardScreen(store: s)),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
         Card(
           child: Column(
             children: [
@@ -251,16 +543,6 @@ class _AccountScreenState extends State<AccountScreen> {
                 onTap: () async {
                   await s.autoDetectLocation();
                   _toast('Location updated: ${s.location.displayLabel}');
-                },
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.storefront_outlined, color: DZoneTheme.sapphire),
-                title: const Text('Seller & Service Supplier Studio', style: TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: const Text('Manage inventory, KYC proofs & live dispatch'),
-                trailing: const Icon(Icons.open_in_new, size: 18),
-                onTap: () async {
-                  await launchUrl(Uri.parse(s.api.baseUrl), mode: LaunchMode.externalApplication);
                 },
               ),
               const Divider(height: 1),
