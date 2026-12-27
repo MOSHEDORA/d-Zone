@@ -1,0 +1,569 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../models/dzone_models.dart';
+import '../services/app_store.dart';
+import '../theme/dzone_theme.dart';
+
+class ServicesScreen extends StatefulWidget {
+  final AppStore store;
+  final VoidCallback onOpenAccount;
+
+  const ServicesScreen({
+    super.key,
+    required this.store,
+    required this.onOpenAccount,
+  });
+
+  @override
+  State<ServicesScreen> createState() => _ServicesScreenState();
+}
+
+class _ServicesScreenState extends State<ServicesScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _selectedCategory = 'All';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating, backgroundColor: DZoneTheme.ink),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.store;
+    const p = DZoneTheme.servicesPalette;
+    final cats = <String>{
+      'All',
+      ...s.serviceOfferings.map((o) => o.category),
+      ...s.serviceProviders.expand((pr) => pr.categories),
+    }.toList();
+
+    final q = s.serviceSearchQuery.trim().toLowerCase();
+    final offerings = s.serviceOfferings.where((o) {
+      if (_selectedCategory != 'All' && o.category != _selectedCategory) return false;
+      if (q.isNotEmpty) {
+        final hay = '${o.title} ${o.category} ${o.businessName} ${o.city} ${o.description}'.toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: p.topBarBg),
+      child: Scaffold(
+        backgroundColor: DZoneTheme.cream,
+        body: RefreshIndicator(
+          color: p.accent,
+          onRefresh: () => s.refreshAll(),
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+            slivers: [
+              // Sapphire Folder Tabs (Instant vs Scheduled)
+              SliverToBoxAdapter(
+                child: Container(
+                  color: p.topBarBg,
+                  padding: EdgeInsets.only(
+                    top: MediaQuery.paddingOf(context).top + 8,
+                    left: 12,
+                    right: 12,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: _SrvFolderTab(
+                          label: 'Instant · 15-30m',
+                          icon: Icons.bolt_rounded,
+                          active: s.isInstantServiceMode,
+                          onTap: () => s.setInstantServiceMode(true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _SrvFolderTab(
+                          label: 'Scheduled Slot',
+                          icon: Icons.schedule_rounded,
+                          active: !s.isInstantServiceMode,
+                          onTap: () => s.setInstantServiceMode(false),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Sapphire Gradient Canvas
+              SliverToBoxAdapter(
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: p.canvasColors,
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'D-ZONE SERVICES',
+                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: DZoneTheme.sapphire),
+                                ),
+                                Text(
+                                  s.location.displayLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
+                                ),
+                                Text(
+                                  '${s.serviceProviders.length} pros online · ${s.serviceOfferings.length} packages',
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: widget.onOpenAccount,
+                            child: Container(
+                              width: 42,
+                              height: 42,
+                              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                              child: const Icon(Icons.person_outline, color: DZoneTheme.sapphire),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(28),
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 10)],
+                        ),
+                        child: TextField(
+                          controller: _searchCtrl,
+                          onChanged: s.setServiceSearchQuery,
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            hintText: 'AC repair, electrician, plumber, salon...',
+                            prefixIcon: const Icon(Icons.search_rounded, color: DZoneTheme.sapphire),
+                            suffixIcon: s.serviceSearchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close, size: 18),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      s.setServiceSearchQuery('');
+                                    },
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 36,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: cats.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 6),
+                          itemBuilder: (_, idx) {
+                            final cat = cats[idx];
+                            final active = _selectedCategory == cat;
+                            return ChoiceChip(
+                              label: Text(cat, style: const TextStyle(fontSize: 11.5)),
+                              selected: active,
+                              selectedColor: DZoneTheme.sapphire,
+                              backgroundColor: Colors.white.withValues(alpha: 0.92),
+                              side: BorderSide.none,
+                              labelStyle: TextStyle(
+                                color: active ? Colors.white : DZoneTheme.ink,
+                                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                              ),
+                              onSelected: (_) => setState(() => _selectedCategory = cat),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Online Specialists Horizontal Row
+              if (s.serviceProviders.isNotEmpty) ...[
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(14, 14, 14, 8),
+                    child: Text(
+                      'Verified Pros Online Now',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 108,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      itemCount: s.serviceProviders.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (_, idx) {
+                        final pr = s.serviceProviders[idx];
+                        return Container(
+                          width: 225,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFDBEAFE)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.verified_rounded, size: 16, color: DZoneTheme.sapphire),
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      pr.businessName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                '${pr.areaName.isNotEmpty ? '${pr.areaName}, ' : ''}${pr.city} · ${pr.experienceYears}y exp',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11, color: DZoneTheme.muted),
+                              ),
+                              Text(
+                                '${pr.completedJobs} jobs done · ${pr.isOnline ? 'Online' : 'Offline'}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: pr.isOnline ? DZoneTheme.emerald : DZoneTheme.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+
+              // Packages Header
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
+                  child: Text(
+                    'Service Packages (${offerings.length})',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
+                  ),
+                ),
+              ),
+
+              if (offerings.isEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text(
+                        'No service packages match this filter. Pull down to refresh.',
+                        style: TextStyle(color: DZoneTheme.muted),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                  sliver: SliverList.separated(
+                    itemCount: offerings.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
+                    itemBuilder: (_, idx) {
+                      final svc = offerings[idx];
+                      return Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    svc.category,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: DZoneTheme.sapphire,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${svc.durationMins} mins',
+                                  style: const TextStyle(fontSize: 11, color: DZoneTheme.muted),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              svc.title,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
+                            ),
+                            if (svc.description.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                svc.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: DZoneTheme.muted),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            Text(
+                              '${svc.businessName} · ${svc.city}${svc.warrantyDays > 0 ? ' · ${svc.warrantyDays}-day warranty' : ''}',
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF475569)),
+                            ),
+                            const Divider(height: 18),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    Text(
+                                      formatINR(svc.price),
+                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                                    ),
+                                    if (svc.mrp > svc.price) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        formatINR(svc.mrp),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: DZoneTheme.muted,
+                                          decoration: TextDecoration.lineThrough,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: DZoneTheme.sapphire,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  ),
+                                  onPressed: () => _openBookingSheet(svc),
+                                  child: const Text('Book Now', style: TextStyle(fontWeight: FontWeight.w700)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openBookingSheet(ServiceOffering svc) {
+    final s = widget.store;
+    if (!s.isSignedIn) {
+      _toast('Sign in to book a service specialist');
+      widget.onOpenAccount();
+      return;
+    }
+    final nameCtrl = TextEditingController(text: s.profile?.displayName ?? s.user?.displayName ?? '');
+    final phoneCtrl = TextEditingController(text: s.profile?.phone ?? '');
+    final addrCtrl = TextEditingController(text: s.profile?.addressLine ?? s.location.areaName);
+    final cityCtrl = TextEditingController(text: s.location.city.isNotEmpty ? s.location.city : (s.profile?.city ?? ''));
+    final pinCtrl = TextEditingController(
+      text: s.location.postalCode.isNotEmpty ? s.location.postalCode : (s.profile?.postalCode ?? ''),
+    );
+    var slot = s.isInstantServiceMode ? 'Instant (15-30 Mins)' : 'Today 4:00 PM - 6:00 PM';
+    var submitting = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Book ${svc.title}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text('${svc.businessName} · ${formatINR(svc.price)}', style: const TextStyle(color: DZoneTheme.sapphire, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Your Name')),
+                const SizedBox(height: 8),
+                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number')),
+                const SizedBox(height: 8),
+                TextField(controller: addrCtrl, decoration: const InputDecoration(labelText: 'Service Address')),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: cityCtrl, decoration: const InputDecoration(labelText: 'City'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: pinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN Code'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: slot,
+                  decoration: const InputDecoration(labelText: 'Time Slot'),
+                  items: const [
+                    DropdownMenuItem(value: 'Instant (15-30 Mins)', child: Text('Instant (15-30 Mins)')),
+                    DropdownMenuItem(value: 'Today 4:00 PM - 6:00 PM', child: Text('Today 4:00 PM - 6:00 PM')),
+                    DropdownMenuItem(value: 'Tomorrow 10:00 AM - 12:00 PM', child: Text('Tomorrow 10:00 AM - 12:00 PM')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setSheet(() => slot = v);
+                  },
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: DZoneTheme.sapphire,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          setSheet(() => submitting = true);
+                          try {
+                            final now = DateTime.now();
+                            final date = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+                            await s.bookService({
+                              'buyerName': nameCtrl.text.trim(),
+                              'buyerPhone': phoneCtrl.text.trim(),
+                              'serviceAddress': addrCtrl.text.trim(),
+                              'city': cityCtrl.text.trim(),
+                              'postalCode': pinCtrl.text.trim(),
+                              'category': svc.category,
+                              'serviceTitle': svc.title,
+                              'packageId': svc.offeringId,
+                              'offeringProviderId': svc.providerId,
+                              'durationMins': svc.durationMins,
+                              'price': svc.price,
+                              'paymentMethod': 'COD',
+                              'scheduledDate': date,
+                              'scheduledSlot': slot,
+                            });
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            _toast('Service booked! Track it under Orders.');
+                          } catch (e) {
+                            _toast(e.toString());
+                          } finally {
+                            if (ctx.mounted) setSheet(() => submitting = false);
+                          }
+                        },
+                  child: Text(submitting ? 'Booking...' : 'Confirm Booking · ${formatINR(svc.price)}'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SrvFolderTab extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _SrvFolderTab({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: active ? 44 : 38,
+        margin: EdgeInsets.only(bottom: active ? 0 : 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFFDBEAFE) : Colors.white.withValues(alpha: 0.92),
+          borderRadius: active
+              ? const BorderRadius.vertical(top: Radius.circular(16))
+              : BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: active ? DZoneTheme.sapphire : DZoneTheme.ink),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: active ? 13 : 12,
+                  fontWeight: FontWeight.w800,
+                  color: active ? DZoneTheme.sapphire : DZoneTheme.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

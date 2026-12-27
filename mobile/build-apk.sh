@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ANDROID_DIR="$SCRIPT_DIR/android"
+APP_DIR="$SCRIPT_DIR/dzone_app"
 KEYSTORE_DIR="$SCRIPT_DIR/keystore"
 OUT_DIR="$SCRIPT_DIR/apk"
 KEYSTORE_FILE="$KEYSTORE_DIR/dzone-release.jks"
@@ -17,8 +17,7 @@ fi
 
 mkdir -p "$KEYSTORE_DIR" "$OUT_DIR"
 
-# Generate a local signing keystore if one does not exist (gitignored).
-# Users replacing it with their own Play Store keystore can drop it into mobile/keystore/.
+# Generate a local release signing keystore if one does not exist (gitignored).
 if [ ! -f "$KEYSTORE_FILE" ] || [ ! -f "$SIGNING_PROPS" ]; then
   echo "Generating local release keystore at $KEYSTORE_FILE ..."
   PASS="${DZONE_KEYSTORE_PASSWORD:-dzone2026android}"
@@ -41,15 +40,14 @@ keyPassword=$PASS
 EOF
 fi
 
-echo "sdk.dir=$ANDROID_HOME" > "$ANDROID_DIR/local.properties"
-
-echo "Building signed release APK..."
+echo "Building TRUE native Flutter Android release APK..."
 (
-  cd "$ANDROID_DIR"
-  gradle --no-daemon assembleRelease
+  cd "$APP_DIR"
+  flutter pub get
+  flutter build apk --release
 )
 
-BUILT_APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
+BUILT_APK="$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"
 TARGET_APK="$OUT_DIR/D-Zone-Marketplace.apk"
 
 cp -f "$BUILT_APK" "$TARGET_APK"
@@ -61,4 +59,4 @@ if [ -n "$APKSIGNER" ]; then
 fi
 
 ls -lh "$TARGET_APK"
-echo "APK_BUILD_OK: $TARGET_APK"
+echo "NATIVE_APK_BUILD_OK: $TARGET_APK"

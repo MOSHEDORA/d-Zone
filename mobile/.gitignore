@@ -1,13 +1,19 @@
-# Gradle & Android Studio build artifacts (keep source + final APK in mobile/apk/)
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
-android/.idea/
-android/*.iml
-android/app/*.iml
-
 # Local signing keystores (never commit private signing keys)
 keystore/*.jks
 keystore/*.keystore
 keystore/*.properties
+
+# Flutter & build caches inside mobile/dzone_app/
+dzone_app/.dart_tool/
+dzone_app/build/
+dzone_app/.packages
+dzone_app/.flutter-plugins
+dzone_app/.flutter-plugins-dependencies
+dzone_app/android/.gradle/
+dzone_app/android/local.properties
+dzone_app/android/app/debug/
+dzone_app/android/app/profile/
+dzone_app/android/app/release/
+dzone_app/ios/Pods/
+dzone_app/ios/.symlinks/
+dzone_app/ios/Flutter/ephemeral/
