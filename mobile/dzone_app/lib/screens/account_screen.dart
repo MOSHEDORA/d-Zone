@@ -54,8 +54,11 @@ class _AccountScreenState extends State<AccountScreen> {
       );
   }
 
-  void _push(Widget screen) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+  Future<void> _push(Widget screen, {bool refreshOnPop = false}) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    if (refreshOnPop && mounted) {
+      await widget.store.refreshAll(silent: true);
+    }
   }
 
   @override
@@ -468,23 +471,47 @@ class _AccountScreenState extends State<AccountScreen> {
                 title: const Text('Seller Studio', style: TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(
                   s.sellerKyc == null
-                      ? 'Inventory, AI URL import, Orders, Payouts & KYC'
-                      : 'KYC: ${s.sellerKyc!.status.replaceAll('_', ' ').toUpperCase()} · Tap to manage store',
+                      ? 'KYC required before selling · Tap to submit proof'
+                      : s.sellerKyc!.isVerified
+                          ? 'KYC VERIFIED · Manage inventory, orders & payouts'
+                          : s.sellerKyc!.isPending
+                              ? 'WAITING FOR ADMIN APPROVAL · KYC under review'
+                              : 'ACTION REQUIRED · KYC rejected, resubmit proof',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: s.sellerKyc?.isVerified == true
+                        ? DZoneTheme.emerald
+                        : s.sellerKyc?.isPending == true
+                            ? const Color(0xFFB45309)
+                            : DZoneTheme.crimson,
+                  ),
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => _push(SellerStudioScreen(store: s)),
+                onTap: () => _push(SellerStudioScreen(store: s), refreshOnPop: true),
               ),
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.handyman_outlined, color: DZoneTheme.emerald),
                 title: const Text('Service Pro Studio', style: TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(
-                  s.myServiceProvider == null
-                      ? 'Offer services, accept nearby jobs & quote estimates'
-                      : '${s.myServiceProvider!.isOnline ? "ONLINE" : "OFFLINE"} · ${s.myServiceProvider!.businessName}',
+                  s.serviceSupplierKyc == null
+                      ? 'KYC required before going online · Tap to submit proof'
+                      : s.serviceSupplierKyc!.isVerified
+                          ? '${s.myServiceProvider?.isOnline == true ? "ONLINE" : "OFFLINE"} · KYC VERIFIED'
+                          : s.serviceSupplierKyc!.isPending
+                              ? 'WAITING FOR ADMIN APPROVAL · KYC under review'
+                              : 'ACTION REQUIRED · KYC rejected, resubmit proof',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: s.serviceSupplierKyc?.isVerified == true
+                        ? DZoneTheme.emerald
+                        : s.serviceSupplierKyc?.isPending == true
+                            ? const Color(0xFFB45309)
+                            : DZoneTheme.crimson,
+                  ),
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => _push(ServiceSupplierScreen(store: s)),
+                onTap: () => _push(ServiceSupplierScreen(store: s), refreshOnPop: true),
               ),
               const Divider(height: 1),
               ListTile(
@@ -511,7 +538,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   title: const Text('Admin Dashboard', style: TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: const Text('GMV, KYC approvals, catalog & payouts'),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _push(AdminDashboardScreen(store: s)),
+                  onTap: () => _push(AdminDashboardScreen(store: s), refreshOnPop: true),
                 ),
               ],
             ],

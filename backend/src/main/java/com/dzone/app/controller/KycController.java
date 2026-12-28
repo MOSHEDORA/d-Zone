@@ -8,6 +8,7 @@ import com.dzone.app.repository.SellerPayoutAccountRepository;
 import com.dzone.app.repository.ServiceProviderRepository;
 import com.dzone.app.repository.VendorKycDocumentRepository;
 import com.dzone.app.repository.VendorKycRepository;
+import com.dzone.app.repository.VendorLocationRepository;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
 import com.dzone.app.service.RealtimeEventService;
@@ -30,6 +31,7 @@ public class KycController {
     private final VendorKycDocumentRepository docRepo;
     private final ServiceProviderRepository spRepo;
     private final SellerPayoutAccountRepository payoutRepo;
+    private final VendorLocationRepository vendorLocationRepo;
     private final RealtimeEventService sse;
 
     public KycController(
@@ -38,6 +40,7 @@ public class KycController {
             VendorKycDocumentRepository docRepo,
             ServiceProviderRepository spRepo,
             SellerPayoutAccountRepository payoutRepo,
+            VendorLocationRepository vendorLocationRepo,
             RealtimeEventService sse
     ) {
         this.authHelper = authHelper;
@@ -45,6 +48,7 @@ public class KycController {
         this.docRepo = docRepo;
         this.spRepo = spRepo;
         this.payoutRepo = payoutRepo;
+        this.vendorLocationRepo = vendorLocationRepo;
         this.sse = sse;
     }
 
@@ -99,7 +103,10 @@ public class KycController {
         rec.setSubmittedAt(Instant.now());
 
         VendorKycEntity saved = kycRepo.save(rec);
+        setVendorOffline(p.uid(), vendorRole);
         sse.publish("kyc", null);
+        sse.publish("admin", null);
+        sse.publish("geo", null);
         return Map.of("ok", true, "record", saved);
     }
 
@@ -170,8 +177,32 @@ public class KycController {
         rec.setReviewedByEmail(p.email());
         rec.setReviewedAt(Instant.now());
         VendorKycEntity saved = kycRepo.save(rec);
+        if ("rejected".equals(decision)) {
+            setVendorOffline(rec.getUserId(), rec.getVendorRole());
+        }
         sse.publish("kyc", rec.getUserId());
+        sse.publish("admin", null);
+        sse.publish("seller".equals(rec.getVendorRole()) ? "seller" : "services", rec.getUserId());
+        sse.publish("geo", null);
         return Map.of("ok", true, "record", saved);
+    }
+
+    private void setVendorOffline(String userId, String vendorRole) {
+        String locType = "service_supplier".equals(vendorRole) ? "service_provider" : "seller";
+        vendorLocationRepo.findByVendorIdAndVendorType(userId, locType).ifPresent(loc -> {
+            if (loc.getIsOnline()) {
+                loc.setIsOnline(false);
+                vendorLocationRepo.save(loc);
+            }
+        });
+        if ("service_supplier".equals(vendorRole)) {
+            spRepo.findById(userId).ifPresent(sp -> {
+                if (sp.getIsOnline()) {
+                    sp.setIsOnline(false);
+                    spRepo.save(sp);
+                }
+            });
+        }
     }
 
     private String mask(String raw) {

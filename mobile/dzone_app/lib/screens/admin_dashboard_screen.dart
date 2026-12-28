@@ -41,7 +41,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         api.fetchAllKycSubmissions().catchError((_) => <VendorKycRecord>[]),
       ]);
       _overview = res[0] as AdminOverview;
-      _kycList = res[1] as List<VendorKycRecord>;
+      final kycRaw = res[1] as List<VendorKycRecord>;
+      kycRaw.sort((a, b) {
+        if (a.isPending && !b.isPending) return -1;
+        if (!a.isPending && b.isPending) return 1;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
+      _kycList = kycRaw;
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -63,6 +69,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       appBar: AppBar(
         title: const Text('Admin Dashboard', style: TextStyle(fontWeight: FontWeight.w800)),
         backgroundColor: DZoneTheme.topBarDark,
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabs,
           indicatorColor: DZoneTheme.gold,
@@ -99,6 +112,33 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
+          if (pendingKyc > 0)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_user_outlined, color: Color(0xFFB45309)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '$pendingKyc partner KYC request(s) waiting for your approval.',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45309)),
+                    onPressed: () => _tabs.animateTo(1),
+                    child: const Text('Review', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+            ),
           GridView.count(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -279,14 +319,49 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(k.vendorRole.replaceAll('_', ' ').toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
-                    Text(k.status.replaceAll('_', ' ').toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: k.isVerified
+                            ? const Color(0xFFECFDF5)
+                            : k.isPending
+                                ? const Color(0xFFFFFBEB)
+                                : const Color(0xFFFFF1F2),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        k.status.replaceAll('_', ' ').toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: k.isVerified
+                              ? DZoneTheme.emerald
+                              : k.isPending
+                                  ? const Color(0xFFB45309)
+                                  : DZoneTheme.crimson,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 4),
                 Text(k.businessName.isEmpty ? k.legalName : k.businessName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
                 Text('${k.legalName} · ${k.userEmail}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
                 Text('${k.proofType}: ${k.proofNumberMasked}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                 if (k.secondaryProofType.isNotEmpty)
                   Text('Secondary: ${k.secondaryProofType} (${k.secondaryProofNumberMasked})', style: const TextStyle(fontSize: 11.5, color: DZoneTheme.muted)),
+                if (k.reviewNote.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Note: ${k.reviewNote}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: k.isRejected ? DZoneTheme.crimson : DZoneTheme.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,

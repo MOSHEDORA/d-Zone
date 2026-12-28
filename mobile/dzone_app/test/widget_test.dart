@@ -1,6 +1,8 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dzone_app/models/dzone_models.dart';
 import 'package:dzone_app/theme/dzone_theme.dart';
+import 'package:dzone_app/widgets/partner_approval_gate.dart';
 
 void main() {
   test('formatINR formats Indian rupee grouping accurately', () {
@@ -138,5 +140,62 @@ void main() {
     expect(draft.fetchedImageDataUrls.length, 1);
     expect(draft.fetchedImageDataUrls.first, 'data:image/jpeg;base64,AAAA');
     expect(draft.attributes['fssaiLicense'], '12345');
+  });
+
+  testWidgets('PartnerApprovalGate renders locked states for seller onboarding', (tester) async {
+    Future<void> pumpGate({
+      required bool hasProfile,
+      VendorKycRecord? kyc,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PartnerApprovalGate(
+              vendorRole: 'seller',
+              hasProfile: hasProfile,
+              businessName: 'Demo Store',
+              subtitle: 'Bengaluru 560001',
+              kycRecord: kyc,
+              onRefresh: () async {},
+              onEditProfile: () {},
+              onUploadKyc: () {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    await pumpGate(hasProfile: false);
+    expect(find.text('Set up your Seller Store'), findsOneWidget);
+    expect(find.text('Step 1: Set Up Store Details'), findsOneWidget);
+
+    await pumpGate(
+      hasProfile: true,
+      kyc: VendorKycRecord.fromJson({
+        'kycId': 'k1',
+        'userId': 'u1',
+        'vendorRole': 'seller',
+        'proofType': 'Aadhaar Card',
+        'proofNumberMasked': 'XXXX1234',
+        'status': 'pending_review',
+      }),
+    );
+    expect(find.text('Access is waiting for Admin approval'), findsOneWidget);
+    expect(find.text('Check Approval Status'), findsOneWidget);
+
+    await pumpGate(
+      hasProfile: true,
+      kyc: VendorKycRecord.fromJson({
+        'kycId': 'k1',
+        'userId': 'u1',
+        'vendorRole': 'seller',
+        'proofType': 'PAN Card',
+        'proofNumberMasked': 'ABCDE****F',
+        'status': 'rejected',
+        'reviewNote': 'Photo is blurry, please re-upload.',
+      }),
+    );
+    expect(find.text('Photo is blurry, please re-upload.'), findsOneWidget);
+    expect(find.text('Re-upload Government Proof (KYC)'), findsOneWidget);
   });
 }

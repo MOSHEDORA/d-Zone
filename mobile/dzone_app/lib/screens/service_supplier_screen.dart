@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../services/media_helper.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/dzone_image.dart';
+import '../widgets/partner_approval_gate.dart';
 
 class ServiceSupplierScreen extends StatefulWidget {
   final AppStore store;
@@ -16,7 +19,11 @@ class ServiceSupplierScreen extends StatefulWidget {
 class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
+  Timer? _approvalPollTimer;
   bool _loading = true;
+
+  bool get _isApproved =>
+      widget.store.myServiceProvider != null && widget.store.serviceSupplierKyc?.isVerified == true;
 
   @override
   void initState() {
@@ -27,8 +34,29 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
 
   @override
   void dispose() {
+    _approvalPollTimer?.cancel();
     _tabs.dispose();
     super.dispose();
+  }
+
+  void _syncApprovalPoll() {
+    if (_isApproved) {
+      _approvalPollTimer?.cancel();
+      _approvalPollTimer = null;
+      return;
+    }
+    _approvalPollTimer ??= Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (!mounted) return;
+      final wasApproved = _isApproved;
+      await widget.store.refreshServiceSupplierWorkspace();
+      if (!mounted) return;
+      setState(() {});
+      if (!wasApproved && _isApproved) {
+        _approvalPollTimer?.cancel();
+        _approvalPollTimer = null;
+        _toast('Approved by Admin! Your Service Pro Studio is now unlocked.');
+      }
+    });
   }
 
   Future<void> _load() async {
@@ -36,7 +64,10 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
     try {
       await widget.store.refreshServiceSupplierWorkspace();
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        _syncApprovalPoll();
+      }
     }
   }
 
@@ -53,6 +84,7 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
   Widget build(BuildContext context) {
     final s = widget.store;
     final pr = s.myServiceProvider;
+    final approved = _isApproved;
     final myOfferings = s.serviceOfferings
         .where((o) => o.providerId == (pr?.providerId ?? s.user?.uid))
         .toList();
@@ -61,37 +93,68 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
       appBar: AppBar(
         title: const Text('Service Pro Studio', style: TextStyle(fontWeight: FontWeight.w800)),
         backgroundColor: DZoneTheme.servicesPalette.topBarBg,
-        bottom: TabBar(
-          controller: _tabs,
-          indicatorColor: const Color(0xFF93C5FD),
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          tabs: const [
-            Tab(text: 'Profile & KYC'),
-            Tab(text: 'Packages'),
-            Tab(text: 'Jobs & Alerts'),
-          ],
-        ),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+        bottom: approved
+            ? TabBar(
+                controller: _tabs,
+                indicatorColor: const Color(0xFF93C5FD),
+                labelColor: Colors.white,
+                unselectedLabelColor: Colors.white70,
+                tabs: const [
+                  Tab(text: 'Profile & KYC'),
+                  Tab(text: 'Packages'),
+                  Tab(text: 'Jobs & Alerts'),
+                ],
+              )
+            : null,
       ),
-      floatingActionButton: pr != null
+      floatingActionButton: approved
           ? FloatingActionButton.extended(
               backgroundColor: DZoneTheme.sapphire,
               foregroundColor: Colors.white,
-              onPressed: _openAddOfferingSheet,
+              onPressed: () => _openAddOfferingSheet(),
               icon: const Icon(Icons.add_task_rounded),
               label: const Text('Add Package', style: TextStyle(fontWeight: FontWeight.w700)),
             )
           : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: DZoneTheme.sapphire))
-          : TabBarView(
-              controller: _tabs,
-              children: [
-                _buildProfileTab(s, pr),
-                _buildPackagesTab(s, myOfferings),
-                _buildJobsTab(s),
-              ],
-            ),
+          : !approved
+              ? PartnerApprovalGate(
+                  vendorRole: 'service_supplier',
+                  hasProfile: pr != null,
+                  businessName: pr?.businessName ?? '',
+                  subtitle: pr != null ? '${pr.city}${pr.postalCode.isNotEmpty ? " ${pr.postalCode}" : ""}' : '',
+                  kycRecord: s.serviceSupplierKyc,
+                  onRefresh: () async {
+                    final wasApproved = _isApproved;
+                    await s.refreshServiceSupplierWorkspace();
+                    if (!mounted) return;
+                    setState(() {});
+                    _syncApprovalPoll();
+                    if (!wasApproved && _isApproved) {
+                      _toast('Approved by Admin! Your Service Pro Studio is now unlocked.');
+                    } else if (s.serviceSupplierKyc?.isPending == true) {
+                      _toast('Still pending Admin review.');
+                    }
+                  },
+                  onEditProfile: () => _openProviderSheet(pr),
+                  onUploadKyc: () => _openSupplierKycSheet(pr?.businessName ?? ''),
+                )
+              : TabBarView(
+                  controller: _tabs,
+                  children: [
+                    _buildProfileTab(s, pr),
+                    _buildPackagesTab(s, myOfferings),
+                    _buildJobsTab(s),
+                  ],
+                ),
     );
   }
 
@@ -413,6 +476,7 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
     final radCtrl = TextEditingController(text: '${existing?.radiusKm ?? 15}');
     final cats = <String>{...(existing?.categories ?? [kServiceCategories.first])};
     bool saving = false;
+    String? formError;
 
     showModalBottomSheet<void>(
       context: context,
@@ -429,13 +493,24 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
               children: [
                 const Text('Service Provider Profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
-                TextField(controller: bizCtrl, decoration: const InputDecoration(labelText: 'Business / Trade Name')),
+                if (formError != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: DZoneTheme.crimson.withValues(alpha: 0.4)),
+                    ),
+                    child: Text(formError!, style: const TextStyle(color: DZoneTheme.crimson, fontSize: 12, fontWeight: FontWeight.w600)),
+                  ),
+                TextField(controller: bizCtrl, decoration: const InputDecoration(labelText: 'Business / Trade Name *')),
                 const SizedBox(height: 8),
-                TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner / Specialist Name')),
+                TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner / Specialist Name *')),
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: cityCtrl, decoration: const InputDecoration(labelText: 'City'))),
+                    Expanded(child: TextField(controller: cityCtrl, decoration: const InputDecoration(labelText: 'City *'))),
                     const SizedBox(width: 8),
                     Expanded(child: TextField(controller: pinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN Code'))),
                   ],
@@ -477,7 +552,14 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                   onPressed: saving
                       ? null
                       : () async {
-                          setSheet(() => saving = true);
+                          if (bizCtrl.text.trim().isEmpty || cityCtrl.text.trim().isEmpty) {
+                            setSheet(() => formError = 'Enter your business name and city.');
+                            return;
+                          }
+                          setSheet(() {
+                            saving = true;
+                            formError = null;
+                          });
                           try {
                             await s.api.saveMyServiceProvider({
                               'businessName': bizCtrl.text.trim(),
@@ -491,13 +573,13 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                               'hasCoords': s.location.lat != 0 || s.location.lng != 0,
                               'radiusKm': int.tryParse(radCtrl.text.trim()) ?? 15,
                               'experienceYears': int.tryParse(expCtrl.text.trim()) ?? 2,
-                              'isOnline': existing?.isOnline ?? true,
+                              'isOnline': _isApproved ? (existing?.isOnline ?? false) : false,
                             });
                             if (ctx.mounted) Navigator.pop(ctx);
                             _toast('Service Pro profile saved!');
                             await _load();
                           } catch (e) {
-                            _toast(e.toString());
+                            setSheet(() => formError = e.toString());
                           } finally {
                             if (ctx.mounted) setSheet(() => saving = false);
                           }
@@ -509,16 +591,27 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
           ),
         ),
       ),
-    );
+    ).then((_) {
+      bizCtrl.dispose();
+      ownerCtrl.dispose();
+      cityCtrl.dispose();
+      areaCtrl.dispose();
+      pinCtrl.dispose();
+      expCtrl.dispose();
+      radCtrl.dispose();
+    });
   }
 
   void _openSupplierKycSheet(String defaultBusiness) {
     final bizCtrl = TextEditingController(text: defaultBusiness);
-    final legalCtrl = TextEditingController(text: widget.store.profile?.displayName ?? '');
+    final legalCtrl = TextEditingController(text: widget.store.profile?.displayName ?? widget.store.user?.displayName ?? '');
     final numCtrl = TextEditingController();
+    final secNumCtrl = TextEditingController();
     String proofType = kKycProofTypes.first;
+    String secProofType = 'None';
     PickedImagePayload? doc;
     bool saving = false;
+    String? formError;
 
     showModalBottomSheet<void>(
       context: context,
@@ -535,25 +628,64 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
               children: [
                 const Text('Service Supplier KYC', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
-                TextField(controller: bizCtrl, decoration: const InputDecoration(labelText: 'Business / Trade Name')),
+                if (formError != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: DZoneTheme.crimson.withValues(alpha: 0.4)),
+                    ),
+                    child: Text(formError!, style: const TextStyle(color: DZoneTheme.crimson, fontSize: 12, fontWeight: FontWeight.w600)),
+                  ),
+                TextField(controller: bizCtrl, decoration: const InputDecoration(labelText: 'Business / Trade Name *')),
                 const SizedBox(height: 8),
-                TextField(controller: legalCtrl, decoration: const InputDecoration(labelText: 'Full Legal Name')),
+                TextField(controller: legalCtrl, decoration: const InputDecoration(labelText: 'Full Legal Name *')),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
+                  key: ValueKey('sup_primary_$proofType'),
                   initialValue: proofType,
+                  decoration: const InputDecoration(labelText: 'Primary Government ID Type'),
                   items: kKycProofTypes.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
                   onChanged: (v) => setSheet(() => proofType = v ?? proofType),
                 ),
                 const SizedBox(height: 8),
-                TextField(controller: numCtrl, decoration: const InputDecoration(labelText: 'ID Number')),
+                TextField(controller: numCtrl, decoration: const InputDecoration(labelText: 'Primary ID Number *')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('sup_sec_$secProofType'),
+                  initialValue: secProofType,
+                  decoration: const InputDecoration(labelText: 'Secondary ID Type (optional)'),
+                  items: ['None', ...kKycProofTypes].map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                  onChanged: (v) => setSheet(() => secProofType = v ?? 'None'),
+                ),
+                if (secProofType != 'None') ...[
+                  const SizedBox(height: 8),
+                  TextField(controller: secNumCtrl, decoration: const InputDecoration(labelText: 'Secondary ID Number')),
+                ],
                 const SizedBox(height: 10),
+                if (doc != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: DZoneImage(
+                      imageUrl: doc!.dataUrl,
+                      height: 120,
+                      borderRadius: BorderRadius.circular(10),
+                      fit: BoxFit.contain,
+                    ),
+                  ),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    final picked = await MediaHelper.pickImageDataUrl(ctx, maxWidth: 1200, maxHeight: 1200, imageQuality: 70);
-                    if (picked != null) setSheet(() => doc = picked);
+                    try {
+                      final picked = await MediaHelper.pickImageDataUrl(ctx, maxWidth: 1200, maxHeight: 1200, imageQuality: 70);
+                      if (picked != null) setSheet(() { doc = picked; formError = null; });
+                    } catch (e) {
+                      setSheet(() => formError = 'Failed to pick image: $e');
+                    }
                   },
                   icon: const Icon(Icons.camera_alt_outlined),
-                  label: Text(doc == null ? 'Upload Gov ID Photo' : 'Selected: ${doc!.fileName}'),
+                  label: Text(doc == null ? 'Upload Gov ID Photo *' : 'Selected: ${doc!.fileName} (Tap to replace)'),
                 ),
                 const SizedBox(height: 14),
                 FilledButton(
@@ -561,42 +693,56 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                   onPressed: saving
                       ? null
                       : () async {
-                          if (numCtrl.text.trim().length < 6 || doc == null) {
-                            _toast('Enter valid ID number and upload photo.');
+                          if (numCtrl.text.trim().length < 5 || doc == null) {
+                            setSheet(() => formError = 'Enter a valid ID number and upload your document photo.');
                             return;
                           }
-                          setSheet(() => saving = true);
+                          setSheet(() {
+                            saving = true;
+                            formError = null;
+                          });
                           try {
                             await widget.store.api.submitKyc(
                               vendorRole: 'service_supplier',
-                              businessName: bizCtrl.text,
-                              legalName: legalCtrl.text,
+                              businessName: bizCtrl.text.trim(),
+                              legalName: legalCtrl.text.trim(),
                               proofType: proofType,
-                              proofNumber: numCtrl.text,
+                              proofNumber: numCtrl.text.trim(),
+                              secondaryProofType: secProofType == 'None' ? '' : secProofType,
+                              secondaryProofNumber: secProofType == 'None' ? '' : secNumCtrl.text.trim(),
                               documentFileName: doc!.fileName,
                               documentMimeType: doc!.mimeType,
                               documentDataUrl: doc!.dataUrl,
                             );
                             if (ctx.mounted) Navigator.pop(ctx);
-                            _toast('KYC submitted for review!');
+                            _toast('KYC submitted for Admin review!');
                             await _load();
                           } catch (e) {
-                            _toast(e.toString());
+                            setSheet(() => formError = e.toString());
                           } finally {
                             if (ctx.mounted) setSheet(() => saving = false);
                           }
                         },
-                  child: Text(saving ? 'Submitting...' : 'Submit KYC'),
+                  child: Text(saving ? 'Submitting...' : 'Submit KYC Proof'),
                 ),
               ],
             ),
           ),
         ),
       ),
-    );
+    ).then((_) {
+      bizCtrl.dispose();
+      legalCtrl.dispose();
+      numCtrl.dispose();
+      secNumCtrl.dispose();
+    });
   }
 
   void _openAddOfferingSheet({ServiceOffering? existing}) {
+    if (widget.store.serviceSupplierKyc?.isVerified != true) {
+      _toast('Admin KYC approval is required before adding service packages.');
+      return;
+    }
     final pr = widget.store.myServiceProvider;
     String category = existing?.category ??
         (pr?.categories.isNotEmpty == true ? pr!.categories.first : kServiceCategories.first);

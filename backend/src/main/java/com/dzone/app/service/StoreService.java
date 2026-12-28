@@ -37,6 +37,7 @@ public class StoreService {
     private final VerticalRegistryService verticalRegistryService;
     private final VerticalAppSupportService verticalAppSupportService;
     private final ServiceRegionService serviceRegionService;
+    private final AuthHelper authHelper;
 
     public StoreService(
             AppUserRepository userRepo,
@@ -58,7 +59,8 @@ public class StoreService {
             AppProperties properties,
             VerticalRegistryService verticalRegistryService,
             VerticalAppSupportService verticalAppSupportService,
-            ServiceRegionService serviceRegionService
+            ServiceRegionService serviceRegionService,
+            AuthHelper authHelper
     ) {
         this.userRepo = userRepo;
         this.cartRepo = cartRepo;
@@ -80,6 +82,7 @@ public class StoreService {
         this.verticalRegistryService = verticalRegistryService;
         this.verticalAppSupportService = verticalAppSupportService;
         this.serviceRegionService = serviceRegionService;
+        this.authHelper = authHelper;
     }
 
     public AppUserEntity getProfile(String uid) {
@@ -216,6 +219,9 @@ public class StoreService {
 
     public ProductEntity createOrUpdateProduct(AuthUserPrincipal principal, String productIdOpt, Map<String, Object> body, boolean isAdmin) {
         boolean isUpdate = productIdOpt != null && !productIdOpt.isBlank();
+        if (!isAdmin) {
+            authHelper.requireVerifiedSeller(principal.uid());
+        }
         SellerStoreEntity store = sellerRepo.findById(principal.uid()).orElse(null);
         if (!isAdmin && store == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only registered sellers can list products.");
@@ -877,6 +883,7 @@ public class StoreService {
         if (!order.getSellerId().equals(principal.uid())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can advance fulfillment.");
         }
+        authHelper.requireVerifiedSeller(principal.uid());
         if ("delivered".equals(order.getStatus()) || "cancelled".equals(order.getStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Terminal orders cannot be modified.");
         }
@@ -1141,6 +1148,7 @@ public class StoreService {
     }
 
     public PayoutEntity requestPayout(AuthUserPrincipal principal, Map<String, Object> body) {
+        authHelper.requireVerifiedSeller(principal.uid());
         if (sellerRepo.findById(principal.uid()).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Seller store required.");
         }

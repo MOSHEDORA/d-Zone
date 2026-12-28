@@ -5,6 +5,7 @@ import com.dzone.app.model.GeoBroadcastEntity;
 import com.dzone.app.model.VendorLocationEntity;
 import com.dzone.app.repository.GeoBroadcastRepository;
 import com.dzone.app.repository.VendorLocationRepository;
+import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -59,17 +60,20 @@ public class GeoDispatchService {
     private final GeoBroadcastRepository broadcastRepo;
     private final RealtimeEventService sse;
     private final AppProperties properties;
+    private final AuthHelper authHelper;
 
     public GeoDispatchService(
             VendorLocationRepository locationRepo,
             GeoBroadcastRepository broadcastRepo,
             RealtimeEventService sse,
-            AppProperties properties
+            AppProperties properties,
+            AuthHelper authHelper
     ) {
         this.locationRepo = locationRepo;
         this.broadcastRepo = broadcastRepo;
         this.sse = sse;
         this.properties = properties;
+        this.authHelper = authHelper;
     }
 
     public static String normalizeCityName(String city) {
@@ -580,7 +584,12 @@ public class GeoDispatchService {
             }
         }
         loc.setBaseRadiusKm(requestedRadius);
-        if (body.containsKey("isOnline")) loc.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
+        String kycRole = "seller".equals(vendorType) ? "seller" : "service_supplier";
+        if (!authHelper.isVerifiedVendor(principal.uid(), kycRole)) {
+            loc.setIsOnline(false);
+        } else if (body.containsKey("isOnline")) {
+            loc.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
+        }
         VendorLocationEntity saved = locationRepo.save(loc);
         sse.publish("geo", null);
         return saved;
@@ -775,6 +784,11 @@ public class GeoDispatchService {
 
         if (!"searching".equals(gb.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This broadcast has already been claimed or closed.");
+        }
+        if ("service".equalsIgnoreCase(gb.getBroadcastType())) {
+            authHelper.requireVerifiedServiceSupplier(principal.uid());
+        } else {
+            authHelper.requireVerifiedSeller(principal.uid());
         }
         gb.setStatus("accepted");
         gb.setAcceptedByVendorId(principal.uid());

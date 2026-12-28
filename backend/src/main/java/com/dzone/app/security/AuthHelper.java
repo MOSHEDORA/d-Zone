@@ -107,12 +107,34 @@ public class AuthHelper {
         return access;
     }
 
-    public boolean isVerifiedDeliveryPartner(String userId) {
-        if (userId == null || userId.isBlank()) return false;
-        return vendorKycRepo.findByUserIdAndVendorRole(userId, "service_supplier")
+    public boolean isVerifiedVendor(String userId, String vendorRole) {
+        if (userId == null || userId.isBlank() || vendorRole == null || vendorRole.isBlank()) return false;
+        return vendorKycRepo.findByUserIdAndVendorRole(userId, vendorRole)
                 .map(VendorKycEntity::getStatus)
                 .map(s -> "verified".equalsIgnoreCase(s))
                 .orElse(false);
+    }
+
+    public boolean isVerifiedDeliveryPartner(String userId) {
+        return isVerifiedVendor(userId, "service_supplier");
+    }
+
+    public void requireVerifiedSeller(String userId) {
+        if (!isVerifiedVendor(userId, "seller")) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Admin approval required. Please submit your Government Proof (KYC) and wait for Admin approval before selling products."
+            );
+        }
+    }
+
+    public void requireVerifiedServiceSupplier(String userId) {
+        if (!isVerifiedVendor(userId, "service_supplier")) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Admin approval required. Please submit your Government Proof (KYC) and wait for Admin approval before offering services or going online."
+            );
+        }
     }
 
     public boolean isDeliveryAuthorized(AuthUserPrincipal principal) {

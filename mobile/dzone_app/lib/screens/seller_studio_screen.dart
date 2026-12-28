@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../services/media_helper.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
+import '../widgets/partner_approval_gate.dart';
 
 class SellerStudioScreen extends StatefulWidget {
   final AppStore store;
@@ -17,7 +19,11 @@ class SellerStudioScreen extends StatefulWidget {
 class _SellerStudioScreenState extends State<SellerStudioScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
+  Timer? _approvalPollTimer;
   bool _loading = true;
+
+  bool get _isApproved =>
+      widget.store.sellerStore != null && widget.store.sellerKyc?.isVerified == true;
 
   @override
   void initState() {
@@ -28,8 +34,29 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
 
   @override
   void dispose() {
+    _approvalPollTimer?.cancel();
     _tabs.dispose();
     super.dispose();
+  }
+
+  void _syncApprovalPoll() {
+    if (_isApproved) {
+      _approvalPollTimer?.cancel();
+      _approvalPollTimer = null;
+      return;
+    }
+    _approvalPollTimer ??= Timer.periodic(const Duration(seconds: 15), (_) async {
+      if (!mounted) return;
+      final wasApproved = _isApproved;
+      await widget.store.refreshSellerWorkspace();
+      if (!mounted) return;
+      setState(() {});
+      if (!wasApproved && _isApproved) {
+        _approvalPollTimer?.cancel();
+        _approvalPollTimer = null;
+        _toast('Approved by Admin! Your Seller Studio is now unlocked.');
+      }
+    });
   }
 
   Future<void> _load() async {
@@ -37,7 +64,10 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
     try {
       await widget.store.refreshSellerWorkspace();
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        _syncApprovalPoll();
+      }
     }
   }
 
@@ -107,8 +137,13 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
 
   void _handleAddProductTap() {
     if (widget.store.sellerStore == null) {
-      _toast('Set up your Store Profile first to start listing products.');
-      _openStoreSetupSheet(redirectToAddProduct: true);
+      _toast('Set up your Store Profile first.');
+      _openStoreSetupSheet(redirectToAddProduct: false);
+      return;
+    }
+    if (widget.store.sellerKyc?.isVerified != true) {
+      _toast('Admin KYC approval is required before selling products.', isError: true);
+      _openKycUploadSheet('seller', widget.store.sellerStore?.storeName ?? '');
       return;
     }
     _openProductEditor(null);
@@ -117,6 +152,7 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
   @override
   Widget build(BuildContext context) {
     final s = widget.store;
+    final approved = _isApproved;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -131,38 +167,66 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
-        bottom: TabBar(
-          controller: _tabs,
-          indicatorColor: DZoneTheme.gold,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-          tabs: const [
-            Tab(text: 'Overview'),
-            Tab(text: 'Products'),
-            Tab(text: 'Orders'),
-            Tab(text: 'Ops'),
-          ],
-        ),
+        bottom: approved
+            ? TabBar(
+                controller: _tabs,
+                indicatorColor: DZoneTheme.gold,
+                labelColor: Colors.white,
+                unselectedLabelColor: Colors.white70,
+                labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                tabs: const [
+                  Tab(text: 'Overview'),
+                  Tab(text: 'Products'),
+                  Tab(text: 'Orders'),
+                  Tab(text: 'Ops'),
+                ],
+              )
+            : null,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: DZoneTheme.crimson,
-        foregroundColor: Colors.white,
-        onPressed: _handleAddProductTap,
-        icon: const Icon(Icons.add_box_outlined),
-        label: const Text('Add Product', style: TextStyle(fontWeight: FontWeight.w700)),
-      ),
+      floatingActionButton: approved
+          ? FloatingActionButton.extended(
+              backgroundColor: DZoneTheme.crimson,
+              foregroundColor: Colors.white,
+              onPressed: _handleAddProductTap,
+              icon: const Icon(Icons.add_box_outlined),
+              label: const Text('Add Product', style: TextStyle(fontWeight: FontWeight.w700)),
+            )
+          : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: DZoneTheme.crimson))
-          : TabBarView(
-              controller: _tabs,
-              children: [
-                _buildOverviewTab(s),
-                _buildProductsTab(s),
-                _buildOrdersTab(s),
-                _buildOpsTab(s),
-              ],
-            ),
+          : !approved
+              ? PartnerApprovalGate(
+                  vendorRole: 'seller',
+                  hasProfile: s.sellerStore != null,
+                  businessName: s.sellerStore?.storeName ?? '',
+                  subtitle: s.sellerStore != null
+                      ? '${s.sellerStore!.city}${s.sellerStore!.postalCode.isNotEmpty ? " ${s.sellerStore!.postalCode}" : ""}'
+                      : '',
+                  kycRecord: s.sellerKyc,
+                  onRefresh: () async {
+                    final wasApproved = _isApproved;
+                    await s.refreshSellerWorkspace();
+                    if (!mounted) return;
+                    setState(() {});
+                    _syncApprovalPoll();
+                    if (!wasApproved && _isApproved) {
+                      _toast('Approved by Admin! Your Seller Studio is now unlocked.');
+                    } else if (s.sellerKyc?.isPending == true) {
+                      _toast('Still pending Admin review.');
+                    }
+                  },
+                  onEditProfile: () => _openStoreSetupSheet(redirectToAddProduct: false),
+                  onUploadKyc: () => _openKycUploadSheet('seller', s.sellerStore?.storeName ?? ''),
+                )
+              : TabBarView(
+                  controller: _tabs,
+                  children: [
+                    _buildOverviewTab(s),
+                    _buildProductsTab(s),
+                    _buildOrdersTab(s),
+                    _buildOpsTab(s),
+                  ],
+                ),
     );
   }
 

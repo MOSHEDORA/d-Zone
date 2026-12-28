@@ -11,6 +11,7 @@ import com.dzone.app.repository.ServiceBookingRepository;
 import com.dzone.app.repository.ServiceOfferingRepository;
 import com.dzone.app.repository.ServiceProviderRepository;
 import com.dzone.app.repository.VendorLocationRepository;
+import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,7 @@ public class ServiceMarketplaceService {
     private final AppProperties properties;
     private final VerticalRegistryService verticalRegistryService;
     private final ServiceRegionService serviceRegionService;
+    private final AuthHelper authHelper;
 
     public ServiceMarketplaceService(
             ServiceProviderRepository providerRepo,
@@ -41,7 +43,8 @@ public class ServiceMarketplaceService {
             RealtimeEventService sse,
             AppProperties properties,
             VerticalRegistryService verticalRegistryService,
-            ServiceRegionService serviceRegionService
+            ServiceRegionService serviceRegionService,
+            AuthHelper authHelper
     ) {
         this.providerRepo = providerRepo;
         this.offeringRepo = offeringRepo;
@@ -52,6 +55,7 @@ public class ServiceMarketplaceService {
         this.properties = properties;
         this.verticalRegistryService = verticalRegistryService;
         this.serviceRegionService = serviceRegionService;
+        this.authHelper = authHelper;
     }
 
     public ServiceProviderEntity saveProviderProfile(AuthUserPrincipal principal, Map<String, Object> body) {
@@ -74,7 +78,12 @@ public class ServiceMarketplaceService {
         sp.setHasCoords(Boolean.TRUE.equals(body.get("hasCoords")) || Math.abs(sp.getLat()) > 0.001);
         sp.setRadiusKm(Math.max(5, Math.min(120, intVal(body.get("radiusKm"), 15))));
         sp.setExperienceYears(Math.max(0, Math.min(60, intVal(body.get("experienceYears"), 1))));
-        if (body.containsKey("isOnline")) sp.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
+        boolean verified = authHelper.isVerifiedVendor(principal.uid(), "service_supplier");
+        if (!verified) {
+            sp.setIsOnline(false);
+        } else if (body.containsKey("isOnline")) {
+            sp.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
+        }
         if (body.get("categories") instanceof List<?> rawCats) {
             sp.setCategories(new ArrayList<>(rawCats.stream().map(String::valueOf).toList()));
         }
@@ -88,6 +97,9 @@ public class ServiceMarketplaceService {
     public ServiceProviderEntity toggleOnline(AuthUserPrincipal principal, boolean isOnline) {
         ServiceProviderEntity sp = providerRepo.findById(principal.uid())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Register your service provider profile first."));
+        if (isOnline) {
+            authHelper.requireVerifiedServiceSupplier(principal.uid());
+        }
         sp.setIsOnline(isOnline);
         ServiceProviderEntity saved = providerRepo.save(sp);
         syncVendorLocationFromProvider(saved);
@@ -121,6 +133,7 @@ public class ServiceMarketplaceService {
     }
 
     public ServiceOfferingEntity createOrUpdateOffering(AuthUserPrincipal principal, String offeringIdOpt, Map<String, Object> body) {
+        authHelper.requireVerifiedServiceSupplier(principal.uid());
         ServiceProviderEntity sp = providerRepo.findById(principal.uid())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Register as a service supplier first."));
         ServiceOfferingEntity off;
@@ -317,6 +330,7 @@ public class ServiceMarketplaceService {
 
         for (ServiceProviderEntity sp : online) {
             if (sp.getProviderId().equals(principal.uid())) continue;
+            if (!authHelper.isVerifiedVendor(sp.getProviderId(), "service_supplier")) continue;
             if (!sp.getCategories().isEmpty() && !sp.getCategories().contains(category)) continue;
 
             double dist = -1;
@@ -364,6 +378,7 @@ public class ServiceMarketplaceService {
 
     @Transactional
     public ServiceBookingEntity acceptAlert(AuthUserPrincipal principal, String alertId) {
+        authHelper.requireVerifiedServiceSupplier(principal.uid());
         ServiceAlertEntity alert = alertRepo.findById(alertId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service alert not found."));
         if (!alert.getProviderId().equals(principal.uid())) {
