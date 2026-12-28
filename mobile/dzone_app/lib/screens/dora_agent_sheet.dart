@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/dzone_image.dart';
 
 class DoraAgentSheet extends StatefulWidget {
   final AppStore store;
@@ -25,8 +26,14 @@ class _DoraMessage {
   final bool fromUser;
   final String text;
   final List<Product> products;
+  final String targetSection;
 
-  const _DoraMessage({required this.fromUser, required this.text, this.products = const []});
+  const _DoraMessage({
+    required this.fromUser,
+    required this.text,
+    this.products = const [],
+    this.targetSection = '',
+  });
 }
 
 class _DoraAgentSheetState extends State<DoraAgentSheet> {
@@ -71,6 +78,7 @@ class _DoraAgentSheetState extends State<DoraAgentSheet> {
             fromUser: false,
             text: res.reply,
             products: res.recommendedProducts,
+            targetSection: res.targetSection,
           ));
         });
       }
@@ -207,6 +215,29 @@ class _DoraAgentSheetState extends State<DoraAgentSheet> {
                             height: 1.38,
                           ),
                         ),
+                        if (m.targetSection.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          ActionChip(
+                            avatar: const Icon(Icons.open_in_new_rounded, size: 14, color: DZoneTheme.sapphire),
+                            label: Text(
+                              'Go to ${m.targetSection[0].toUpperCase()}${m.targetSection.substring(1)}',
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire),
+                            ),
+                            onPressed: () {
+                              final t = m.targetSection.toLowerCase();
+                              if (t.contains('grocer') || t.contains('kirana')) {
+                                widget.store.setSection(StorefrontSection.groceries);
+                              } else if (t.contains('food')) {
+                                widget.store.setSection(StorefrontSection.food);
+                              } else if (t.contains('pharm') || t.contains('med')) {
+                                widget.store.setSection(StorefrontSection.pharmacy);
+                              } else {
+                                widget.store.setSection(StorefrontSection.marketplace);
+                              }
+                              Navigator.pop(context);
+                            },
+                          ),
+                        ],
                         if (m.products.isNotEmpty) ...[
                           const SizedBox(height: 10),
                           ...m.products.take(4).map((p) => Container(
@@ -219,6 +250,14 @@ class _DoraAgentSheetState extends State<DoraAgentSheet> {
                                 ),
                                 child: Row(
                                   children: [
+                                    DZoneImage(
+                                      imageUrl: p.galleryImages.isNotEmpty ? p.galleryImages.first : '',
+                                      baseUrl: widget.store.api.baseUrl,
+                                      width: 42,
+                                      height: 42,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    const SizedBox(width: 8),
                                     Expanded(
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,21 +268,31 @@ class _DoraAgentSheetState extends State<DoraAgentSheet> {
                                       ),
                                     ),
                                     TextButton(
-                                      onPressed: () async {
-                                        if (!widget.store.isSignedIn) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            const SnackBar(content: Text('Please sign in to add items to your Bag.')),
-                                          );
-                                          return;
-                                        }
-                                        await widget.store.addToBag(p, p.sizes.first);
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text('${p.title} added to Bag!')),
-                                          );
-                                        }
-                                      },
-                                      child: const Text('+ Bag', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                                      onPressed: p.isOutOfStock
+                                          ? null
+                                          : () async {
+                                              if (!widget.store.isSignedIn) {
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  const SnackBar(content: Text('Please sign in to add items to your Bag.')),
+                                                );
+                                                return;
+                                              }
+                                              try {
+                                                await widget.store.addToBag(p, p.sizes.first);
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(content: Text('${p.title} added to Bag!')),
+                                                  );
+                                                }
+                                              } catch (e) {
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    SnackBar(content: Text(e.toString()), backgroundColor: DZoneTheme.crimson),
+                                                  );
+                                                }
+                                              }
+                                            },
+                                      child: Text(p.isOutOfStock ? 'OOS' : '+ Bag', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
                                     ),
                                   ],
                                 ),

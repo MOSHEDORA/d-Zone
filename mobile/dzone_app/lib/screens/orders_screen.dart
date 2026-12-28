@@ -225,8 +225,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       ),
                       FilledButton(
                         onPressed: () async {
-                          await s.approveServiceEstimate(b.bookingId);
-                          _toast('Estimate approved!');
+                          try {
+                            await s.approveServiceEstimate(b.bookingId);
+                            _toast('Estimate approved!');
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
                         },
                         child: const Text('Approve', style: TextStyle(fontSize: 11.5)),
                       ),
@@ -239,8 +243,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     onPressed: () async {
-                      await s.cancelServiceBooking(b.bookingId);
-                      _toast('Booking cancelled');
+                      try {
+                        await s.cancelServiceBooking(b.bookingId);
+                        _toast('Booking cancelled');
+                      } catch (e) {
+                        _toast(e.toString());
+                      }
                     },
                     child: const Text('Cancel Booking', style: TextStyle(color: DZoneTheme.crimson, fontSize: 12)),
                   ),
@@ -297,52 +305,93 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _openLiveTrackSheet(OrderRecord o) async {
+    final ref = o.orderNumber.isNotEmpty ? o.orderNumber : o.orderId;
     OrderTrackingInfo? info;
     String? err;
     try {
-      info = await widget.store.api.trackOrder(o.orderNumber.isNotEmpty ? o.orderNumber : o.orderId);
+      info = await widget.store.api.trackOrder(ref);
     } catch (e) {
       err = e.toString();
     }
     if (!mounted) return;
+    bool refreshing = false;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Live Tracking · ${o.orderNumber}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            if (err != null)
-              Text(err, style: const TextStyle(color: DZoneTheme.crimson))
-            else if (info != null) ...[
-              _TrackRow('Stage', info.stage.replaceAll('_', ' ').toUpperCase()),
-              if (info.trackingCode.isNotEmpty) _TrackRow('Tracking Code', info.trackingCode),
-              if (info.etaMinutes > 0) _TrackRow('ETA', '${info.etaMinutes} mins'),
-              if (info.remainingDistanceKm > 0) _TrackRow('Remaining Distance', '${info.remainingDistanceKm.toStringAsFixed(1)} km'),
-              if (info.deliveryBoyName.isNotEmpty) _TrackRow('Delivery Partner', info.deliveryBoyName),
-              if (info.courierPartner.isNotEmpty) _TrackRow('Courier Hub', '${info.courierPartner} · ${info.courierTrackingId}'),
-              if (info.deliveryNote.isNotEmpty) _TrackRow('Note', info.deliveryNote),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  await widget.store.autoDetectLocation();
-                  final loc = widget.store.location;
-                  if (loc.lat != 0 || loc.lng != 0) {
-                    await widget.store.api.updateDropLocation(o.orderNumber, loc.lat, loc.lng);
-                    _toast('Drop pin updated from device GPS!');
-                  }
-                },
-                icon: const Icon(Icons.my_location_rounded, size: 16),
-                label: const Text('Update My Drop Pin via GPS'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Live Tracking · $ref', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: refreshing
+                        ? null
+                        : () async {
+                            setSheet(() => refreshing = true);
+                            try {
+                              final fresh = await widget.store.api.trackOrder(ref);
+                              setSheet(() {
+                                info = fresh;
+                                err = null;
+                              });
+                            } catch (e) {
+                              setSheet(() => err = e.toString());
+                            } finally {
+                              if (ctx.mounted) setSheet(() => refreshing = false);
+                            }
+                          },
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
               ),
+              const SizedBox(height: 8),
+              if (err != null)
+                Text(err!, style: const TextStyle(color: DZoneTheme.crimson))
+              else if (info != null) ...[
+                _TrackRow('Stage', info!.stage.replaceAll('_', ' ').toUpperCase()),
+                _TrackRow('Mode', info!.deliveryMode.replaceAll('_', ' ').toUpperCase()),
+                if (info!.trackingCode.isNotEmpty) _TrackRow('Tracking Code', info!.trackingCode),
+                if (info!.etaMinutes > 0) _TrackRow('ETA', '${info!.etaMinutes} mins'),
+                if (info!.remainingDistanceKm > 0) _TrackRow('Remaining Distance', '${info!.remainingDistanceKm.toStringAsFixed(1)} km'),
+                if (info!.deliveryBoyName.isNotEmpty) _TrackRow('Delivery Partner', info!.deliveryBoyName),
+                if (info!.gpsLiveActive) _TrackRow('Live GPS', 'Active (${info!.riderLat.toStringAsFixed(4)}, ${info!.riderLng.toStringAsFixed(4)})'),
+                if (info!.courierPartner.isNotEmpty) _TrackRow('Courier Hub', '${info!.courierPartner} · ${info!.courierTrackingId}'),
+                if (info!.hubName.isNotEmpty) _TrackRow('Hub', '${info!.hubName} (${info!.hubStatus})'),
+                if (info!.deliveryNote.isNotEmpty) _TrackRow('Note', info!.deliveryNote),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    try {
+                      await widget.store.autoDetectLocation();
+                      final loc = widget.store.location;
+                      if (loc.lat != 0 || loc.lng != 0) {
+                        await widget.store.api.updateDropLocation(ref, loc.lat, loc.lng);
+                        final fresh = await widget.store.api.trackOrder(ref);
+                        if (ctx.mounted) setSheet(() => info = fresh);
+                        _toast('Drop pin updated from device GPS!');
+                      } else {
+                        _toast('Could not lock GPS coordinates. Enable location services.');
+                      }
+                    } catch (e) {
+                      _toast(e.toString());
+                    }
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 16),
+                  label: const Text('Update My Drop Pin via GPS'),
+                ),
+              ],
+              const SizedBox(height: 12),
             ],
-            const SizedBox(height: 12),
-          ],
+          ),
         ),
       ),
     );
@@ -508,6 +557,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     'orderOutcome': o.status == 'cancelled' ? 'cancelled' : 'delivered',
                   });
                   if (ctx.mounted) Navigator.pop(ctx);
+                  await widget.store.refreshSellerScores();
                   _toast('Review submitted! Thank you.');
                 } catch (e) {
                   _toast(e.toString());

@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../models/dzone_models.dart';
+import '../widgets/dzone_image.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -396,8 +398,16 @@ class DZoneApi {
       timeoutSec: 30,
     ));
     final id = toStrVal(data['imageId']);
-    if (id.isNotEmpty) return '/api/store/product-images/$id';
-    return toStrVal(data['url'], toStrVal(data['dataUrl']));
+    if (id.isNotEmpty) {
+      final rel = '/api/store/product-images/$id';
+      DZoneImage.seedCache(DZoneImage.resolveFullUrl(rel, baseUrl), dataUrl);
+      return rel;
+    }
+    final fallback = toStrVal(data['url'], toStrVal(data['dataUrl']));
+    if (fallback.isNotEmpty) {
+      DZoneImage.seedCache(DZoneImage.resolveFullUrl(fallback, baseUrl), dataUrl);
+    }
+    return fallback;
   }
 
   Future<List<Coupon>> fetchCoupons() async {
@@ -470,14 +480,19 @@ class DZoneApi {
     return _asList(data, ShoppingListItem.fromJson);
   }
 
-  Future<void> toggleShoppingList(Product product) async {
+  Future<void> toggleShoppingList(Product product, {String? size, int quantity = 1}) async {
     await _post('/api/store/shopping-list/toggle', {
       'productId': product.productId,
-      'title': product.title,
-      'brand': product.brand,
-      'category': product.category,
-      'price': product.price,
-      'imageUrl': product.imageUrl,
+      'size': size ?? (product.sizes.isNotEmpty ? product.sizes.first : 'Standard'),
+      'quantity': quantity,
+    });
+  }
+
+  Future<void> toggleShoppingListById(String productId, {String size = 'Standard', int quantity = 1}) async {
+    await _post('/api/store/shopping-list/toggle', {
+      'productId': productId,
+      'size': size,
+      'quantity': quantity,
     });
   }
 
@@ -490,6 +505,32 @@ class DZoneApi {
   Future<PaymentConfig> fetchPaymentConfig() async {
     final data = _asMap(await _get('/api/payments/config'));
     return PaymentConfig.fromJson(data);
+  }
+
+  Future<DeliveryPricingQuote> fetchDeliveryQuote({
+    String city = '',
+    String postalCode = '',
+    String vertical = 'others',
+    double subtotal = 0,
+  }) async {
+    final data = _asMap(await _get('/api/delivery-pricing/quote', query: {
+      'city': city,
+      'postalCode': postalCode,
+      'vertical': vertical,
+      'subtotal': subtotal.toStringAsFixed(2),
+    }));
+    return DeliveryPricingQuote.fromJson(data);
+  }
+
+  Future<ServiceRegionCheck> checkServiceRegion({
+    required String city,
+    String postalCode = '',
+  }) async {
+    final data = _asMap(await _get('/api/service-regions/check', query: {
+      'city': city,
+      'postalCode': postalCode,
+    }));
+    return ServiceRegionCheck.fromJson(data);
   }
 
   Future<List<OrderRecord>> fetchOrders({String scope = 'buyer'}) async {
@@ -506,6 +547,8 @@ class DZoneApi {
     required String paymentMethod,
     String? couponCode,
     bool redeemLoyaltyPoints = false,
+    String deliverySpeedMode = 'quick',
+    String? deliverySlot,
   }) async {
     final data = _asMap(await _post('/api/store/orders/checkout', {
       'buyerName': buyerName.trim(),
@@ -516,6 +559,8 @@ class DZoneApi {
       'paymentMethod': paymentMethod,
       if (couponCode != null && couponCode.trim().isNotEmpty) 'couponCode': couponCode.trim(),
       'redeemLoyaltyPoints': redeemLoyaltyPoints,
+      'deliverySpeedMode': deliverySpeedMode,
+      if (deliverySlot != null && deliverySlot.trim().isNotEmpty) 'deliverySlot': deliverySlot.trim(),
     }));
     return _asList(data['orders'], OrderRecord.fromJson);
   }
@@ -534,6 +579,11 @@ class DZoneApi {
 
   Future<void> cancelOrder(String orderId) async {
     await _post('/api/store/orders/${Uri.encodeComponent(orderId)}/cancel', {});
+  }
+
+  Future<OrderRecord> closeOrderReturn(String orderId) async {
+    final data = _asMap(await _post('/api/store/orders/${Uri.encodeComponent(orderId)}/close-return', {}));
+    return OrderRecord.fromJson(data);
   }
 
   Future<void> recordCancellationReason(Map<String, dynamic> payload) async {
@@ -660,7 +710,7 @@ class DZoneApi {
       return null;
     } on ApiException catch (e) {
       if (e.statusCode == 404) return null;
-      return null;
+      rethrow;
     }
   }
 
@@ -681,8 +731,8 @@ class DZoneApi {
     await _patch('/api/services/offerings/${Uri.encodeComponent(offeringId)}', payload);
   }
 
-  Future<List<ServiceBooking>> fetchServiceBookings() async {
-    final data = await _get('/api/services/bookings');
+  Future<List<ServiceBooking>> fetchServiceBookings({String scope = 'buyer'}) async {
+    final data = await _get('/api/services/bookings', query: {'scope': scope});
     return _asList(data, ServiceBooking.fromJson);
   }
 
@@ -896,7 +946,116 @@ class DZoneApi {
     await _post('/api/store/admin/employees', payload);
   }
 
+  Future<void> adminDeleteEmployee(String employeeId) async {
+    await _delete('/api/store/admin/employees/${Uri.encodeComponent(employeeId)}');
+  }
+
   Future<void> adminCreateFinanceEntry(Map<String, dynamic> payload) async {
     await _post('/api/store/admin/finance', payload);
+  }
+
+  Future<void> adminDeleteFinanceEntry(String entryId) async {
+    await _delete('/api/store/admin/finance/${Uri.encodeComponent(entryId)}');
+  }
+
+  // ==================== EXTRA WEB PARITY HELPERS ====================
+
+  Future<VisionAnalysisResult> analyzeProductImage({
+    required String dataUrl,
+    String fileName = 'product.jpg',
+    String hintText = '',
+  }) async {
+    final data = _asMap(await _post(
+      '/api/pymodel/analyze-image',
+      {
+        'imageData': dataUrl,
+        'fileName': fileName,
+        'hintText': hintText,
+      },
+      timeoutSec: 25,
+    ));
+    return VisionAnalysisResult.fromJson(data);
+  }
+
+  Future<void> trainProductImage({
+    required String dataUrl,
+    String color = '',
+    String fabric = '',
+    String clothType = '',
+    String subCategory = '',
+    String title = '',
+  }) async {
+    await _post(
+      '/api/pymodel/train-image',
+      {
+        'imageData': dataUrl,
+        'color': color,
+        'fabric': fabric,
+        'clothType': clothType,
+        'subCategory': subCategory,
+        'title': title,
+      },
+      timeoutSec: 15,
+    );
+  }
+
+  Future<void> createGeoBroadcast(Map<String, dynamic> payload) async {
+    await _post('/api/geo-dispatch/broadcasts', payload);
+  }
+
+  Future<void> handoverToHub({
+    required String dispatchId,
+    required String courierPartner,
+    required String courierTrackingId,
+    String hubName = '',
+    String deliveryNote = '',
+  }) async {
+    await _post('/api/logistics/dispatches/${Uri.encodeComponent(dispatchId)}/handover-hub', {
+      'courierPartner': courierPartner,
+      'courierTrackingId': courierTrackingId.trim(),
+      if (hubName.trim().isNotEmpty) 'hubName': hubName.trim(),
+      if (deliveryNote.trim().isNotEmpty) 'deliveryNote': deliveryNote.trim(),
+    });
+  }
+
+  Future<void> recordHubEvent({
+    required String dispatchId,
+    required String status,
+    String hubName = '',
+    String city = '',
+    String note = '',
+  }) async {
+    await _post('/api/logistics/dispatches/${Uri.encodeComponent(dispatchId)}/hub-event', {
+      'status': status,
+      if (hubName.trim().isNotEmpty) 'hubName': hubName.trim(),
+      if (city.trim().isNotEmpty) 'city': city.trim(),
+      if (note.trim().isNotEmpty) 'note': note.trim(),
+    });
+  }
+
+  Future<Map<String, dynamic>> syncHub(String dispatchId) async {
+    return _asMap(await _post('/api/logistics/dispatches/${Uri.encodeComponent(dispatchId)}/sync-hub', {}));
+  }
+
+  Future<Uint8List> fetchBinaryBytes(String path) async {
+    final res = await http.get(_uri(path), headers: _headers()).timeout(const Duration(seconds: 25));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw ApiException('Failed to download file (${res.statusCode})', statusCode: res.statusCode);
+    }
+    return res.bodyBytes;
+  }
+
+  Future<void> sendMlSignal({
+    required String eventType,
+    String text = '',
+    String category = '',
+    int? rating,
+  }) async {
+    await _post('/api/pymodel/signal', {
+      'eventType': eventType,
+      if (text.trim().isNotEmpty) 'text': text.trim(),
+      if (category.trim().isNotEmpty) 'category': category.trim(),
+      if (rating != null) 'rating': rating,
+    });
   }
 }

@@ -51,4 +51,92 @@ void main() {
     expect(ticket.messages.length, 1);
     expect(ticket.messages.first.body, 'Hi');
   });
+
+  test('CouponValidationResult maps ok, loyaltyPointsRedeemed, and finalSubtotal', () {
+    final res = CouponValidationResult.fromJson({
+      'ok': true,
+      'couponCode': 'DZONE50',
+      'couponDiscount': 50,
+      'loyaltyPointsRedeemed': 20,
+      'loyaltyDiscount': 20,
+      'totalDiscount': 70,
+      'finalSubtotal': 430,
+      'estimatedPointsEarned': 8,
+      'message': 'Applied',
+    });
+    expect(res.valid, isTrue);
+    expect(res.loyaltyPointsUsed, 20);
+    expect(res.payableAmount, 430);
+    expect(res.estimatedPointsEarned, 8);
+  });
+
+  test('ServiceBooking maps assignedProviderId and estimateStatus', () {
+    final booking = ServiceBooking.fromJson({
+      'bookingId': 'b1',
+      'assignedProviderId': 'prov_9',
+      'serviceTitle': 'AC Repair',
+      'estimateStatus': 'approved',
+      'quotedEstimateAmount': 650,
+    });
+    expect(booking.providerId, 'prov_9');
+    expect(booking.estimateStatus, 'approved');
+    expect(booking.estimateApproved, isTrue);
+  });
+
+  test('SellerScore maps sellerScore, tier, positiveRate, and sellerCancelledCount', () {
+    final sc = SellerScore.fromJson({
+      'sellerId': 's1',
+      'storeName': 'D-Zone Store',
+      'averageRating': 4.8,
+      'totalReviews': 25,
+      'positiveReviews': 24,
+      'positiveRate': 96,
+      'sellerScore': 92,
+      'tier': 'Top Rated',
+      'sellerCancelledCount': 1,
+    });
+    expect(sc.trustScore, 92);
+    expect(sc.tier, 'Top Rated');
+    expect(sc.positiveRate, 96);
+    expect(sc.sellerCancelledCount, 1);
+  });
+
+  test('ShoppingListItem, Product, and ExtractedProductDraft parse new fields', () {
+    final item = ShoppingListItem.fromJson({
+      'listItemId': 'li_1',
+      'productId': 'p_1',
+      'title': 'Rice 5kg',
+      'size': '5 kg',
+      'quantity': 2,
+    });
+    expect(item.id, 'li_1');
+    expect(item.size, '5 kg');
+    expect(item.quantity, 2);
+
+    final p = Product.fromJson({
+      'productId': 'p_1',
+      'title': 'Kurta',
+      'price': 599,
+      'mrp': 999,
+      'stock': 8,
+      'sizes': ['S', 'M', 'L'],
+      'sizeStock': {'S': 0, 'M': 5, 'L': 3},
+      'attributes': {'expiryDate': '2027-06'},
+    });
+    expect(p.availableStockForSize('S'), 0);
+    expect(p.availableStockForSize('M'), 5);
+    expect(p.attributes['expiryDate'], '2027-06');
+
+    final draft = ExtractedProductDraft.fromJson({
+      'title': 'Demo Tee',
+      'category': 'Apparel & Fashion',
+      'fetchedImages': [
+        {'mimeType': 'image/jpeg', 'base64': 'AAAA'},
+      ],
+      'attributes': {'fssaiLicense': '12345'},
+    });
+    expect(draft.fetchedImageDataUrls.length, 1);
+    expect(draft.fetchedImageDataUrls.first, 'data:image/jpeg;base64,AAAA');
+    expect(draft.attributes['fssaiLicense'], '12345');
+  });
 }

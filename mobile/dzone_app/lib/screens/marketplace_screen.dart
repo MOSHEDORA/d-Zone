@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/dzone_image.dart';
 
 class MarketplaceScreen extends StatefulWidget {
   final AppStore store;
@@ -536,22 +537,53 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        isQuickOnly || s.isQuickDeliveryTab
-                            ? 'Quick Delivery Near You (${products.length})'
-                            : 'Normal Delivery (${products.length})',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: DZoneTheme.ink,
+                      Expanded(
+                        child: Text(
+                          isQuickOnly || s.isQuickDeliveryTab
+                              ? 'Quick Delivery Near You (${products.length})'
+                              : 'Normal Delivery (${products.length})',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: DZoneTheme.ink,
+                          ),
                         ),
                       ),
                       if (s.loadingCatalog)
-                        SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: palette.accent),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: palette.accent),
+                          ),
                         ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Sort',
+                        onSelected: s.setSortKey,
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'featured', child: Text('Featured')),
+                          PopupMenuItem(value: 'price-asc', child: Text('Price: Low to High')),
+                          PopupMenuItem(value: 'price-desc', child: Text('Price: High to Low')),
+                          PopupMenuItem(value: 'discount-desc', child: Text('Biggest Discount')),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: DZoneTheme.border),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.sort_rounded, size: 15, color: DZoneTheme.ink),
+                              SizedBox(width: 4),
+                              Text('Sort', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -652,9 +684,17 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                               widget.onOpenAccount();
                               return;
                             }
-                            await s.toggleWishlist(p.productId);
+                            try {
+                              await s.toggleWishlist(p.productId);
+                            } catch (e) {
+                              _toast(e.toString());
+                            }
                           },
                           onQuickAdd: () async {
+                            if (p.isOutOfStock) {
+                              _toast('This item is currently out of stock.');
+                              return;
+                            }
                             if (!s.isSignedIn) {
                               _toast('Sign in to add items to your synced bag');
                               widget.onOpenAccount();
@@ -683,7 +723,13 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
 
   void _openProductSheet(Product p, SectionPalette palette) {
     var selectedSize = p.sizes.first;
-    final imgUrl = p.resolveImageUrl(widget.store.api.baseUrl);
+    var qty = 1;
+    var galleryIdx = 0;
+    final gallery = p.galleryImages;
+    final sellerScore = widget.store.sellerScores[p.sellerId];
+    List<CustomerReview>? reviews;
+    bool loadedReviews = false;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -693,7 +739,17 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
+          if (!loadedReviews) {
+            loadedReviews = true;
+            widget.store.api.fetchReviews(productId: p.productId).then((r) {
+              if (ctx.mounted) setSheetState(() => reviews = r);
+            }).catchError((_) {});
+          }
           final isNear = widget.store.isProductNearBuyer(p);
+          final sizeAvail = p.availableStockForSize(selectedSize);
+          final canBuy = p.status == 'active' && sizeAvail > 0;
+          final maxQty = sizeAvail > 0 ? (sizeAvail > 20 ? 20 : sizeAvail) : 1;
+
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
@@ -712,17 +768,42 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  // Multi-image swipeable gallery
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: AspectRatio(
                       aspectRatio: 16 / 10,
-                      child: imgUrl.isNotEmpty
-                          ? Image.network(
-                              imgUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => _imgPlaceholder(p.title),
-                            )
-                          : _imgPlaceholder(p.title),
+                      child: gallery.isEmpty
+                          ? _imgPlaceholder(p.title)
+                          : Stack(
+                              children: [
+                                PageView.builder(
+                                  itemCount: gallery.length,
+                                  onPageChanged: (i) => setSheetState(() => galleryIdx = i),
+                                  itemBuilder: (_, i) => DZoneImage(
+                                    imageUrl: gallery[i],
+                                    baseUrl: widget.store.api.baseUrl,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                if (gallery.length > 1)
+                                  Positioned(
+                                    bottom: 8,
+                                    right: 8,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.65),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        '${galleryIdx + 1}/${gallery.length}',
+                                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -747,11 +828,23 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                           bg: palette.accentSoft,
                           fg: palette.accent,
                         ),
+                      if (!canBuy)
+                        const _BadgeChip(
+                          text: 'OUT OF STOCK',
+                          bg: Color(0xFFFFF1F2),
+                          fg: DZoneTheme.crimson,
+                        ),
+                      if (sellerScore != null)
+                        _BadgeChip(
+                          text: 'Seller ${sellerScore.trustScore.round()}/100 · ${sellerScore.tier}',
+                          bg: const Color(0xFFEFF6FF),
+                          fg: DZoneTheme.sapphire,
+                        ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    p.brand.toUpperCase(),
+                    '${p.brand.toUpperCase()} · ${p.storeName}',
                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.muted),
                   ),
                   const SizedBox(height: 2),
@@ -778,34 +871,109 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                             decoration: TextDecoration.lineThrough,
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Save ${formatINR(p.mrp - p.price)}',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DZoneTheme.emerald),
+                        ),
                       ],
                     ],
                   ),
+                  if (p.color.isNotEmpty || p.fabric.isNotEmpty || p.attributes.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (p.color.isNotEmpty && p.color != 'Standard')
+                          _BadgeChip(text: '${colorLabelForCategory(p.category)}: ${p.color}', bg: DZoneTheme.cream, fg: DZoneTheme.ink),
+                        if (p.fabric.isNotEmpty && p.fabric != 'Standard')
+                          _BadgeChip(text: '${fabricLabelForCategory(p.category)}: ${p.fabric}', bg: DZoneTheme.cream, fg: DZoneTheme.ink),
+                        ...p.attributes.entries.map(
+                          (e) => _BadgeChip(text: '${e.key}: ${e.value}', bg: const Color(0xFFF3F4F6), fg: DZoneTheme.ink),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (p.description.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(p.description, style: const TextStyle(fontSize: 13, color: Color(0xFF4A453F), height: 1.4)),
                   ],
                   const SizedBox(height: 12),
-                  const Text('Select Option / Size', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Select Option / Size', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      Text(
+                        sizeAvail > 0 ? '$sizeAvail in stock' : 'Out of stock',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: sizeAvail > 0 ? DZoneTheme.emerald : DZoneTheme.crimson),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
                     children: p.sizes.map((sz) {
                       final picked = selectedSize == sz;
+                      final avail = p.availableStockForSize(sz);
                       return ChoiceChip(
-                        label: Text(sz),
+                        label: Text(avail > 0 ? sz : '$sz (Out)'),
                         selected: picked,
                         selectedColor: DZoneTheme.ink,
                         labelStyle: TextStyle(
-                          color: picked ? Colors.white : DZoneTheme.ink,
+                          color: avail <= 0
+                              ? DZoneTheme.muted
+                              : (picked ? Colors.white : DZoneTheme.ink),
                           fontWeight: FontWeight.w600,
                         ),
-                        onSelected: (_) => setSheetState(() => selectedSize = sz),
+                        onSelected: (_) => setSheetState(() {
+                          selectedSize = sz;
+                          qty = 1;
+                        }),
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Text('Quantity:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 10),
+                      IconButton.outlined(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: qty > 1 ? () => setSheetState(() => qty--) : null,
+                        icon: const Icon(Icons.remove, size: 16),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text('$qty', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                      ),
+                      IconButton.outlined(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: qty < maxQty ? () => setSheetState(() => qty++) : null,
+                        icon: const Icon(Icons.add, size: 16),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () async {
+                          if (!widget.store.isSignedIn) {
+                            Navigator.pop(ctx);
+                            widget.onOpenAccount();
+                            return;
+                          }
+                          try {
+                            await widget.store.toggleShoppingList(p, size: selectedSize, quantity: qty);
+                            _toast('Updated Monthly Shopping List!');
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
+                        },
+                        icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                        label: const Text('Monthly List', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -815,22 +983,24 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                             minimumSize: const Size.fromHeight(48),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           ),
-                          onPressed: () async {
-                            Navigator.pop(ctx);
-                            if (!widget.store.isSignedIn) {
-                              _toast('Sign in to add items to your synced bag');
-                              widget.onOpenAccount();
-                              return;
-                            }
-                            try {
-                              await widget.store.addToBag(p, selectedSize);
-                              _toast('Added to Bag');
-                            } catch (e) {
-                              _toast(e.toString());
-                            }
-                          },
+                          onPressed: !canBuy
+                              ? null
+                              : () async {
+                                  Navigator.pop(ctx);
+                                  if (!widget.store.isSignedIn) {
+                                    _toast('Sign in to add items to your synced bag');
+                                    widget.onOpenAccount();
+                                    return;
+                                  }
+                                  try {
+                                    await widget.store.addToBag(p, selectedSize, quantity: qty);
+                                    _toast('Added $qty × ${p.title} to Bag');
+                                  } catch (e) {
+                                    _toast(e.toString());
+                                  }
+                                },
                           icon: const Icon(Icons.shopping_bag_outlined, size: 18),
-                          label: const Text('Add to Bag', style: TextStyle(fontWeight: FontWeight.w700)),
+                          label: Text(canBuy ? 'Add to Bag' : 'Out of Stock', style: const TextStyle(fontWeight: FontWeight.w700)),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -840,19 +1010,53 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           side: const BorderSide(color: DZoneTheme.ink),
                         ),
-                        onPressed: () async {
-                          Navigator.pop(ctx);
-                          if (!widget.store.isSignedIn) {
-                            widget.onOpenAccount();
-                            return;
-                          }
-                          await widget.store.addToBag(p, selectedSize);
-                          widget.onOpenBag();
-                        },
+                        onPressed: !canBuy
+                            ? null
+                            : () async {
+                                Navigator.pop(ctx);
+                                if (!widget.store.isSignedIn) {
+                                  widget.onOpenAccount();
+                                  return;
+                                }
+                                try {
+                                  await widget.store.addToBag(p, selectedSize, quantity: qty);
+                                  widget.onOpenBag();
+                                } catch (e) {
+                                  _toast(e.toString());
+                                }
+                              },
                         child: const Text('Buy Now', style: TextStyle(color: DZoneTheme.ink, fontWeight: FontWeight.w700)),
                       ),
                     ],
                   ),
+                  if (reviews != null && reviews!.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    Text('Customer Reviews (${reviews!.length})', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    ...reviews!.take(5).map((r) => Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: DZoneTheme.cream,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${"★" * r.rating}  ${r.title}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                              Text(r.buyerName, style: const TextStyle(fontSize: 10.5, color: DZoneTheme.muted)),
+                              const SizedBox(height: 2),
+                              Text(r.comment, style: const TextStyle(fontSize: 12)),
+                              if (r.sellerReply.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text('Reply: ${r.sellerReply}', style: const TextStyle(fontSize: 11, color: DZoneTheme.emerald, fontWeight: FontWeight.w600)),
+                                ),
+                            ],
+                          ),
+                        )),
+                  ],
                 ],
               ),
             ),
@@ -1076,7 +1280,6 @@ class _ProductTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final img = product.resolveImageUrl(baseUrl);
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(12),
@@ -1097,13 +1300,27 @@ class _ProductTile extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    img.isNotEmpty
-                        ? Image.network(
-                            img,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => _imgPlaceholder(product.title),
-                          )
-                        : _imgPlaceholder(product.title),
+                    DZoneImage(
+                      imageUrl: product.galleryImages.isNotEmpty ? product.galleryImages.first : '',
+                      baseUrl: baseUrl,
+                      fit: BoxFit.cover,
+                    ),
+                    if (product.isOutOfStock)
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: DZoneTheme.crimson,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: const Text(
+                            'OUT OF STOCK',
+                            style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       top: 6,
                       right: 6,
@@ -1220,12 +1437,12 @@ class _ProductTile extends StatelessWidget {
                             height: 30,
                             child: FilledButton(
                               style: FilledButton.styleFrom(
-                                backgroundColor: accent,
+                                backgroundColor: product.isOutOfStock ? DZoneTheme.muted : accent,
                                 padding: const EdgeInsets.symmetric(horizontal: 10),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                               ),
-                              onPressed: onQuickAdd,
-                              child: const Text('Add', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              onPressed: product.isOutOfStock ? null : onQuickAdd,
+                              child: Text(product.isOutOfStock ? 'OOS' : 'Add', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                             ),
                           ),
                         ],

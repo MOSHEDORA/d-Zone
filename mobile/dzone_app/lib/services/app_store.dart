@@ -6,6 +6,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dzone_models.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/dzone_image.dart';
 import 'dzone_api.dart';
 
 class AppStore extends ChangeNotifier {
@@ -38,6 +39,7 @@ class AppStore extends ChangeNotifier {
   String activeCategory = 'All';
   String searchQuery = '';
   String serviceSearchQuery = '';
+  String sortKey = 'featured';
 
   // Buyer Catalog & Orders
   List<Product> products = [];
@@ -50,6 +52,7 @@ class AppStore extends ChangeNotifier {
   List<ServiceOffering> serviceOfferings = [];
   List<ServiceProvider> serviceProviders = [];
   List<ServiceBooking> serviceBookings = [];
+  List<ServiceBooking> providerBookings = [];
   List<SupportTicket> supportTickets = [];
 
   // Seller & Service Supplier State
@@ -57,6 +60,7 @@ class AppStore extends ChangeNotifier {
   SellerPayoutProfile? payoutProfile;
   List<Product> sellerProducts = [];
   List<OrderRecord> sellerOrders = [];
+  List<DeliveryDispatch> sellerDispatches = [];
   List<PayoutRecord> sellerPayouts = [];
   List<ReturnRequest> sellerReturns = [];
   List<CustomerReview> sellerReviews = [];
@@ -95,6 +99,7 @@ class AppStore extends ChangeNotifier {
     if (savedUrl != null && savedUrl.isNotEmpty) {
       api.baseUrl = savedUrl;
     }
+    DZoneImage.defaultBaseUrl = api.baseUrl;
     api.token = prefs.getString(_kToken);
     final savedUserJson = prefs.getString(_kUser);
     if (savedUserJson != null && savedUserJson.isNotEmpty) {
@@ -139,6 +144,7 @@ class AppStore extends ChangeNotifier {
     final clean = url.trim().replaceAll(RegExp(r'/+$'), '');
     if (clean.isEmpty) return;
     api.baseUrl = clean.startsWith('http') ? clean : 'https://$clean';
+    DZoneImage.defaultBaseUrl = api.baseUrl;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kServerUrl, api.baseUrl);
     notifyListeners();
@@ -170,34 +176,42 @@ class AppStore extends ChangeNotifier {
       sellerScores = results[6] as Map<String, SellerScore>;
 
       if (isSignedIn) {
+        try {
+          profile = await api.fetchProfile();
+        } on ApiException catch (e) {
+          if (e.statusCode == 401) {
+            await signOut();
+            errorMessage = 'Session expired. Please sign in again.';
+            return;
+          }
+        } catch (_) {}
+
         final authed = await Future.wait([
-          api.fetchProfile().catchError((_) => profile),
           api.fetchAccessProfile().catchError((_) => access),
           api.fetchCart().catchError((_) => cart),
           api.fetchWishlistIds().catchError((_) => wishlistIds.toList()),
           api.fetchShoppingList().catchError((_) => shoppingList),
           api.fetchOrders(scope: 'buyer').catchError((_) => orders),
           api.fetchReturns(scope: 'buyer').catchError((_) => buyerReturns),
-          api.fetchServiceBookings().catchError((_) => serviceBookings),
+          api.fetchServiceBookings(scope: 'buyer').catchError((_) => serviceBookings),
           api.fetchSupportTickets(scope: 'mine').catchError((_) => supportTickets),
           api.fetchMyKyc().catchError((_) => (seller: sellerKyc, serviceSupplier: serviceSupplierKyc)),
           api.fetchSellerStore(user!.uid).catchError((_) => sellerStore),
           api.fetchMyServiceProvider().catchError((_) => myServiceProvider),
         ]);
-        profile = authed[0] as UserProfile?;
-        access = authed[1] as AccessProfile;
-        cart = authed[2] as List<CartItem>;
-        wishlistIds = (authed[3] as List<String>).toSet();
-        shoppingList = authed[4] as List<ShoppingListItem>;
-        orders = authed[5] as List<OrderRecord>;
-        buyerReturns = authed[6] as List<ReturnRequest>;
-        serviceBookings = authed[7] as List<ServiceBooking>;
-        supportTickets = authed[8] as List<SupportTicket>;
-        final kycPair = authed[9] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
+        access = authed[0] as AccessProfile;
+        cart = authed[1] as List<CartItem>;
+        wishlistIds = (authed[2] as List<String>).toSet();
+        shoppingList = authed[3] as List<ShoppingListItem>;
+        orders = authed[4] as List<OrderRecord>;
+        buyerReturns = authed[5] as List<ReturnRequest>;
+        serviceBookings = authed[6] as List<ServiceBooking>;
+        supportTickets = authed[7] as List<SupportTicket>;
+        final kycPair = authed[8] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
         sellerKyc = kycPair.seller;
         serviceSupplierKyc = kycPair.serviceSupplier;
-        sellerStore = authed[10] as SellerStore?;
-        myServiceProvider = authed[11] as ServiceProvider?;
+        sellerStore = authed[9] as SellerStore?;
+        myServiceProvider = authed[10] as ServiceProvider?;
       }
       errorMessage = null;
     } catch (e) {
@@ -215,25 +229,29 @@ class AppStore extends ChangeNotifier {
       api.fetchMyPayoutProfile().catchError((_) => payoutProfile),
       api.fetchProducts(sellerId: user!.uid).catchError((_) => sellerProducts),
       api.fetchOrders(scope: 'seller').catchError((_) => sellerOrders),
+      api.fetchDispatches(scope: 'seller').catchError((_) => sellerDispatches),
       api.fetchPayouts(scope: 'seller').catchError((_) => sellerPayouts),
       api.fetchReturns(scope: 'seller').catchError((_) => sellerReturns),
       api.fetchReviews(sellerId: user!.uid).catchError((_) => sellerReviews),
       api.fetchSellerScores().catchError((_) => sellerScores),
       api.fetchMyKyc().catchError((_) => (seller: sellerKyc, serviceSupplier: serviceSupplierKyc)),
       api.fetchGeoBroadcasts(scope: 'vendor').catchError((_) => vendorBroadcasts),
+      api.fetchProducts().catchError((_) => products),
     ]);
     sellerStore = res[0] as SellerStore?;
     payoutProfile = res[1] as SellerPayoutProfile?;
     sellerProducts = res[2] as List<Product>;
     sellerOrders = res[3] as List<OrderRecord>;
-    sellerPayouts = res[4] as List<PayoutRecord>;
-    sellerReturns = res[5] as List<ReturnRequest>;
-    sellerReviews = res[6] as List<CustomerReview>;
-    sellerScores = res[7] as Map<String, SellerScore>;
-    final kycPair = res[8] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
+    sellerDispatches = res[4] as List<DeliveryDispatch>;
+    sellerPayouts = res[5] as List<PayoutRecord>;
+    sellerReturns = res[6] as List<ReturnRequest>;
+    sellerReviews = res[7] as List<CustomerReview>;
+    sellerScores = res[8] as Map<String, SellerScore>;
+    final kycPair = res[9] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
     sellerKyc = kycPair.seller;
     serviceSupplierKyc = kycPair.serviceSupplier;
-    vendorBroadcasts = res[9] as List<GeoBroadcast>;
+    vendorBroadcasts = res[10] as List<GeoBroadcast>;
+    products = res[11] as List<Product>;
     notifyListeners();
   }
 
@@ -243,13 +261,13 @@ class AppStore extends ChangeNotifier {
       api.fetchMyServiceProvider().catchError((_) => myServiceProvider),
       api.fetchServiceOfferings().catchError((_) => serviceOfferings),
       api.fetchServiceAlerts().catchError((_) => serviceAlerts),
-      api.fetchServiceBookings().catchError((_) => serviceBookings),
+      api.fetchServiceBookings(scope: 'provider').catchError((_) => providerBookings),
       api.fetchMyKyc().catchError((_) => (seller: sellerKyc, serviceSupplier: serviceSupplierKyc)),
     ]);
     myServiceProvider = res[0] as ServiceProvider?;
     serviceOfferings = res[1] as List<ServiceOffering>;
     serviceAlerts = res[2] as List<ServiceAlert>;
-    serviceBookings = res[3] as List<ServiceBooking>;
+    providerBookings = res[3] as List<ServiceBooking>;
     final kycPair = res[4] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
     sellerKyc = kycPair.seller;
     serviceSupplierKyc = kycPair.serviceSupplier;
@@ -295,6 +313,11 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSortKey(String key) {
+    sortKey = key;
+    notifyListeners();
+  }
+
   bool isProductNearBuyer(Product p) {
     if (p.isQuickOnly) return true;
     final bPin = location.postalCode.replaceAll(RegExp(r'\D'), '');
@@ -328,7 +351,7 @@ class AppStore extends ChangeNotifier {
 
   List<Product> get filteredProducts {
     final q = searchQuery.trim().toLowerCase();
-    return sectionProducts.where((p) {
+    final list = sectionProducts.where((p) {
       if (activeSection == StorefrontSection.food || activeSection == StorefrontSection.groceries) {
         // Locked to Quick delivery only
       } else {
@@ -340,11 +363,26 @@ class AppStore extends ChangeNotifier {
         return false;
       }
       if (q.isNotEmpty) {
-        final hay = '${p.title} ${p.brand} ${p.category} ${p.subCategory} ${p.storeName} ${p.stockPincode}'.toLowerCase();
+        final hay = '${p.title} ${p.brand} ${p.category} ${p.subCategory} ${p.storeName} ${p.stockPincode} ${p.color} ${p.fabric}'.toLowerCase();
         if (!hay.contains(q)) return false;
       }
       return true;
     }).toList();
+
+    switch (sortKey) {
+      case 'price-asc':
+        list.sort((a, b) => a.price.compareTo(b.price));
+        break;
+      case 'price-desc':
+        list.sort((a, b) => b.price.compareTo(a.price));
+        break;
+      case 'discount-desc':
+        list.sort((a, b) => b.discountPercent.compareTo(a.discountPercent));
+        break;
+      default:
+        break;
+    }
+    return list;
   }
 
   // ==================== LOCATION ====================
@@ -480,11 +518,13 @@ class AppStore extends ChangeNotifier {
     orders = [];
     buyerReturns = [];
     serviceBookings = [];
+    providerBookings = [];
     supportTickets = [];
     sellerStore = null;
     payoutProfile = null;
     sellerProducts = [];
     sellerOrders = [];
+    sellerDispatches = [];
     sellerPayouts = [];
     sellerReturns = [];
     sellerReviews = [];
@@ -493,6 +533,10 @@ class AppStore extends ChangeNotifier {
     myServiceProvider = null;
     serviceAlerts = [];
     vendorBroadcasts = [];
+    searchQuery = '';
+    serviceSearchQuery = '';
+    activeCategory = 'All';
+    sortKey = 'featured';
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kToken);
     await prefs.remove(_kUser);
@@ -523,8 +567,14 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> toggleShoppingList(Product product) async {
-    await api.toggleShoppingList(product);
+  Future<void> toggleShoppingList(Product product, {String? size, int quantity = 1}) async {
+    await api.toggleShoppingList(product, size: size, quantity: quantity);
+    shoppingList = await api.fetchShoppingList();
+    notifyListeners();
+  }
+
+  Future<void> toggleShoppingListById(String productId, {String size = 'Standard', int quantity = 1}) async {
+    await api.toggleShoppingListById(productId, size: size, quantity: quantity);
     shoppingList = await api.fetchShoppingList();
     notifyListeners();
   }
@@ -544,6 +594,8 @@ class AppStore extends ChangeNotifier {
     required String paymentMethod,
     String? couponCode,
     bool redeemLoyaltyPoints = false,
+    String deliverySpeedMode = 'quick',
+    String? deliverySlot,
   }) async {
     final created = await api.checkout(
       buyerName: name,
@@ -554,7 +606,32 @@ class AppStore extends ChangeNotifier {
       paymentMethod: paymentMethod,
       couponCode: couponCode,
       redeemLoyaltyPoints: redeemLoyaltyPoints,
+      deliverySpeedMode: deliverySpeedMode,
+      deliverySlot: deliverySlot,
     );
+    // Notify nearby sellers via expanding-radius geo-broadcast (matches web app)
+    for (final ord in created) {
+      unawaited(
+        api.createGeoBroadcast({
+          'referenceId': ord.orderId,
+          'referenceNumber': ord.orderNumber,
+          'broadcastType': 'order',
+          'title': ord.productTitle,
+          'itemSummary': '${ord.quantity} × ${ord.productTitle}',
+          'amount': ord.totalAmount,
+          'paymentMethod': paymentMethod,
+          'preferredVendorId': ord.sellerId,
+          'buyerName': name,
+          'buyerPhone': phone,
+          'buyerAddress': address,
+          'buyerCity': city,
+          'buyerPostalCode': postalCode,
+          if (location.lat != 0 || location.lng != 0) 'buyerLat': location.lat,
+          if (location.lat != 0 || location.lng != 0) 'buyerLng': location.lng,
+          'buyerHasGps': location.fromGps && (location.lat != 0 || location.lng != 0),
+        }).catchError((_) {}),
+      );
+    }
     cart = await api.fetchCart();
     orders = await api.fetchOrders(scope: 'buyer');
     profile = await api.fetchProfile().catchError((_) => profile);
@@ -600,25 +677,35 @@ class AppStore extends ChangeNotifier {
       postalCode: postalCode,
       accountMode: accountMode,
     );
+    if (accountMode == 'seller' && isSignedIn) {
+      unawaited(refreshSellerWorkspace());
+    }
     notifyListeners();
   }
 
   Future<void> bookService(Map<String, dynamic> payload) async {
     await api.createServiceBooking(payload);
-    serviceBookings = await api.fetchServiceBookings();
+    serviceBookings = await api.fetchServiceBookings(scope: 'buyer');
     notifyListeners();
   }
 
   Future<void> cancelServiceBooking(String bookingId) async {
     await api.cancelServiceBooking(bookingId);
-    serviceBookings = await api.fetchServiceBookings();
+    serviceBookings = await api.fetchServiceBookings(scope: 'buyer');
     notifyListeners();
   }
 
   Future<void> approveServiceEstimate(String bookingId) async {
     await api.approveServiceEstimate(bookingId);
-    serviceBookings = await api.fetchServiceBookings();
+    serviceBookings = await api.fetchServiceBookings(scope: 'buyer');
     notifyListeners();
+  }
+
+  Future<void> refreshSellerScores() async {
+    try {
+      sellerScores = await api.fetchSellerScores();
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> refreshSupportTickets() async {

@@ -239,11 +239,21 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                     ],
                   ),
                 ),
+                IconButton(
+                  tooltip: 'Edit Package',
+                  icon: const Icon(Icons.edit_outlined, size: 19, color: DZoneTheme.sapphire),
+                  onPressed: () => _openAddOfferingSheet(existing: o),
+                ),
                 Switch(
                   value: o.status == 'active',
                   onChanged: (v) async {
-                    await s.api.updateServiceOffering(o.offeringId, {'status': v ? 'active' : 'paused'});
-                    await _load();
+                    try {
+                      await s.api.updateServiceOffering(o.offeringId, {'status': v ? 'active' : 'paused'});
+                      _toast('Package set to ${v ? "active" : "paused"}');
+                      await _load();
+                    } catch (e) {
+                      _toast(e.toString());
+                    }
                   },
                 ),
               ],
@@ -255,6 +265,7 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
   }
 
   Widget _buildJobsTab(AppStore s) {
+    final jobs = s.providerBookings;
     return RefreshIndicator(
       color: DZoneTheme.sapphire,
       onRefresh: _load,
@@ -288,8 +299,13 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                         children: [
                           TextButton(
                             onPressed: () async {
-                              await s.api.declineServiceAlert(a.alertId);
-                              await _load();
+                              try {
+                                await s.api.declineServiceAlert(a.alertId);
+                                _toast('Alert declined');
+                                await _load();
+                              } catch (e) {
+                                _toast(e.toString());
+                              }
                             },
                             child: const Text('Decline'),
                           ),
@@ -312,9 +328,11 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                   ),
                 )),
           const SizedBox(height: 12),
-          Text('Assigned Bookings (${s.serviceBookings.length})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+          Text('Assigned Bookings (${jobs.length})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
-          ...s.serviceBookings.map((b) => Container(
+          if (jobs.isEmpty)
+            const Text('No assigned customer jobs yet.', style: TextStyle(fontSize: 12.5, color: DZoneTheme.muted)),
+          ...jobs.map((b) => Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -345,16 +363,26 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                         if (b.status == 'accepted')
                           FilledButton(
                             onPressed: () async {
-                              await s.api.updateServiceBookingStatus(b.bookingId, 'en_route');
-                              await _load();
+                              try {
+                                await s.api.updateServiceBookingStatus(b.bookingId, 'en_route');
+                                _toast('Marked En Route');
+                                await _load();
+                              } catch (e) {
+                                _toast(e.toString());
+                              }
                             },
                             child: const Text('En Route', style: TextStyle(fontSize: 11.5)),
                           ),
                         if (b.status == 'en_route')
                           FilledButton(
                             onPressed: () async {
-                              await s.api.updateServiceBookingStatus(b.bookingId, 'in_progress');
-                              await _load();
+                              try {
+                                await s.api.updateServiceBookingStatus(b.bookingId, 'in_progress');
+                                _toast('Job started');
+                                await _load();
+                              } catch (e) {
+                                _toast(e.toString());
+                              }
                             },
                             child: const Text('Start Job', style: TextStyle(fontSize: 11.5)),
                           ),
@@ -568,16 +596,21 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
     );
   }
 
-  void _openAddOfferingSheet() {
+  void _openAddOfferingSheet({ServiceOffering? existing}) {
     final pr = widget.store.myServiceProvider;
-    String category = pr?.categories.isNotEmpty == true ? pr!.categories.first : kServiceCategories.first;
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    final priceCtrl = TextEditingController();
-    final mrpCtrl = TextEditingController();
-    final durCtrl = TextEditingController(text: '60');
-    final warCtrl = TextEditingController(text: '30');
+    String category = existing?.category ??
+        (pr?.categories.isNotEmpty == true ? pr!.categories.first : kServiceCategories.first);
+    if (!kServiceCategories.contains(category)) category = kServiceCategories.first;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final descCtrl = TextEditingController(text: existing?.description ?? '');
+    final priceCtrl = TextEditingController(text: existing != null ? existing.price.toStringAsFixed(0) : '');
+    final mrpCtrl = TextEditingController(text: existing != null ? existing.mrp.toStringAsFixed(0) : '');
+    final visitCtrl = TextEditingController(text: existing != null && existing.visitingCharge > 0 ? existing.visitingCharge.toStringAsFixed(0) : '');
+    final srvCtrl = TextEditingController(text: existing != null && existing.serviceCharge > 0 ? existing.serviceCharge.toStringAsFixed(0) : '');
+    final durCtrl = TextEditingController(text: existing != null ? '${existing.durationMins}' : '60');
+    final warCtrl = TextEditingController(text: existing != null ? '${existing.warrantyDays}' : '30');
     bool saving = false;
+    String? formError;
 
     showModalBottomSheet<void>(
       context: context,
@@ -592,23 +625,43 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Add Service Package', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                Text(existing == null ? 'Add Service Package' : 'Edit Service Package', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 10),
+                if (formError != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF1F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: DZoneTheme.crimson.withValues(alpha: 0.4)),
+                    ),
+                    child: Text(formError!, style: const TextStyle(color: DZoneTheme.crimson, fontSize: 12, fontWeight: FontWeight.w600)),
+                  ),
                 DropdownButtonFormField<String>(
-                  initialValue: kServiceCategories.contains(category) ? category : kServiceCategories.first,
+                  key: ValueKey('srv_cat_$category'),
+                  initialValue: category,
                   items: kServiceCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
                   onChanged: (v) => setSheet(() => category = v ?? category),
                 ),
                 const SizedBox(height: 8),
-                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Service Title')),
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Service Title *')),
                 const SizedBox(height: 8),
                 TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'What is included')),
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price ₹'))),
+                    Expanded(child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price ₹ *'))),
                     const SizedBox(width: 8),
                     Expanded(child: TextField(controller: mrpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'MRP ₹'))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: visitCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Visiting Fee ₹'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: srvCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Service Charge ₹'))),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -626,37 +679,60 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                       ? null
                       : () async {
                           final price = double.tryParse(priceCtrl.text.trim()) ?? 0;
-                          if (titleCtrl.text.trim().isEmpty || price <= 0) return;
-                          setSheet(() => saving = true);
+                          if (titleCtrl.text.trim().isEmpty || price <= 0) {
+                            setSheet(() => formError = 'Enter a service title and a valid price > ₹0.');
+                            return;
+                          }
+                          setSheet(() {
+                            saving = true;
+                            formError = null;
+                          });
                           try {
-                            await widget.store.api.createServiceOffering({
+                            final payload = {
                               'category': category,
                               'title': titleCtrl.text.trim(),
                               'description': descCtrl.text.trim(),
                               'price': price,
                               'mrp': double.tryParse(mrpCtrl.text.trim()) ?? price,
+                              if ((double.tryParse(visitCtrl.text.trim()) ?? 0) > 0) 'visitingCharge': double.tryParse(visitCtrl.text.trim()),
+                              if ((double.tryParse(srvCtrl.text.trim()) ?? 0) > 0) 'serviceCharge': double.tryParse(srvCtrl.text.trim()),
                               'durationMins': int.tryParse(durCtrl.text.trim()) ?? 60,
                               'warrantyDays': int.tryParse(warCtrl.text.trim()) ?? 30,
                               'city': pr?.city ?? widget.store.location.city,
-                              'stock': 10,
-                            });
+                              'stock': existing?.stock ?? 10,
+                            };
+                            if (existing == null) {
+                              await widget.store.api.createServiceOffering(payload);
+                              _toast('Service package published!');
+                            } else {
+                              await widget.store.api.updateServiceOffering(existing.offeringId, payload);
+                              _toast('Service package updated!');
+                            }
                             if (ctx.mounted) Navigator.pop(ctx);
-                            _toast('Service package published!');
                             await _load();
                           } catch (e) {
-                            _toast(e.toString());
+                            setSheet(() => formError = e.toString());
                           } finally {
                             if (ctx.mounted) setSheet(() => saving = false);
                           }
                         },
-                  child: Text(saving ? 'Publishing...' : 'Publish Package'),
+                  child: Text(saving ? 'Saving...' : (existing == null ? 'Publish Package' : 'Save Changes')),
                 ),
               ],
             ),
           ),
         ),
       ),
-    );
+    ).then((_) {
+      titleCtrl.dispose();
+      descCtrl.dispose();
+      priceCtrl.dispose();
+      mrpCtrl.dispose();
+      visitCtrl.dispose();
+      srvCtrl.dispose();
+      durCtrl.dispose();
+      warCtrl.dispose();
+    });
   }
 
   void _openEstimateSheet(ServiceBooking b) {

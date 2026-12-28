@@ -351,8 +351,102 @@ class _SupportScreenState extends State<SupportScreen> {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: const Color(0xFFFED7AA)),
                       ),
-                      child: Text(current.description, style: const TextStyle(fontSize: 13)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(current.description, style: const TextStyle(fontSize: 13)),
+                          if (current.attachments.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: current.attachments.map((att) => ActionChip(
+                                    avatar: const Icon(Icons.attachment_rounded, size: 15),
+                                    label: Text(att.fileName, style: const TextStyle(fontSize: 11)),
+                                    onPressed: () async {
+                                      try {
+                                        final bytes = await widget.store.api.fetchBinaryBytes('/api/support/attachments/${Uri.encodeComponent(att.attachmentId)}');
+                                        if (!ctx.mounted) return;
+                                        showDialog<void>(
+                                          context: ctx,
+                                          builder: (dCtx) => Dialog(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                AppBar(
+                                                  title: Text(att.fileName, style: const TextStyle(fontSize: 14)),
+                                                  automaticallyImplyLeading: false,
+                                                  actions: [IconButton(onPressed: () => Navigator.pop(dCtx), icon: const Icon(Icons.close))],
+                                                ),
+                                                Padding(
+                                                  padding: const EdgeInsets.all(10),
+                                                  child: Image.memory(bytes, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('Cannot preview this file format.')),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      } catch (e) {
+                                        _toast(e.toString());
+                                      }
+                                    },
+                                  )).toList(),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
+                    if (current.status == 'resolved' || current.status == 'closed')
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Ticket Resolved', style: TextStyle(fontWeight: FontWeight.w800, color: DZoneTheme.emerald, fontSize: 12.5)),
+                            if (current.resolutionSummary.isNotEmpty)
+                              Text(current.resolutionSummary, style: const TextStyle(fontSize: 12)),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    try {
+                                      final updated = await widget.store.api.updateSupportTicket(current.ticketId, {'customerReopen': true, 'reopenNote': 'Customer requested reopen from mobile app'});
+                                      setSheet(() => current = updated);
+                                      await _load();
+                                      _toast('Ticket reopened.');
+                                    } catch (e) {
+                                      _toast(e.toString());
+                                    }
+                                  },
+                                  child: const Text('Reopen Ticket', style: TextStyle(fontSize: 11.5)),
+                                ),
+                                if (current.customerRating == 0)
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
+                                    onPressed: () async {
+                                      try {
+                                        final updated = await widget.store.api.updateSupportTicket(current.ticketId, {'customerRating': 5, 'customerFeedback': 'Rated 5/5 from mobile app'});
+                                        setSheet(() => current = updated);
+                                        await _load();
+                                        _toast('Thank you for rating support!');
+                                      } catch (e) {
+                                        _toast(e.toString());
+                                      }
+                                    },
+                                    child: const Text('Rate 5★', style: TextStyle(fontSize: 11.5)),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ...current.messages.where((m) => !m.isInternal).map((m) {
                       final isMe = m.senderRole == 'customer';
                       return Align(

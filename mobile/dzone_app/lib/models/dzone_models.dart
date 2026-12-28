@@ -139,7 +139,136 @@ List<String> variantsForCategory(String category) {
   return ['Standard', 'Pack of 2', 'Combo Pack', 'Free Size'];
 }
 
-// ==================== AUTH & PROFILE ====================
+String colorLabelForCategory(String category) {
+  final c = category.toLowerCase();
+  if (c.contains('grocer') || c.contains('food')) return 'Flavor / Variant / Diet';
+  if (c.contains('health') || c.contains('medicine')) return 'Form / Strength';
+  if (c.contains('beauty')) return 'Shade / Skin Type';
+  return 'Color / Finish';
+}
+
+String fabricLabelForCategory(String category) {
+  final c = category.toLowerCase();
+  if (c.contains('grocer') || c.contains('food')) return 'Ingredients / Pack Type';
+  if (c.contains('health') || c.contains('medicine')) return 'Composition / Dosage';
+  if (c.contains('mobile') || c.contains('electronic') || c.contains('tv')) return 'Processor / Material / Specs';
+  if (c.contains('beauty')) return 'Key Ingredients';
+  return 'Fabric / Material';
+}
+
+class CategoryAttrField {
+  final String key;
+  final String label;
+  final String placeholder;
+  final bool required;
+  final List<String> options;
+
+  const CategoryAttrField({
+    required this.key,
+    required this.label,
+    this.placeholder = '',
+    this.required = false,
+    this.options = const [],
+  });
+}
+
+const Map<String, List<CategoryAttrField>> kCategoryAttributeSchemas = {
+  'Health & Wellness': [
+    CategoryAttrField(key: 'batchNumber', label: 'Batch / Lot Number', placeholder: 'e.g. PCM-2026-B4', required: true),
+    CategoryAttrField(key: 'mfgDate', label: 'Mfg Date (YYYY-MM)', placeholder: 'e.g. 2026-01'),
+    CategoryAttrField(key: 'expiryDate', label: 'Expiry Date (YYYY-MM)', placeholder: 'e.g. 2027-12', required: true),
+    CategoryAttrField(
+      key: 'prescriptionType',
+      label: 'Rx / Schedule Type',
+      options: ['OTC (No Prescription)', 'Rx Prescription Required', 'Ayurvedic / Herbal', 'Medical Device / Equipment'],
+    ),
+    CategoryAttrField(key: 'composition', label: 'Active Composition / Dosage', placeholder: 'e.g. Paracetamol IP 650 mg'),
+  ],
+  'Groceries & Essentials': [
+    CategoryAttrField(key: 'expiryDate', label: 'Expiry / Best Before (YYYY-MM)', placeholder: 'e.g. 2027-06', required: true),
+    CategoryAttrField(key: 'mfgDate', label: 'Packed / Mfg Date (YYYY-MM)', placeholder: 'e.g. 2026-12'),
+    CategoryAttrField(
+      key: 'dietaryType',
+      label: 'Food / Dietary Type',
+      options: ['Vegetarian (Green Dot)', 'Vegan / Cold-Pressed', 'Non-Vegetarian', 'Household / Non-Food'],
+    ),
+    CategoryAttrField(key: 'fssaiLicense', label: 'FSSAI / Origin Note', placeholder: 'e.g. FSSAI 10012022000123'),
+  ],
+  'Food & Restaurants': [
+    CategoryAttrField(
+      key: 'dietaryType',
+      label: 'Veg / Non-Veg Badge',
+      required: true,
+      options: ['Veg', 'Non-Veg', 'Egg', 'Vegan'],
+    ),
+    CategoryAttrField(
+      key: 'cuisine',
+      label: 'Cuisine Type',
+      required: true,
+      options: [
+        'Biryani & Mughlai',
+        'North Indian',
+        'South Indian',
+        'Pizza & Burgers',
+        'Chinese & Asian',
+        'Street Food & Chaat',
+        'Desserts & Bakery',
+        'Healthy Bowls & Salads',
+      ],
+    ),
+    CategoryAttrField(key: 'prepTimeMins', label: 'Prep & Delivery ETA', placeholder: 'e.g. 20-25 mins', required: true),
+    CategoryAttrField(
+      key: 'spiceLevel',
+      label: 'Spice Level',
+      options: ['Mild', 'Medium', 'Spicy', 'Extra Spicy', 'Sweet / Dessert'],
+    ),
+    CategoryAttrField(key: 'servingSize', label: 'Serves / Calories', placeholder: 'e.g. Serves 1-2 · 520 kcal'),
+    CategoryAttrField(key: 'fssaiLicense', label: 'Kitchen FSSAI License', placeholder: 'e.g. 11223344556677'),
+  ],
+  'Mobiles & Tablets': [
+    CategoryAttrField(key: 'ramStorage', label: 'RAM / Storage', placeholder: 'e.g. 8GB / 128GB'),
+    CategoryAttrField(key: 'warranty', label: 'Warranty', placeholder: 'e.g. 1 Year Brand Warranty'),
+  ],
+  'Electronics & Audio': [
+    CategoryAttrField(key: 'warranty', label: 'Warranty', placeholder: 'e.g. 1 Year Brand Warranty'),
+    CategoryAttrField(key: 'modelNumber', label: 'Model Number', placeholder: 'e.g. WH-1000XM5'),
+  ],
+  'Beauty & Personal Care': [
+    CategoryAttrField(key: 'expiryDate', label: 'Expiry Date (YYYY-MM)', placeholder: 'e.g. 2028-01'),
+    CategoryAttrField(key: 'skinType', label: 'Skin / Hair Type', placeholder: 'e.g. All Skin Types'),
+  ],
+};
+
+const List<({String code, String name})> kCourierPartners = [
+  (code: 'delhivery', name: 'Delhivery'),
+  (code: 'bluedart', name: 'Blue Dart'),
+  (code: 'dtdc', name: 'DTDC'),
+  (code: 'xpressbees', name: 'XpressBees'),
+  (code: 'ecom', name: 'Ecom Express'),
+  (code: 'indiapost', name: 'India Post'),
+];
+
+const List<String> kSupportCategoriesFull = [
+  'Order Issue',
+  'Delivery Delay',
+  'Refund / Return',
+  'Product Enquiry',
+  'Service Booking',
+  'Seller / KYC Help',
+  'Medicine Prescription Order',
+  'Kirana Item List Order',
+  'Assisted Order',
+  'Other',
+];
+
+Map<String, String> toStrMap(dynamic v) {
+  if (v is Map) {
+    return v.map((k, val) => MapEntry(k.toString(), val?.toString() ?? ''));
+  }
+  return {};
+}
+
+// ==================== DOMAIN CONSTANTS ====================
 
 class AuthUser {
   final String uid;
@@ -457,9 +586,13 @@ class Product {
   final String imageUrl;
   final List<String> imageUrls;
   final String sellerCity;
+  final String sellerAreaName;
   final String stockPincode;
   final String fabric;
   final String status;
+  final Map<String, String> attributes;
+  final int outOfStockDays;
+  final bool outOfStockAlertOver30Days;
 
   const Product({
     required this.productId,
@@ -479,9 +612,13 @@ class Product {
     required this.imageUrl,
     required this.imageUrls,
     required this.sellerCity,
+    this.sellerAreaName = '',
     required this.stockPincode,
     required this.fabric,
     required this.status,
+    this.attributes = const {},
+    this.outOfStockDays = 0,
+    this.outOfStockAlertOver30Days = false,
   });
 
   int get discountPercent {
@@ -493,6 +630,12 @@ class Product {
   bool get isGrocery => category.toLowerCase().contains('grocer');
   bool get isPharmacy => category.toLowerCase().contains('health') || category.toLowerCase().contains('pharmacy');
   bool get isQuickOnly => isFood || isGrocery;
+  bool get isOutOfStock => stock <= 0 || status != 'active';
+
+  int availableStockForSize(String size) {
+    if (sizeStock.containsKey(size)) return sizeStock[size] ?? 0;
+    return stock;
+  }
 
   List<String> get galleryImages {
     final out = <String>[];
@@ -506,6 +649,7 @@ class Product {
   String resolveImageUrl(String baseUrl) {
     final raw = galleryImages.isNotEmpty ? galleryImages.first : '';
     if (raw.isEmpty) return '';
+    if (raw.startsWith('data:image/')) return raw;
     if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
     if (raw.startsWith('/')) return '$baseUrl$raw';
     return '$baseUrl/$raw';
@@ -531,9 +675,13 @@ class Product {
       imageUrl: toStrVal(j['imageUrl']),
       imageUrls: toStrList(j['imageUrls']),
       sellerCity: toStrVal(j['sellerCity']),
+      sellerAreaName: toStrVal(j['sellerAreaName']),
       stockPincode: toStrVal(j['stockPincode'], toStrVal(j['sellerPostalCode'])),
       fabric: toStrVal(j['fabric']),
       status: toStrVal(j['status'], 'active'),
+      attributes: toStrMap(j['attributes']),
+      outOfStockDays: toIntVal(j['outOfStockDays']),
+      outOfStockAlertOver30Days: toBoolVal(j['outOfStockAlertOver30Days']),
     );
   }
 }
@@ -580,6 +728,7 @@ class ShoppingListItem {
   final String title;
   final String brand;
   final String category;
+  final String size;
   final double price;
   final String imageUrl;
   final int quantity;
@@ -590,17 +739,19 @@ class ShoppingListItem {
     required this.title,
     required this.brand,
     required this.category,
+    this.size = 'Standard',
     required this.price,
     required this.imageUrl,
     required this.quantity,
   });
 
   factory ShoppingListItem.fromJson(Map<String, dynamic> j) => ShoppingListItem(
-        id: toStrVal(j['id'], toStrVal(j['itemId'])),
+        id: toStrVal(j['listItemId'], toStrVal(j['id'], toStrVal(j['itemId']))),
         productId: toStrVal(j['productId']),
         title: toStrVal(j['title'], toStrVal(j['productTitle'], 'Staple')),
         brand: toStrVal(j['brand'], 'D-Zone'),
         category: toStrVal(j['category'], 'Groceries & Essentials'),
+        size: toStrVal(j['size'], 'Standard'),
         price: toDoubleVal(j['price']),
         imageUrl: toStrVal(j['imageUrl']),
         quantity: toIntVal(j['quantity'], 1),
@@ -714,6 +865,7 @@ class CouponValidationResult {
   final double loyaltyDiscount;
   final double totalDiscount;
   final double payableAmount;
+  final int estimatedPointsEarned;
   final String message;
 
   const CouponValidationResult({
@@ -724,17 +876,22 @@ class CouponValidationResult {
     required this.loyaltyDiscount,
     required this.totalDiscount,
     required this.payableAmount,
+    this.estimatedPointsEarned = 0,
     required this.message,
   });
 
   factory CouponValidationResult.fromJson(Map<String, dynamic> j) => CouponValidationResult(
-        valid: toBoolVal(j['valid'], toDoubleVal(j['couponDiscount']) > 0),
+        valid: toBoolVal(j['ok'], toBoolVal(j['valid'], toDoubleVal(j['couponDiscount']) > 0)),
         couponCode: toStrVal(j['couponCode']),
         couponDiscount: toDoubleVal(j['couponDiscount'], toDoubleVal(j['discountAmount'])),
-        loyaltyPointsUsed: toIntVal(j['loyaltyPointsUsed']),
+        loyaltyPointsUsed: toIntVal(j['loyaltyPointsRedeemed'], toIntVal(j['loyaltyPointsUsed'])),
         loyaltyDiscount: toDoubleVal(j['loyaltyDiscount']),
         totalDiscount: toDoubleVal(j['totalDiscount'], toDoubleVal(j['discountAmount'])),
-        payableAmount: toDoubleVal(j['payableAmount'], toDoubleVal(j['finalTotal'])),
+        payableAmount: toDoubleVal(
+          j['finalSubtotal'],
+          toDoubleVal(j['payableAmount'], toDoubleVal(j['finalTotal'])),
+        ),
+        estimatedPointsEarned: toIntVal(j['estimatedPointsEarned']),
         message: toStrVal(j['message']),
       );
 }
@@ -949,25 +1106,40 @@ class CustomerReview {
 
 class SellerScore {
   final String sellerId;
+  final String storeName;
   final double averageRating;
   final int totalReviews;
+  final int positiveReviews;
+  final double positiveRate;
   final double trustScore;
+  final String tier;
   final int fulfilledOrders;
+  final int sellerCancelledCount;
 
   const SellerScore({
     required this.sellerId,
+    this.storeName = '',
     required this.averageRating,
     required this.totalReviews,
+    this.positiveReviews = 0,
+    this.positiveRate = 100,
     required this.trustScore,
-    required this.fulfilledOrders,
+    this.tier = 'New Seller',
+    this.fulfilledOrders = 0,
+    this.sellerCancelledCount = 0,
   });
 
   factory SellerScore.fromJson(Map<String, dynamic> j) => SellerScore(
         sellerId: toStrVal(j['sellerId']),
+        storeName: toStrVal(j['storeName']),
         averageRating: toDoubleVal(j['averageRating'], toDoubleVal(j['avgRating'])),
         totalReviews: toIntVal(j['totalReviews'], toIntVal(j['reviewCount'])),
-        trustScore: toDoubleVal(j['trustScore'], toDoubleVal(j['score'], 100)),
+        positiveReviews: toIntVal(j['positiveReviews']),
+        positiveRate: toDoubleVal(j['positiveRate'], 100),
+        trustScore: toDoubleVal(j['sellerScore'], toDoubleVal(j['trustScore'], toDoubleVal(j['score'], 100))),
+        tier: toStrVal(j['tier'], 'New Seller'),
         fulfilledOrders: toIntVal(j['fulfilledOrders']),
+        sellerCancelledCount: toIntVal(j['sellerCancelledCount']),
       );
 }
 
@@ -1034,6 +1206,12 @@ class ServiceOffering {
   final int durationMins;
   final double price;
   final double mrp;
+  final double visitingCharge;
+  final double serviceCharge;
+  final double estimateMin;
+  final double estimateMax;
+  final String pricingUnit;
+  final String estimateNote;
   final int warrantyDays;
   final String city;
   final int stock;
@@ -1049,6 +1227,12 @@ class ServiceOffering {
     required this.durationMins,
     required this.price,
     required this.mrp,
+    this.visitingCharge = 0,
+    this.serviceCharge = 0,
+    this.estimateMin = 0,
+    this.estimateMax = 0,
+    this.pricingUnit = 'Per Service',
+    this.estimateNote = '',
     required this.warrantyDays,
     required this.city,
     required this.stock,
@@ -1070,6 +1254,12 @@ class ServiceOffering {
         durationMins: toIntVal(j['durationMins'], 60),
         price: toDoubleVal(j['price']),
         mrp: toDoubleVal(j['mrp'], toDoubleVal(j['price'])),
+        visitingCharge: toDoubleVal(j['visitingCharge']),
+        serviceCharge: toDoubleVal(j['serviceCharge']),
+        estimateMin: toDoubleVal(j['estimateMin']),
+        estimateMax: toDoubleVal(j['estimateMax']),
+        pricingUnit: toStrVal(j['pricingUnit'], 'Per Service'),
+        estimateNote: toStrVal(j['estimateNote']),
         warrantyDays: toIntVal(j['warrantyDays']),
         city: toStrVal(j['city']),
         stock: toIntVal(j['stock'], 1),
@@ -1129,6 +1319,8 @@ class ServiceBooking {
   final String category;
   final String serviceTitle;
   final double price;
+  final double visitingCharge;
+  final double serviceCharge;
   final String status;
   final String scheduledDate;
   final String scheduledSlot;
@@ -1136,6 +1328,7 @@ class ServiceBooking {
   final String completionOtp;
   final double quotedEstimateAmount;
   final String quotedBreakdownNote;
+  final String estimateStatus;
   final bool estimateApproved;
 
   const ServiceBooking({
@@ -1148,6 +1341,8 @@ class ServiceBooking {
     required this.category,
     required this.serviceTitle,
     required this.price,
+    this.visitingCharge = 0,
+    this.serviceCharge = 0,
     required this.status,
     required this.scheduledDate,
     required this.scheduledSlot,
@@ -1155,28 +1350,35 @@ class ServiceBooking {
     this.completionOtp = '',
     this.quotedEstimateAmount = 0,
     this.quotedBreakdownNote = '',
+    this.estimateStatus = 'initial',
     this.estimateApproved = false,
   });
 
-  factory ServiceBooking.fromJson(Map<String, dynamic> j) => ServiceBooking(
-        bookingId: toStrVal(j['bookingId']),
-        bookingNumber: toStrVal(j['bookingNumber'], toStrVal(j['bookingId'])),
-        providerId: toStrVal(j['providerId']),
-        buyerName: toStrVal(j['buyerName']),
-        buyerPhone: toStrVal(j['buyerPhone']),
-        serviceAddress: toStrVal(j['serviceAddress']),
-        category: toStrVal(j['category']),
-        serviceTitle: toStrVal(j['serviceTitle'], 'Service Booking'),
-        price: toDoubleVal(j['price']),
-        status: toStrVal(j['status'], 'pending'),
-        scheduledDate: toStrVal(j['scheduledDate']),
-        scheduledSlot: toStrVal(j['scheduledSlot']),
-        city: toStrVal(j['city']),
-        completionOtp: toStrVal(j['completionOtp']),
-        quotedEstimateAmount: toDoubleVal(j['quotedEstimateAmount']),
-        quotedBreakdownNote: toStrVal(j['quotedBreakdownNote']),
-        estimateApproved: toBoolVal(j['estimateApproved']),
-      );
+  factory ServiceBooking.fromJson(Map<String, dynamic> j) {
+    final estStatus = toStrVal(j['estimateStatus'], toBoolVal(j['estimateApproved']) ? 'approved' : 'initial').toLowerCase();
+    return ServiceBooking(
+      bookingId: toStrVal(j['bookingId']),
+      bookingNumber: toStrVal(j['bookingNumber'], toStrVal(j['bookingId'])),
+      providerId: toStrVal(j['assignedProviderId'], toStrVal(j['providerId'])),
+      buyerName: toStrVal(j['buyerName']),
+      buyerPhone: toStrVal(j['buyerPhone']),
+      serviceAddress: toStrVal(j['serviceAddress']),
+      category: toStrVal(j['category']),
+      serviceTitle: toStrVal(j['serviceTitle'], 'Service Booking'),
+      price: toDoubleVal(j['price']),
+      visitingCharge: toDoubleVal(j['visitingCharge']),
+      serviceCharge: toDoubleVal(j['serviceCharge']),
+      status: toStrVal(j['status'], 'pending'),
+      scheduledDate: toStrVal(j['scheduledDate']),
+      scheduledSlot: toStrVal(j['scheduledSlot']),
+      city: toStrVal(j['city']),
+      completionOtp: toStrVal(j['completionOtp']),
+      quotedEstimateAmount: toDoubleVal(j['quotedEstimateAmount']),
+      quotedBreakdownNote: toStrVal(j['quotedBreakdownNote']),
+      estimateStatus: estStatus,
+      estimateApproved: estStatus == 'approved' || toBoolVal(j['estimateApproved']),
+    );
+  }
 }
 
 class ServiceAlert {
@@ -1282,6 +1484,24 @@ class SupportMessage {
       );
 }
 
+class SupportAttachment {
+  final String attachmentId;
+  final String fileName;
+  final String mimeType;
+
+  const SupportAttachment({
+    required this.attachmentId,
+    required this.fileName,
+    this.mimeType = 'image/jpeg',
+  });
+
+  factory SupportAttachment.fromJson(Map<String, dynamic> j) => SupportAttachment(
+        attachmentId: toStrVal(j['attachmentId'], toStrVal(j['id'])),
+        fileName: toStrVal(j['fileName'], 'attachment'),
+        mimeType: toStrVal(j['mimeType'], 'image/jpeg'),
+      );
+}
+
 class SupportTicket {
   final String ticketId;
   final String ticketNumber;
@@ -1295,6 +1515,9 @@ class SupportTicket {
   final String assignedToName;
   final String resolutionSummary;
   final List<SupportMessage> messages;
+  final List<SupportAttachment> attachments;
+  final int customerRating;
+  final String customerFeedback;
   final String createdAt;
 
   const SupportTicket({
@@ -1310,6 +1533,9 @@ class SupportTicket {
     this.assignedToName = '',
     this.resolutionSummary = '',
     this.messages = const [],
+    this.attachments = const [],
+    this.customerRating = 0,
+    this.customerFeedback = '',
     this.createdAt = '',
   });
 
@@ -1331,6 +1557,14 @@ class SupportTicket {
                 .map((e) => SupportMessage.fromJson(Map<String, dynamic>.from(e)))
                 .toList()
             : const [],
+        attachments: j['attachments'] is List
+            ? (j['attachments'] as List)
+                .whereType<Map>()
+                .map((e) => SupportAttachment.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
+            : const [],
+        customerRating: toIntVal(j['customerRating']),
+        customerFeedback: toStrVal(j['customerFeedback']),
         createdAt: toStrVal(j['createdAt']),
       );
 }
@@ -1405,6 +1639,10 @@ class ExtractedProductDraft {
   final String fabric;
   final String imageUrl;
   final List<String> imageUrls;
+  final List<String> fetchedImageDataUrls;
+  final Map<String, String> attributes;
+  final String fetchNote;
+  final bool loginWall;
 
   const ExtractedProductDraft({
     required this.title,
@@ -1418,20 +1656,148 @@ class ExtractedProductDraft {
     required this.fabric,
     required this.imageUrl,
     required this.imageUrls,
+    this.fetchedImageDataUrls = const [],
+    this.attributes = const {},
+    this.fetchNote = '',
+    this.loginWall = false,
   });
 
-  factory ExtractedProductDraft.fromJson(Map<String, dynamic> j) => ExtractedProductDraft(
-        title: toStrVal(j['title']),
-        brand: toStrVal(j['brand'], 'D-Zone'),
-        category: toStrVal(j['category'], 'Apparel & Fashion'),
-        subCategory: toStrVal(j['subCategory']),
-        description: toStrVal(j['description']),
-        price: toDoubleVal(j['price']),
-        mrp: toDoubleVal(j['mrp'], toDoubleVal(j['price'])),
+  factory ExtractedProductDraft.fromJson(Map<String, dynamic> j) {
+    final fetched = <String>[];
+    final rawFetched = j['fetchedImages'];
+    if (rawFetched is List) {
+      for (final item in rawFetched) {
+        if (item is Map) {
+          final b64 = toStrVal(item['base64']);
+          final mime = toStrVal(item['mimeType'], 'image/jpeg');
+          if (b64.isNotEmpty) {
+            fetched.add(b64.startsWith('data:image/') ? b64 : 'data:$mime;base64,$b64');
+          }
+        }
+      }
+    }
+    if (fetched.isEmpty && j['fetchedImage'] is Map) {
+      final fi = j['fetchedImage'] as Map;
+      final b64 = toStrVal(fi['base64']);
+      final mime = toStrVal(fi['mimeType'], 'image/jpeg');
+      if (b64.isNotEmpty) {
+        fetched.add(b64.startsWith('data:image/') ? b64 : 'data:$mime;base64,$b64');
+      }
+    }
+    if (fetched.isEmpty) {
+      final b64 = toStrVal(j['imageBase64']);
+      final mime = toStrVal(j['imageMimeType'], 'image/jpeg');
+      if (b64.isNotEmpty) {
+        fetched.add(b64.startsWith('data:image/') ? b64 : 'data:$mime;base64,$b64');
+      }
+    }
+    return ExtractedProductDraft(
+      title: toStrVal(j['title']),
+      brand: toStrVal(j['brand'], 'D-Zone'),
+      category: toStrVal(j['category'], 'Apparel & Fashion'),
+      subCategory: toStrVal(j['subCategory']),
+      description: toStrVal(j['description']),
+      price: toDoubleVal(j['price']),
+      mrp: toDoubleVal(j['mrp'], toDoubleVal(j['price'])),
+      color: toStrVal(j['color']),
+      fabric: toStrVal(j['fabric']),
+      imageUrl: toStrVal(j['imageUrl']),
+      imageUrls: toStrList(j['imageUrls']),
+      fetchedImageDataUrls: fetched,
+      attributes: toStrMap(j['attributes']),
+      fetchNote: toStrVal(j['fetchNote']),
+      loginWall: toBoolVal(j['loginWall']),
+    );
+  }
+}
+
+class VisionAnalysisResult {
+  final String color;
+  final String fabric;
+  final String clothType;
+  final String subCategory;
+  final String category;
+  final String suggestedTitle;
+  final String suggestedDescription;
+  final List<String> suggestedSizes;
+
+  const VisionAnalysisResult({
+    this.color = '',
+    this.fabric = '',
+    this.clothType = '',
+    this.subCategory = '',
+    this.category = '',
+    this.suggestedTitle = '',
+    this.suggestedDescription = '',
+    this.suggestedSizes = const [],
+  });
+
+  factory VisionAnalysisResult.fromJson(Map<String, dynamic> j) => VisionAnalysisResult(
         color: toStrVal(j['color']),
         fabric: toStrVal(j['fabric']),
-        imageUrl: toStrVal(j['imageUrl']),
-        imageUrls: toStrList(j['imageUrls']),
+        clothType: toStrVal(j['clothType']),
+        subCategory: toStrVal(j['subCategory']),
+        category: toStrVal(j['category']),
+        suggestedTitle: toStrVal(j['suggestedTitle']),
+        suggestedDescription: toStrVal(j['suggestedDescription']),
+        suggestedSizes: toStrList(j['suggestedSizes']),
+      );
+}
+
+class DeliveryPricingQuote {
+  final String areaLabel;
+  final double rawDeliveryFee;
+  final double finalDeliveryFee;
+  final double freeDeliveryThreshold;
+  final bool complimentary;
+  final bool configuredByAdmin;
+  final double petrolPricePerLitre;
+  final double fuelCostPerKm;
+  final String suggestionNote;
+
+  const DeliveryPricingQuote({
+    this.areaLabel = '',
+    this.rawDeliveryFee = 0,
+    this.finalDeliveryFee = 0,
+    this.freeDeliveryThreshold = 299,
+    this.complimentary = false,
+    this.configuredByAdmin = false,
+    this.petrolPricePerLitre = 0,
+    this.fuelCostPerKm = 0,
+    this.suggestionNote = '',
+  });
+
+  factory DeliveryPricingQuote.fromJson(Map<String, dynamic> j) => DeliveryPricingQuote(
+        areaLabel: toStrVal(j['areaLabel']),
+        rawDeliveryFee: toDoubleVal(j['rawDeliveryFee']),
+        finalDeliveryFee: toDoubleVal(j['finalDeliveryFee']),
+        freeDeliveryThreshold: toDoubleVal(j['freeDeliveryThreshold'], 299),
+        complimentary: toBoolVal(j['complimentary']),
+        configuredByAdmin: toBoolVal(j['configuredByAdmin']),
+        petrolPricePerLitre: toDoubleVal(j['petrolPricePerLitre']),
+        fuelCostPerKm: toDoubleVal(j['fuelCostPerKm']),
+        suggestionNote: toStrVal(j['suggestionNote']),
+      );
+}
+
+class ServiceRegionCheck {
+  final bool serviceable;
+  final bool restrictToConfiguredRegions;
+  final List<String> activeCities;
+  final String message;
+
+  const ServiceRegionCheck({
+    this.serviceable = true,
+    this.restrictToConfiguredRegions = false,
+    this.activeCities = const [],
+    this.message = '',
+  });
+
+  factory ServiceRegionCheck.fromJson(Map<String, dynamic> j) => ServiceRegionCheck(
+        serviceable: toBoolVal(j['serviceable'], true),
+        restrictToConfiguredRegions: toBoolVal(j['restrictToConfiguredRegions']),
+        activeCities: toStrList(j['activeCities']),
+        message: toStrVal(j['message']),
       );
 }
 

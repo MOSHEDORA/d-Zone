@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/dzone_image.dart';
 
 class WishlistScreen extends StatefulWidget {
   final AppStore store;
@@ -107,7 +108,6 @@ class _WishlistScreenState extends State<WishlistScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, idx) {
         final p = items[idx];
-        final img = p.resolveImageUrl(s.api.baseUrl);
         return Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -117,25 +117,12 @@ class _WishlistScreenState extends State<WishlistScreen> {
           ),
           child: Row(
             children: [
-              ClipRRect(
+              DZoneImage(
+                imageUrl: p.galleryImages.isNotEmpty ? p.galleryImages.first : '',
+                baseUrl: s.api.baseUrl,
+                width: 68,
+                height: 68,
                 borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 68,
-                  height: 68,
-                  child: img.isNotEmpty
-                      ? Image.network(
-                          img,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            color: const Color(0xFFF4F0EA),
-                            child: const Icon(Icons.inventory_2_outlined),
-                          ),
-                        )
-                      : Container(
-                          color: const Color(0xFFF4F0EA),
-                          child: const Icon(Icons.inventory_2_outlined),
-                        ),
-                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -260,10 +247,11 @@ class _WishlistScreenState extends State<WishlistScreen> {
               IconButton(
                 icon: const Icon(Icons.close, size: 18, color: DZoneTheme.muted),
                 onPressed: () async {
-                  final match = s.products.where((p) => p.productId == item.productId).toList();
-                  if (match.isNotEmpty) {
-                    await s.toggleShoppingList(match.first);
+                  try {
+                    await s.toggleShoppingListById(item.productId, size: item.size, quantity: item.quantity);
                     _toast('Removed from Monthly List');
+                  } catch (e) {
+                    _toast(e.toString());
                   }
                 },
               ),

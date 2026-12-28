@@ -135,8 +135,13 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
                     if (t.status != 'in_progress')
                       TextButton(
                         onPressed: () async {
-                          await widget.store.api.updateSupportTicket(t.ticketId, {'status': 'in_progress'});
-                          await _load();
+                          try {
+                            await widget.store.api.updateSupportTicket(t.ticketId, {'status': 'in_progress'});
+                            _toast('Marked In Progress');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
                         },
                         child: const Text('In Progress', style: TextStyle(fontSize: 11.5)),
                       ),
@@ -144,12 +149,16 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
                       FilledButton(
                         style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
                         onPressed: () async {
-                          await widget.store.api.updateSupportTicket(t.ticketId, {
-                            'status': 'resolved',
-                            'resolutionSummary': 'Resolved by staff via mobile app.',
-                          });
-                          _toast('Ticket resolved!');
-                          await _load();
+                          try {
+                            await widget.store.api.updateSupportTicket(t.ticketId, {
+                              'status': 'resolved',
+                              'resolutionSummary': 'Resolved by staff via mobile app.',
+                            });
+                            _toast('Ticket resolved!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
                         },
                         child: const Text('Resolve', style: TextStyle(fontSize: 11.5)),
                       ),
@@ -197,47 +206,76 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
+                  runSpacing: 6,
                   children: [
                     OutlinedButton.icon(
                       onPressed: () async {
-                        await widget.store.autoDetectLocation();
-                        final loc = widget.store.location;
-                        if (loc.lat == 0 && loc.lng == 0) {
-                          _toast('Enable GPS to push live rider location.');
-                          return;
+                        try {
+                          await widget.store.autoDetectLocation();
+                          final loc = widget.store.location;
+                          if (loc.lat == 0 && loc.lng == 0) {
+                            _toast('Enable GPS to push live rider location.');
+                            return;
+                          }
+                          await widget.store.api.pushRiderLocation(
+                            dispatchId: d.dispatchId,
+                            lat: loc.lat,
+                            lng: loc.lng,
+                            accuracyMeters: loc.accuracyMeters,
+                          );
+                          _toast('Live GPS pushed for ${d.orderNumber}!');
+                        } catch (e) {
+                          _toast(e.toString());
                         }
-                        await widget.store.api.pushRiderLocation(
-                          dispatchId: d.dispatchId,
-                          lat: loc.lat,
-                          lng: loc.lng,
-                          accuracyMeters: loc.accuracyMeters,
-                        );
-                        _toast('Live GPS pushed for ${d.orderNumber}!');
                       },
                       icon: const Icon(Icons.gps_fixed_rounded, size: 15),
                       label: const Text('Push GPS', style: TextStyle(fontSize: 11.5)),
                     ),
-                    if (d.stage != 'out_for_delivery' && d.stage != 'delivered')
+                    if (d.deliveryMode == 'intercity_hub' && d.stage != 'delivered')
+                      OutlinedButton(
+                        onPressed: () => _openHubHandoverDialog(d),
+                        child: const Text('Hub Handover', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    if (d.stage == 'ready_for_pickup')
                       FilledButton(
                         onPressed: () async {
-                          await widget.store.api.updateDispatchStage(
-                            dispatchId: d.dispatchId,
-                            stage: 'out_for_delivery',
-                          );
-                          await _load();
+                          try {
+                            await widget.store.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'picked');
+                            _toast('Marked Picked Up');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
+                        },
+                        child: const Text('Picked Up', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    if (d.stage == 'picked' || d.stage == 'at_dest_hub')
+                      FilledButton(
+                        onPressed: () async {
+                          try {
+                            await widget.store.api.updateDispatchStage(
+                              dispatchId: d.dispatchId,
+                              stage: d.stage == 'at_dest_hub' ? 'hub_out_for_delivery' : 'taken',
+                            );
+                            _toast('Out for delivery');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
                         },
                         child: const Text('Out for Delivery', style: TextStyle(fontSize: 11.5)),
                       ),
-                    if (d.stage == 'out_for_delivery')
+                    if (d.stage == 'taken' || d.stage == 'hub_out_for_delivery')
                       FilledButton(
                         style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
                         onPressed: () async {
-                          await widget.store.api.updateDispatchStage(
-                            dispatchId: d.dispatchId,
-                            stage: 'delivered',
-                          );
-                          _toast('Marked Delivered!');
-                          await _load();
+                          try {
+                            await widget.store.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'delivered');
+                            _toast('Marked Delivered!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
                         },
                         child: const Text('Delivered', style: TextStyle(fontSize: 11.5)),
                       ),
@@ -249,6 +287,64 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
         },
       ),
     );
+  }
+
+  void _openHubHandoverDialog(DeliveryDispatch d) {
+    String partner = kCourierPartners.first.code;
+    final awbCtrl = TextEditingController();
+    final hubCtrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Hub Handover · ${d.orderNumber}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                key: ValueKey(partner),
+                initialValue: partner,
+                decoration: const InputDecoration(labelText: 'Courier Partner'),
+                items: kCourierPartners.map((c) => DropdownMenuItem(value: c.code, child: Text(c.name))).toList(),
+                onChanged: (v) => setDlg(() => partner = v ?? partner),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: awbCtrl, decoration: const InputDecoration(labelText: 'AWB / Tracking ID *')),
+              const SizedBox(height: 8),
+              TextField(controller: hubCtrl, decoration: const InputDecoration(labelText: 'Origin Hub Name')),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                if (awbCtrl.text.trim().isEmpty) {
+                  _toast('Enter AWB / Tracking ID.');
+                  return;
+                }
+                try {
+                  await widget.store.api.handoverToHub(
+                    dispatchId: d.dispatchId,
+                    courierPartner: partner,
+                    courierTrackingId: awbCtrl.text.trim(),
+                    hubName: hubCtrl.text.trim(),
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _toast('Handed over to courier hub!');
+                  await _load();
+                } catch (e) {
+                  _toast(e.toString());
+                }
+              },
+              child: const Text('Confirm Handover'),
+            ),
+          ],
+        ),
+      ),
+    ).then((_) {
+      awbCtrl.dispose();
+      hubCtrl.dispose();
+    });
   }
 
   Widget _buildBroadcastTab() {
@@ -282,23 +378,35 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
                   children: [
                     OutlinedButton(
                       onPressed: () async {
-                        await widget.store.api.updateAppTeamBroadcast(b.broadcastId, 'claimed', note: 'Claimed on mobile');
-                        await _load();
+                        try {
+                          await widget.store.api.updateAppTeamBroadcast(b.broadcastId, 'claimed', note: 'Claimed on mobile');
+                          await _load();
+                        } catch (e) {
+                          _toast(e.toString());
+                        }
                       },
                       child: const Text('Claim', style: TextStyle(fontSize: 11.5)),
                     ),
                     FilledButton(
                       onPressed: () async {
-                        await widget.store.api.updateAppTeamBroadcast(b.broadcastId, 'out_for_delivery', note: 'On the way');
-                        await _load();
+                        try {
+                          await widget.store.api.updateAppTeamBroadcast(b.broadcastId, 'out_for_delivery', note: 'On the way');
+                          await _load();
+                        } catch (e) {
+                          _toast(e.toString());
+                        }
                       },
                       child: const Text('Out for Delivery', style: TextStyle(fontSize: 11.5)),
                     ),
                     FilledButton(
                       style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
                       onPressed: () async {
-                        await widget.store.api.updateAppTeamBroadcast(b.broadcastId, 'delivered', note: 'Fulfilled');
-                        await _load();
+                        try {
+                          await widget.store.api.updateAppTeamBroadcast(b.broadcastId, 'delivered', note: 'Fulfilled');
+                          await _load();
+                        } catch (e) {
+                          _toast(e.toString());
+                        }
                       },
                       child: const Text('Delivered', style: TextStyle(fontSize: 11.5)),
                     ),
@@ -314,25 +422,44 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
 
   void _openStaffReplyDialog(SupportTicket t) {
     final ctrl = TextEditingController();
+    bool isInternal = false;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Reply · ${t.ticketNumber}'),
-        content: TextField(controller: ctrl, maxLines: 3, decoration: const InputDecoration(hintText: 'Write staff reply...')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (ctrl.text.trim().isEmpty) return;
-              await widget.store.api.postSupportMessage(t.ticketId, ctrl.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-              _toast('Reply sent!');
-              await _load();
-            },
-            child: const Text('Send'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Reply · ${t.ticketNumber}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: ctrl, maxLines: 3, decoration: const InputDecoration(hintText: 'Write staff reply...')),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Internal note (hidden from customer)', style: TextStyle(fontSize: 12)),
+                value: isInternal,
+                onChanged: (v) => setDlg(() => isInternal = v ?? false),
+              ),
+            ],
           ),
-        ],
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                if (ctrl.text.trim().isEmpty) return;
+                try {
+                  await widget.store.api.postSupportMessage(t.ticketId, ctrl.text, isInternal: isInternal);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _toast(isInternal ? 'Internal note saved!' : 'Reply sent!');
+                  await _load();
+                } catch (e) {
+                  _toast(e.toString());
+                }
+              },
+              child: const Text('Send'),
+            ),
+          ],
+        ),
       ),
-    );
+    ).then((_) => ctrl.dispose());
   }
 }
