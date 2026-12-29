@@ -314,12 +314,21 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                     </>
                   )}
                 </div>
-                <h2 className="text-lg sm:text-xl font-semibold mt-1 line-clamp-2">{headlineText}</h2>
+                <h2 className="text-lg sm:text-xl font-semibold mt-1 line-clamp-2">
+                  {data?.statusHeadline || headlineText}
+                </h2>
                 {data && (
-                  <p className="text-xs text-white/80 mt-0.5 truncate">
-                    {data.productTitle} · Distance: {Number(data.remainingDistanceKm || 0).toFixed(1)} km
-                    {data.deliverySla ? ` · ${data.deliverySla}` : ''}
-                  </p>
+                  <>
+                    {data.currentLocationLabel && (
+                      <p className="text-xs font-medium text-emerald-200 mt-0.5 line-clamp-2">
+                        {data.currentLocationLabel}
+                      </p>
+                    )}
+                    <p className="text-xs text-white/80 mt-0.5 truncate">
+                      {data.productTitle} · Distance: {Number(data.remainingDistanceKm || 0).toFixed(1)} km
+                      {data.deliverySla ? ` · ${data.deliverySla}` : ''}
+                    </p>
+                  </>
                 )}
               </div>
 

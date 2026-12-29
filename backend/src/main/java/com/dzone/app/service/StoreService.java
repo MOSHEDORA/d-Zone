@@ -749,6 +749,40 @@ public class StoreService {
             if (prod.getStock() < ci.getQuantity() || sizeAvail < ci.getQuantity()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient stock for " + prod.getTitle() + " (" + ci.getSize() + ").");
             }
+            if ("quick".equals(deliverySpeedMode)) {
+                boolean quickOnlyCat = "Groceries & Essentials".equalsIgnoreCase(prod.getCategory())
+                        || "Food & Restaurants".equalsIgnoreCase(prod.getCategory());
+                boolean quickEnabled = quickOnlyCat
+                        || "quick".equalsIgnoreCase(prod.getAttributes().getOrDefault("deliveryType", ""));
+                if (!quickEnabled) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "Quick Delivery is not enabled for " + prod.getTitle() + ". Please select Normal Delivery."
+                    );
+                }
+                SellerStoreEntity pStore = sellerRepo.findById(prod.getSellerId()).orElse(null);
+                VendorLocationEntity pLocEntity = vendorLocationRepo.findByVendorIdAndVendorType(prod.getSellerId(), "seller").orElse(null);
+                String sellerPin = !prod.getStockPincode().isBlank()
+                        ? prod.getStockPincode()
+                        : resolveDefaultSellerPostalCode(prod.getSellerId(), pStore);
+                String sellerCity = (pLocEntity != null && pLocEntity.getCity() != null && !pLocEntity.getCity().isBlank())
+                        ? pLocEntity.getCity()
+                        : (pStore != null && pStore.getCity() != null ? pStore.getCity() : "");
+                double sellerLat = (pLocEntity != null && pLocEntity.isHasCoords()) ? pLocEntity.getLat() : 0.0;
+                double sellerLng = (pLocEntity != null && pLocEntity.isHasCoords()) ? pLocEntity.getLng() : 0.0;
+                double dropLatReq = num(body.get("dropLat"), 0.0);
+                double dropLngReq = num(body.get("dropLng"), 0.0);
+                Map<String, Object> range = geoDispatchService.evaluateQuickDeliveryEligibility(
+                        sellerCity, sellerPin, sellerLat, sellerLng,
+                        shippingCity, shippingPostalCode, dropLatReq, dropLngReq
+                );
+                if (!Boolean.TRUE.equals(range.get("eligible"))) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            String.valueOf(range.getOrDefault("reason", "Quick Delivery is not available for your delivery location. Please select Normal Delivery."))
+                    );
+                }
+            }
             bagGrossSubtotal += prod.getPrice() * ci.getQuantity();
             cartProducts.add(prod);
         }
@@ -847,7 +881,7 @@ public class StoreService {
             order.setSameDayDelivery(isSameDay && "quick".equals(deliverySpeedMode));
             order.setDeliverySla("scheduled".equals(deliverySpeedMode) && !deliverySlot.isBlank()
                     ? "Scheduled · " + deliverySlot
-                    : (prodQuickEnabled ? sla[1] : (Boolean.parseBoolean(sla[0]) ? "Standard (2–5 Days)" : sla[1])));
+                    : ("quick".equals(deliverySpeedMode) && prodQuickEnabled ? sla[1] : (Boolean.parseBoolean(sla[0]) ? "Standard (2–5 Days)" : sla[1])));
             orderRepo.save(order);
             verticalAppSupportService.saveIntoDedicatedOrderTable(
                     VerticalAppSupportService.verticalForCategory(prod.getCategory()),
@@ -1244,8 +1278,17 @@ public class StoreService {
                 d.setPickupLat(vLoc.get().getLat());
                 d.setPickupLng(vLoc.get().getLng());
             } else {
-                String pCity = !d.getPickupCity().isBlank() ? d.getPickupCity() : d.getShippingCity();
-                Map<String, Object> pLoc = geoDispatchService.locate(pCity, "", d.getStoreName());
+                SellerStoreEntity st = !d.getSellerId().isBlank() ? sellerRepo.findById(d.getSellerId()).orElse(null) : null;
+                ProductEntity prod = !d.getOrderId().isBlank()
+                        ? orderRepo.findById(d.getOrderId()).flatMap(o -> productRepo.findById(o.getProductId())).orElse(null)
+                        : null;
+                String pPin = (prod != null && !prod.getStockPincode().isBlank())
+                        ? prod.getStockPincode()
+                        : resolveDefaultSellerPostalCode(d.getSellerId(), st);
+                String pCity = !d.getPickupCity().isBlank()
+                        ? d.getPickupCity()
+                        : (st != null && st.getCity() != null && !st.getCity().isBlank() ? st.getCity() : d.getShippingCity());
+                Map<String, Object> pLoc = geoDispatchService.locate(pCity, pPin, d.getStoreName());
                 d.setPickupLat(num(pLoc.get("lat"), 12.9716));
                 d.setPickupLng(num(pLoc.get("lng"), 77.5946));
             }

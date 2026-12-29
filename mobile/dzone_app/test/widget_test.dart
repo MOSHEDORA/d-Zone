@@ -309,4 +309,101 @@ void main() {
     expect(authUser.accountMode, 'seller');
     expect(authUser.displayName, 'Demo Seller');
   });
+
+  test('Quick Delivery enforces 20km / PIN-prefix range and blocks 533406 to 500001', () {
+    final store = AppStore();
+    final coat = Product.fromJson({
+      'productId': 'p_coat_1',
+      'title': 'Winter Coat',
+      'category': 'Apparel & Fashion',
+      'price': 2499,
+      'stock': 4,
+      'sellerCity': 'Kakinada',
+      'stockPincode': '533406',
+      'attributes': {'deliveryType': 'quick'},
+    });
+
+    final blocked = store.checkQuickRangeForProduct(
+      coat,
+      buyerCity: 'Hyderabad',
+      buyerPin: '500001',
+    );
+    expect(blocked.eligible, isFalse);
+    expect(blocked.reason, contains('533406'));
+    expect(blocked.reason, contains('500001'));
+
+    final blockedByCoords = store.checkQuickRangeForProduct(
+      coat,
+      buyerCity: 'Hyderabad',
+      buyerPin: '500001',
+      sellerLat: 16.9891,
+      sellerLng: 82.2475,
+      buyerLat: 17.3850,
+      buyerLng: 78.4867,
+    );
+    expect(blockedByCoords.eligible, isFalse);
+    expect(blockedByCoords.distanceKm, greaterThan(300));
+
+    final nearbyPin = store.checkQuickRangeForProduct(
+      coat,
+      buyerCity: 'Kakinada',
+      buyerPin: '533001',
+    );
+    expect(nearbyPin.eligible, isTrue);
+
+    final hydSellerItem = Product.fromJson({
+      'productId': 'p_hyd_1',
+      'title': 'Same Zone Item',
+      'category': 'Apparel & Fashion',
+      'price': 999,
+      'stock': 5,
+      'sellerCity': 'Hyderabad',
+      'stockPincode': '500001',
+      'attributes': {'deliveryType': 'quick'},
+    });
+    final sameZone = store.checkQuickRangeForProduct(
+      hydSellerItem,
+      buyerCity: 'Hyderabad',
+      buyerPin: '500034',
+    );
+    expect(sameZone.eligible, isTrue);
+  });
+
+  test('OrderTrackingInfo parses human-readable location labels, pickup coords, and waypoints', () {
+    final track = OrderTrackingInfo.fromJson({
+      'orderId': 'ord_1',
+      'orderNumber': 'DZ-1001',
+      'stage': 'ready_for_pickup',
+      'statusHeadline': 'Waiting for Delivery Agent Pickup',
+      'currentLocationLabel': 'Packed with seller in Kakinada · Waiting for delivery agent to pick up',
+      'deliverySpeedMode': 'quick',
+      'sameDayDelivery': true,
+      'pickupCity': 'Kakinada',
+      'shippingCity': 'Kakinada',
+      'pickupLat': 16.9891,
+      'pickupLng': 82.2475,
+      'riderLat': 16.9905,
+      'riderLng': 82.2490,
+      'dropLat': 16.9980,
+      'dropLng': 82.2560,
+      'etaMinutes': 14,
+      'remainingDistanceKm': 2.4,
+      'waypoints': [
+        {'lat': 16.9891, 'lng': 82.2475},
+        {'lat': 16.9935, 'lng': 82.2515},
+        {'lat': 16.9980, 'lng': 82.2560},
+      ],
+      'remainingWaypoints': [
+        {'lat': 16.9905, 'lng': 82.2490},
+        {'lat': 16.9980, 'lng': 82.2560},
+      ],
+    });
+    expect(track.statusHeadline, 'Waiting for Delivery Agent Pickup');
+    expect(track.currentLocationLabel, contains('Kakinada'));
+    expect(track.sameDayDelivery, isTrue);
+    expect(track.deliverySpeedMode, 'quick');
+    expect(track.pickupLat, closeTo(16.9891, 0.0001));
+    expect(track.waypoints.length, 3);
+    expect(track.remainingWaypoints.length, 2);
+  });
 }

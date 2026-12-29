@@ -830,6 +830,9 @@ class OrderRecord {
   final String shippingCity;
   final String shippingPostalCode;
   final String trackingCode;
+  final String deliverySpeedMode;
+  final bool sameDayDelivery;
+  final String deliverySla;
   final String createdAt;
 
   const OrderRecord({
@@ -852,6 +855,9 @@ class OrderRecord {
     required this.shippingCity,
     required this.shippingPostalCode,
     this.trackingCode = '',
+    this.deliverySpeedMode = 'normal',
+    this.sameDayDelivery = false,
+    this.deliverySla = '',
     required this.createdAt,
   });
 
@@ -875,6 +881,9 @@ class OrderRecord {
         shippingCity: toStrVal(j['shippingCity']),
         shippingPostalCode: toStrVal(j['shippingPostalCode']),
         trackingCode: toStrVal(j['trackingCode']),
+        deliverySpeedMode: toStrVal(j['deliverySpeedMode'], 'normal'),
+        sameDayDelivery: toBoolVal(j['sameDayDelivery']),
+        deliverySla: toStrVal(j['deliverySla']),
         createdAt: toStrVal(j['createdAt']),
       );
 }
@@ -971,14 +980,70 @@ class PaymentConfig {
 
 // ==================== COMMERCE OPS: TRACKING, RETURNS, REVIEWS ====================
 
+class QuickRangeResult {
+  final bool eligible;
+  final double distanceKm;
+  final double maxKm;
+  final String sellerPin;
+  final String buyerPin;
+  final String sellerCity;
+  final String buyerCity;
+  final String reason;
+
+  const QuickRangeResult({
+    required this.eligible,
+    this.distanceKm = -1,
+    this.maxKm = 20,
+    this.sellerPin = '',
+    this.buyerPin = '',
+    this.sellerCity = '',
+    this.buyerCity = '',
+    this.reason = '',
+  });
+
+  factory QuickRangeResult.fromJson(Map<String, dynamic> j) => QuickRangeResult(
+        eligible: toBoolVal(j['eligible']),
+        distanceKm: toDoubleVal(j['distanceKm'], -1),
+        maxKm: toDoubleVal(j['maxKm'], 20),
+        sellerPin: toStrVal(j['sellerPin']),
+        buyerPin: toStrVal(j['buyerPin']),
+        sellerCity: toStrVal(j['sellerCity']),
+        buyerCity: toStrVal(j['buyerCity']),
+        reason: toStrVal(j['reason']),
+      );
+}
+
+List<({double lat, double lng})> _parseCoordList(dynamic raw) {
+  if (raw is! List) return const [];
+  final out = <({double lat, double lng})>[];
+  for (final item in raw) {
+    if (item is Map) {
+      final lat = toDoubleVal(item['lat']);
+      final lng = toDoubleVal(item['lng']);
+      if (lat.abs() > 0.001 && lng.abs() > 0.001) {
+        out.add((lat: lat, lng: lng));
+      }
+    }
+  }
+  return out;
+}
+
 class OrderTrackingInfo {
   final String orderId;
   final String orderNumber;
   final String dispatchId;
   final String trackingCode;
   final String stage;
+  final String statusHeadline;
+  final String currentLocationLabel;
+  final String deliverySpeedMode;
+  final String deliverySla;
+  final bool sameDayDelivery;
   final String productTitle;
   final String storeName;
+  final String pickupCity;
+  final String shippingCity;
+  final String shippingPostalCode;
   final String deliveryBoyName;
   final String deliveryNote;
   final String deliveryMode;
@@ -989,11 +1054,18 @@ class OrderTrackingInfo {
   final double distanceKm;
   final double remainingDistanceKm;
   final int etaMinutes;
+  final double pickupLat;
+  final double pickupLng;
   final double riderLat;
   final double riderLng;
   final double dropLat;
   final double dropLng;
+  final double riderSpeedKmh;
+  final double riderHeadingDeg;
   final bool gpsLiveActive;
+  final List<({double lat, double lng})> waypoints;
+  final List<({double lat, double lng})> remainingWaypoints;
+  final List<({double lat, double lng})> gpsTrail;
   final String lastUpdatedAt;
 
   const OrderTrackingInfo({
@@ -1002,8 +1074,16 @@ class OrderTrackingInfo {
     this.dispatchId = '',
     this.trackingCode = '',
     required this.stage,
+    this.statusHeadline = '',
+    this.currentLocationLabel = '',
+    this.deliverySpeedMode = 'normal',
+    this.deliverySla = '',
+    this.sameDayDelivery = false,
     this.productTitle = '',
     this.storeName = '',
+    this.pickupCity = '',
+    this.shippingCity = '',
+    this.shippingPostalCode = '',
     this.deliveryBoyName = '',
     this.deliveryNote = '',
     this.deliveryMode = 'local',
@@ -1014,11 +1094,18 @@ class OrderTrackingInfo {
     this.distanceKm = 0,
     this.remainingDistanceKm = 0,
     this.etaMinutes = 0,
+    this.pickupLat = 0,
+    this.pickupLng = 0,
     this.riderLat = 0,
     this.riderLng = 0,
     this.dropLat = 0,
     this.dropLng = 0,
+    this.riderSpeedKmh = 0,
+    this.riderHeadingDeg = 0,
     this.gpsLiveActive = false,
+    this.waypoints = const [],
+    this.remainingWaypoints = const [],
+    this.gpsTrail = const [],
     this.lastUpdatedAt = '',
   });
 
@@ -1028,8 +1115,16 @@ class OrderTrackingInfo {
         dispatchId: toStrVal(j['dispatchId']),
         trackingCode: toStrVal(j['trackingCode']),
         stage: toStrVal(j['stage'], 'placed'),
+        statusHeadline: toStrVal(j['statusHeadline']),
+        currentLocationLabel: toStrVal(j['currentLocationLabel']),
+        deliverySpeedMode: toStrVal(j['deliverySpeedMode'], 'normal'),
+        deliverySla: toStrVal(j['deliverySla']),
+        sameDayDelivery: toBoolVal(j['sameDayDelivery']),
         productTitle: toStrVal(j['productTitle']),
         storeName: toStrVal(j['storeName']),
+        pickupCity: toStrVal(j['pickupCity']),
+        shippingCity: toStrVal(j['shippingCity']),
+        shippingPostalCode: toStrVal(j['shippingPostalCode']),
         deliveryBoyName: toStrVal(j['deliveryBoyName']),
         deliveryNote: toStrVal(j['deliveryNote']),
         deliveryMode: toStrVal(j['deliveryMode'], 'local'),
@@ -1040,11 +1135,18 @@ class OrderTrackingInfo {
         distanceKm: toDoubleVal(j['distanceKm']),
         remainingDistanceKm: toDoubleVal(j['remainingDistanceKm']),
         etaMinutes: toIntVal(j['etaMinutes']),
+        pickupLat: toDoubleVal(j['pickupLat']),
+        pickupLng: toDoubleVal(j['pickupLng']),
         riderLat: toDoubleVal(j['riderLat']),
         riderLng: toDoubleVal(j['riderLng']),
         dropLat: toDoubleVal(j['dropLat']),
         dropLng: toDoubleVal(j['dropLng']),
+        riderSpeedKmh: toDoubleVal(j['riderSpeedKmh']),
+        riderHeadingDeg: toDoubleVal(j['riderHeadingDeg']),
         gpsLiveActive: toBoolVal(j['gpsLiveActive']),
+        waypoints: _parseCoordList(j['waypoints']),
+        remainingWaypoints: _parseCoordList(j['remainingWaypoints']),
+        gpsTrail: _parseCoordList(j['gpsTrail']),
         lastUpdatedAt: toStrVal(j['lastLocationUpdatedAt']),
       );
 }

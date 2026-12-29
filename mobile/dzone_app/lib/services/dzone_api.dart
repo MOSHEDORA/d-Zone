@@ -533,6 +533,33 @@ class DZoneApi {
     return ServiceRegionCheck.fromJson(data);
   }
 
+  Future<QuickRangeResult> checkQuickRange({
+    String sellerCity = '',
+    String sellerPin = '',
+    double sellerLat = 0,
+    double sellerLng = 0,
+    String buyerCity = '',
+    String buyerPin = '',
+    double buyerLat = 0,
+    double buyerLng = 0,
+  }) async {
+    final data = _asMap(await _get('/api/geo-dispatch/quick-range', query: {
+      'sellerCity': sellerCity,
+      'sellerPin': sellerPin,
+      if (sellerLat != 0) 'sellerLat': sellerLat.toString(),
+      if (sellerLng != 0) 'sellerLng': sellerLng.toString(),
+      'buyerCity': buyerCity,
+      'buyerPin': buyerPin,
+      if (buyerLat != 0) 'buyerLat': buyerLat.toString(),
+      if (buyerLng != 0) 'buyerLng': buyerLng.toString(),
+    }));
+    return QuickRangeResult.fromJson(data);
+  }
+
+  Future<Map<String, dynamic>> fetchGeoMapConfig() async {
+    return _asMap(await _get('/api/geo-dispatch/config'));
+  }
+
   Future<List<OrderRecord>> fetchOrders({String scope = 'buyer'}) async {
     final data = await _get('/api/store/orders', query: {'scope': scope});
     return _asList(data, OrderRecord.fromJson);
@@ -549,6 +576,8 @@ class DZoneApi {
     bool redeemLoyaltyPoints = false,
     String deliverySpeedMode = 'normal',
     String? deliverySlot,
+    double? dropLat,
+    double? dropLng,
   }) async {
     final data = _asMap(await _post('/api/store/orders/checkout', {
       'buyerName': buyerName.trim(),
@@ -561,6 +590,8 @@ class DZoneApi {
       'redeemLoyaltyPoints': redeemLoyaltyPoints,
       'deliverySpeedMode': deliverySpeedMode,
       if (deliverySlot != null && deliverySlot.trim().isNotEmpty) 'deliverySlot': deliverySlot.trim(),
+      if (dropLat != null && dropLat != 0) 'dropLat': dropLat,
+      if (dropLng != null && dropLng != 0) 'dropLng': dropLng,
     }));
     return _asList(data['orders'], OrderRecord.fromJson);
   }

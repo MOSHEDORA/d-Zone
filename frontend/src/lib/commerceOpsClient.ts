@@ -219,6 +219,9 @@ export interface RealtimeOrderTrackData {
   shippingCity: string;
   shippingPostalCode: string;
   stage: string;
+  statusHeadline?: string;
+  currentLocationLabel?: string;
+  deliverySpeedMode?: string;
   deliveryBoyName?: string;
   deliveryBoyEmail?: string;
   deliveryNote?: string;

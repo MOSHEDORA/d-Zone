@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -317,6 +318,115 @@ class AppStore extends ChangeNotifier {
   void setSortKey(String key) {
     sortKey = key;
     notifyListeners();
+  }
+
+  static const double kQuickDeliveryMaxKm = 20.0;
+
+  static double haversineKm(double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLng = (lng2 - lng1) * math.pi / 180.0;
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return r * c;
+  }
+
+  QuickRangeResult checkQuickRangeForProduct(
+    Product p, {
+    required String buyerCity,
+    required String buyerPin,
+    double sellerLat = 0,
+    double sellerLng = 0,
+    double buyerLat = 0,
+    double buyerLng = 0,
+  }) {
+    final sPin = p.stockPincode.replaceAll(RegExp(r'\D'), '');
+    final bPin = buyerPin.replaceAll(RegExp(r'\D'), '');
+    final sCity = p.sellerCity.trim();
+    final bCity = buyerCity.trim();
+
+    if (!p.isQuickDeliveryEnabled && !p.isQuickOnly) {
+      return QuickRangeResult(
+        eligible: false,
+        maxKm: kQuickDeliveryMaxKm,
+        sellerPin: sPin,
+        buyerPin: bPin,
+        sellerCity: sCity,
+        buyerCity: bCity,
+        reason: '"${p.title}" is only offered with Normal Delivery.',
+      );
+    }
+
+    if (sellerLat.abs() > 0.001 &&
+        sellerLng.abs() > 0.001 &&
+        buyerLat.abs() > 0.001 &&
+        buyerLng.abs() > 0.001) {
+      final km = (haversineKm(sellerLat, sellerLng, buyerLat, buyerLng) * 10).round() / 10;
+      final ok = km <= kQuickDeliveryMaxKm;
+      return QuickRangeResult(
+        eligible: ok,
+        distanceKm: km,
+        maxKm: kQuickDeliveryMaxKm,
+        sellerPin: sPin,
+        buyerPin: bPin,
+        sellerCity: sCity,
+        buyerCity: bCity,
+        reason: ok
+            ? 'Quick Delivery available (~$km km away, within ${kQuickDeliveryMaxKm.toInt()} km range).'
+            : 'Quick Delivery is only available within ${kQuickDeliveryMaxKm.toInt()} km of the seller. '
+                '${sPin.isNotEmpty ? "PIN $sPin" : sCity} to ${bPin.isNotEmpty ? "PIN $bPin" : bCity} '
+                'is ~${km.round()} km away. Please choose Normal Delivery.',
+      );
+    }
+
+    if (sPin.length == 6 && bPin.length == 6) {
+      final sameArea = sPin.substring(0, 3) == bPin.substring(0, 3);
+      return QuickRangeResult(
+        eligible: sameArea,
+        distanceKm: -1,
+        maxKm: kQuickDeliveryMaxKm,
+        sellerPin: sPin,
+        buyerPin: bPin,
+        sellerCity: sCity,
+        buyerCity: bCity,
+        reason: sameArea
+            ? 'Quick Delivery available in PIN zone ($sPin → $bPin).'
+            : 'Quick Delivery is only available within ${kQuickDeliveryMaxKm.toInt()} km of the seller. '
+                'PIN $sPin and PIN $bPin are in different delivery zones. Please choose Normal Delivery.',
+      );
+    }
+
+    if (sCity.isNotEmpty && bCity.isNotEmpty) {
+      final sameCity = sCity.toLowerCase() == bCity.toLowerCase();
+      return QuickRangeResult(
+        eligible: sameCity,
+        distanceKm: -1,
+        maxKm: kQuickDeliveryMaxKm,
+        sellerPin: sPin,
+        buyerPin: bPin,
+        sellerCity: sCity,
+        buyerCity: bCity,
+        reason: sameCity
+            ? 'Quick Delivery available in $bCity.'
+            : 'Quick Delivery is only available within ${kQuickDeliveryMaxKm.toInt()} km of the seller '
+                '($sCity to $bCity requires Normal Delivery).',
+      );
+    }
+
+    return QuickRangeResult(
+      eligible: false,
+      distanceKm: -1,
+      maxKm: kQuickDeliveryMaxKm,
+      sellerPin: sPin,
+      buyerPin: bPin,
+      sellerCity: sCity,
+      buyerCity: bCity,
+      reason: 'Enter your 6-digit PIN code or city to check Quick Delivery availability (within 20 km).',
+    );
   }
 
   bool isProductNearBuyer(Product p) {
@@ -699,6 +809,8 @@ class AppStore extends ChangeNotifier {
     bool redeemLoyaltyPoints = false,
     String deliverySpeedMode = 'normal',
     String? deliverySlot,
+    double? dropLat,
+    double? dropLng,
   }) async {
     final created = await api.checkout(
       buyerName: name,
@@ -711,6 +823,8 @@ class AppStore extends ChangeNotifier {
       redeemLoyaltyPoints: redeemLoyaltyPoints,
       deliverySpeedMode: deliverySpeedMode,
       deliverySlot: deliverySlot,
+      dropLat: dropLat,
+      dropLng: dropLng,
     );
     // Notify nearby sellers via expanding-radius geo-broadcast (matches web app)
     for (final ord in created) {

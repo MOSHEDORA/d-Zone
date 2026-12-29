@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import 'live_tracking_screen.dart';
 
 class OrdersScreen extends StatefulWidget {
   final AppStore store;
@@ -108,6 +109,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, idx) {
         final o = s.orders[idx];
+        final isQuickOrder = o.sameDayDelivery || o.deliverySpeedMode == 'quick';
         final canCancel = o.status == 'placed' || o.status == 'confirmed';
         final canReturn = o.status == 'delivered';
         final canReview = o.status == 'delivered' || o.status == 'cancelled';
@@ -116,7 +118,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFEFE6DA)),
+            border: Border.all(color: isQuickOrder ? DZoneTheme.emerald.withValues(alpha: 0.45) : const Color(0xFFEFE6DA)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,7 +126,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(o.orderNumber, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.muted)),
+                  Row(
+                    children: [
+                      Text(o.orderNumber, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.muted)),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: isQuickOrder ? const Color(0xFFECFDF5) : const Color(0xFFF3F4F6),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          isQuickOrder ? 'QUICK' : 'NORMAL',
+                          style: TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w900,
+                            color: isQuickOrder ? DZoneTheme.emerald : DZoneTheme.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   _StatusPill(status: o.status),
                 ],
               ),
@@ -139,11 +161,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 spacing: 6,
                 runSpacing: 4,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _openLiveTrackSheet(o),
-                    icon: const Icon(Icons.location_on_outlined, size: 15),
-                    label: const Text('Track Live', style: TextStyle(fontSize: 11.5)),
-                  ),
+                  if (isQuickOrder)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: DZoneTheme.emerald,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        minimumSize: const Size(0, 34),
+                      ),
+                      onPressed: () => _openLiveTrackSheet(o),
+                      icon: const Icon(Icons.map_rounded, size: 15),
+                      label: const Text('Live Map Track', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: () => _openLiveTrackSheet(o),
+                      icon: const Icon(Icons.map_outlined, size: 15),
+                      label: const Text('Track Live', style: TextStyle(fontSize: 11.5)),
+                    ),
                   if (canReturn)
                     OutlinedButton.icon(
                       onPressed: () => _openReturnSheet(o),
@@ -304,94 +338,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
-  Future<void> _openLiveTrackSheet(OrderRecord o) async {
+  void _openLiveTrackSheet(OrderRecord o) {
     final ref = o.orderNumber.isNotEmpty ? o.orderNumber : o.orderId;
-    OrderTrackingInfo? info;
-    String? err;
-    try {
-      info = await widget.store.api.trackOrder(ref);
-    } catch (e) {
-      err = e.toString();
-    }
-    if (!mounted) return;
-    bool refreshing = false;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('Live Tracking · $ref', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                  ),
-                  IconButton(
-                    tooltip: 'Refresh',
-                    onPressed: refreshing
-                        ? null
-                        : () async {
-                            setSheet(() => refreshing = true);
-                            try {
-                              final fresh = await widget.store.api.trackOrder(ref);
-                              setSheet(() {
-                                info = fresh;
-                                err = null;
-                              });
-                            } catch (e) {
-                              setSheet(() => err = e.toString());
-                            } finally {
-                              if (ctx.mounted) setSheet(() => refreshing = false);
-                            }
-                          },
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (err != null)
-                Text(err!, style: const TextStyle(color: DZoneTheme.crimson))
-              else if (info != null) ...[
-                _TrackRow('Stage', info!.stage.replaceAll('_', ' ').toUpperCase()),
-                _TrackRow('Mode', info!.deliveryMode.replaceAll('_', ' ').toUpperCase()),
-                if (info!.trackingCode.isNotEmpty) _TrackRow('Tracking Code', info!.trackingCode),
-                if (info!.etaMinutes > 0) _TrackRow('ETA', '${info!.etaMinutes} mins'),
-                if (info!.remainingDistanceKm > 0) _TrackRow('Remaining Distance', '${info!.remainingDistanceKm.toStringAsFixed(1)} km'),
-                if (info!.deliveryBoyName.isNotEmpty) _TrackRow('Delivery Partner', info!.deliveryBoyName),
-                if (info!.gpsLiveActive) _TrackRow('Live GPS', 'Active (${info!.riderLat.toStringAsFixed(4)}, ${info!.riderLng.toStringAsFixed(4)})'),
-                if (info!.courierPartner.isNotEmpty) _TrackRow('Courier Hub', '${info!.courierPartner} · ${info!.courierTrackingId}'),
-                if (info!.hubName.isNotEmpty) _TrackRow('Hub', '${info!.hubName} (${info!.hubStatus})'),
-                if (info!.deliveryNote.isNotEmpty) _TrackRow('Note', info!.deliveryNote),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    try {
-                      await widget.store.autoDetectLocation();
-                      final loc = widget.store.location;
-                      if (loc.lat != 0 || loc.lng != 0) {
-                        await widget.store.api.updateDropLocation(ref, loc.lat, loc.lng);
-                        final fresh = await widget.store.api.trackOrder(ref);
-                        if (ctx.mounted) setSheet(() => info = fresh);
-                        _toast('Drop pin updated from device GPS!');
-                      } else {
-                        _toast('Could not lock GPS coordinates. Enable location services.');
-                      }
-                    } catch (e) {
-                      _toast(e.toString());
-                    }
-                  },
-                  icon: const Icon(Icons.my_location_rounded, size: 16),
-                  label: const Text('Update My Drop Pin via GPS'),
-                ),
-              ],
-              const SizedBox(height: 12),
-            ],
-          ),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LiveTrackingScreen(
+          store: widget.store,
+          orderRef: ref,
+          initialTitle: o.productTitle,
+          isQuickOrder: o.sameDayDelivery || o.deliverySpeedMode == 'quick',
         ),
       ),
     );
@@ -567,26 +522,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _TrackRow extends StatelessWidget {
-  final String label;
-  final String value;
-  const _TrackRow(this.label, this.value);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 130, child: Text(label, style: const TextStyle(fontSize: 12.5, color: DZoneTheme.muted))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))),
-        ],
       ),
     );
   }

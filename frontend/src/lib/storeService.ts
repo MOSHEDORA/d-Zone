@@ -411,7 +411,7 @@ export interface CheckoutInput {
   cartItemIds?: string[];
   couponCode?: string;
   redeemLoyaltyPoints?: boolean;
-  deliverySpeedMode?: 'quick' | 'scheduled';
+  deliverySpeedMode?: 'normal' | 'quick' | 'scheduled';
   deliverySlot?: string;
   onOrderCreated?: (order: CreatedOrderSummary) => void;
 }

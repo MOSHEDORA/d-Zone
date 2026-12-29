@@ -420,7 +420,8 @@ public class GeoDispatchService {
 
         // 4. Known Indian city center fallback (using India Post city if PIN matched)
         String key = normalizeCityName(effectiveCity);
-        double[] coords = INDIAN_CITY_COORDS.getOrDefault(key, new double[]{12.9716, 77.5946});
+        boolean knownCity = !key.isBlank() && INDIAN_CITY_COORDS.containsKey(key);
+        double[] coords = knownCity ? INDIAN_CITY_COORDS.get(key) : new double[]{12.9716, 77.5946};
         String resolvedCity = effectiveCity.isBlank() ? "Bengaluru" : effectiveCity;
         String resolvedPin = !reqPin.isBlank() ? reqPin : (effectiveCity.isBlank() ? "560001" : "");
         String resolvedArea = effectiveArea.isBlank() ? resolvedCity : effectiveArea;
@@ -432,9 +433,124 @@ public class GeoDispatchService {
         out.put("postalCode", resolvedPin);
         out.put("areaName", resolvedArea);
         out.put("formattedAddress", resolvedPin.isBlank() ? (resolvedArea + ", " + resolvedCity) : (resolvedArea + ", " + resolvedCity + " - " + resolvedPin));
-        out.put("source", indiaPostInfo != null ? "pin_lookup" : "city_lookup");
+        out.put("source", knownCity ? (indiaPostInfo != null ? "pin_lookup" : "city_lookup") : "unverified_fallback");
         out.put("label", resolvedCity);
         return out;
+    }
+
+    public static final double QUICK_DELIVERY_MAX_KM = 20.0;
+
+    public Map<String, Object> evaluateQuickDeliveryEligibility(
+            String sellerCity,
+            String sellerPin,
+            double sellerLat,
+            double sellerLng,
+            String buyerCity,
+            String buyerPin,
+            double buyerLat,
+            double buyerLng
+    ) {
+        String sPin = cleanPostalDigits(sellerPin);
+        String bPin = cleanPostalDigits(buyerPin);
+        String sCityNorm = normalizeCityName(sellerCity);
+        String bCityNorm = normalizeCityName(buyerCity);
+
+        double sLat = sellerLat;
+        double sLng = sellerLng;
+        boolean sVerified = Math.abs(sLat) > 0.001 && Math.abs(sLng) > 0.001;
+        String resolvedSellerCity = sellerCity == null ? "" : sellerCity.trim();
+        if (!sVerified && (!sPin.isBlank() || !resolvedSellerCity.isBlank())) {
+            Map<String, Object> sLoc = locate(resolvedSellerCity, sPin, "");
+            String src = String.valueOf(sLoc.getOrDefault("source", ""));
+            if (!"unverified_fallback".equals(src)) {
+                sLat = toDouble(sLoc.get("lat"));
+                sLng = toDouble(sLoc.get("lng"));
+                sVerified = Math.abs(sLat) > 0.001 && Math.abs(sLng) > 0.001;
+                if (resolvedSellerCity.isBlank()) {
+                    resolvedSellerCity = String.valueOf(sLoc.getOrDefault("city", ""));
+                    sCityNorm = normalizeCityName(resolvedSellerCity);
+                }
+            }
+        }
+
+        double bLat = buyerLat;
+        double bLng = buyerLng;
+        boolean bVerified = Math.abs(bLat) > 0.001 && Math.abs(bLng) > 0.001;
+        String resolvedBuyerCity = buyerCity == null ? "" : buyerCity.trim();
+        if (!bVerified && (!bPin.isBlank() || !resolvedBuyerCity.isBlank())) {
+            Map<String, Object> bLoc = locate(resolvedBuyerCity, bPin, "");
+            String src = String.valueOf(bLoc.getOrDefault("source", ""));
+            if (!"unverified_fallback".equals(src)) {
+                bLat = toDouble(bLoc.get("lat"));
+                bLng = toDouble(bLoc.get("lng"));
+                bVerified = Math.abs(bLat) > 0.001 && Math.abs(bLng) > 0.001;
+                if (resolvedBuyerCity.isBlank()) {
+                    resolvedBuyerCity = String.valueOf(bLoc.getOrDefault("city", ""));
+                    bCityNorm = normalizeCityName(resolvedBuyerCity);
+                }
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("maxKm", QUICK_DELIVERY_MAX_KM);
+        out.put("sellerPin", sPin);
+        out.put("buyerPin", bPin);
+        out.put("sellerCity", resolvedSellerCity);
+        out.put("buyerCity", resolvedBuyerCity);
+
+        // Priority 1: Exact Haversine distance when both sides have verified coordinates
+        if (sVerified && bVerified) {
+            double km = Math.round(ServiceMarketplaceService.haversineKm(sLat, sLng, bLat, bLng) * 10.0) / 10.0;
+            out.put("distanceKm", km);
+            boolean eligible = km <= QUICK_DELIVERY_MAX_KM;
+            out.put("eligible", eligible);
+            out.put("reason", eligible
+                    ? "Quick Delivery available (~" + km + " km away, within " + (int) QUICK_DELIVERY_MAX_KM + " km range)."
+                    : "Quick Delivery is only available within " + (int) QUICK_DELIVERY_MAX_KM + " km of the seller. "
+                            + (sPin.isBlank() ? resolvedSellerCity : "PIN " + sPin)
+                            + " to "
+                            + (bPin.isBlank() ? resolvedBuyerCity : "PIN " + bPin)
+                            + " is ~" + Math.round(km) + " km away. Please choose Normal Delivery.");
+            return out;
+        }
+
+        // Priority 2: 6-digit Indian pincode prefix check (same 3-digit hub area only)
+        if (sPin.length() == 6 && bPin.length() == 6) {
+            boolean sameArea = sPin.substring(0, 3).equals(bPin.substring(0, 3));
+            out.put("eligible", sameArea);
+            out.put("distanceKm", -1.0);
+            out.put("reason", sameArea
+                    ? "Quick Delivery available within same PIN zone (" + sPin + " → " + bPin + ")."
+                    : "Quick Delivery is only available within " + (int) QUICK_DELIVERY_MAX_KM + " km of the seller. PIN "
+                            + sPin + " and PIN " + bPin + " are in different delivery zones. Please choose Normal Delivery.");
+            return out;
+        }
+
+        // Priority 3: Same normalized city when pincodes/coords are absent
+        if (!sCityNorm.isBlank() && !bCityNorm.isBlank()) {
+            boolean sameCity = sCityNorm.equals(bCityNorm);
+            out.put("eligible", sameCity);
+            out.put("distanceKm", -1.0);
+            out.put("reason", sameCity
+                    ? "Quick Delivery available in " + resolvedBuyerCity + "."
+                    : "Quick Delivery is only available within " + (int) QUICK_DELIVERY_MAX_KM + " km of the seller ("
+                            + resolvedSellerCity + " to " + resolvedBuyerCity + " requires Normal Delivery).");
+            return out;
+        }
+
+        out.put("eligible", false);
+        out.put("distanceKm", -1.0);
+        out.put("reason", "Unable to verify Quick Delivery distance. Please enter your 6-digit PIN code or select Normal Delivery.");
+        return out;
+    }
+
+    private static double toDouble(Object v) {
+        if (v instanceof Number n) return n.doubleValue();
+        try {
+            return v == null ? 0.0 : Double.parseDouble(String.valueOf(v));
+        } catch (Exception e) {
+            return 0.0;
+        }
     }
 
     public Map<String, Object> reverseGeocode(double lat, double lng) {

@@ -3,6 +3,7 @@ import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
+import 'live_tracking_screen.dart';
 
 class BagScreen extends StatefulWidget {
   final AppStore store;
@@ -391,16 +392,107 @@ class _BagScreenState extends State<BagScreen> {
     final pinCtrl = TextEditingController(
       text: s.location.postalCode.isNotEmpty ? s.location.postalCode : (s.profile?.postalCode ?? ''),
     );
-    final isQuickSection = s.activeSection == StorefrontSection.groceries || s.activeSection == StorefrontSection.food;
-    final allQuickEnabled = s.cart.isNotEmpty && s.cart.every((ci) {
+
+    final cartProducts = <Product>[];
+    for (final ci in s.cart) {
       final matches = s.products.where((p) => p.productId == ci.productId);
-      return matches.isNotEmpty && matches.first.isQuickDeliveryEnabled;
-    });
+      if (matches.isNotEmpty) cartProducts.add(matches.first);
+    }
+
+    QuickRangeResult evaluateLocalQuick() {
+      if (s.cart.isEmpty) {
+        return const QuickRangeResult(eligible: false, reason: 'Your bag is empty.');
+      }
+      if (cartProducts.length != s.cart.length) {
+        return const QuickRangeResult(
+          eligible: false,
+          reason: 'One or more items cannot be verified for Quick Delivery. Choose Normal Delivery.',
+        );
+      }
+      final bCity = cityCtrl.text.trim();
+      final bPin = pinCtrl.text.trim();
+      final useGpsDrop = s.location.fromGps &&
+          (s.location.lat != 0 || s.location.lng != 0) &&
+          (bPin.isEmpty || bPin == s.location.postalCode.trim());
+      for (final p in cartProducts) {
+        final res = s.checkQuickRangeForProduct(
+          p,
+          buyerCity: bCity,
+          buyerPin: bPin,
+          buyerLat: useGpsDrop ? s.location.lat : 0,
+          buyerLng: useGpsDrop ? s.location.lng : 0,
+        );
+        if (!res.eligible) return res;
+      }
+      return QuickRangeResult(
+        eligible: true,
+        maxKm: AppStore.kQuickDeliveryMaxKm,
+        buyerCity: bCity,
+        buyerPin: bPin,
+        reason: 'Quick Delivery available within 20 km of the seller.',
+      );
+    }
+
     var payMethod = 'COD';
-    var speedMode = (isQuickSection || allQuickEnabled) ? 'quick' : 'normal';
+    var quickCheck = evaluateLocalQuick();
+    var speedMode = 'normal';
     var slot = 'Today · 6 PM – 9 PM';
     bool submitting = false;
+    bool checkingRange = false;
     String? formError;
+    String lastServerKey = '';
+
+    Future<void> verifyQuickWithServer(StateSetter setSheet, BuildContext ctx) async {
+      final bCity = cityCtrl.text.trim();
+      final bPin = pinCtrl.text.trim();
+      if (cartProducts.isEmpty || (bPin.replaceAll(RegExp(r'\D'), '').length < 6 && bCity.length < 2)) {
+        return;
+      }
+      final key = '$bCity|$bPin';
+      if (key == lastServerKey) return;
+      lastServerKey = key;
+      if (ctx.mounted) setSheet(() => checkingRange = true);
+      try {
+        final useGpsDrop = s.location.fromGps &&
+            (s.location.lat != 0 || s.location.lng != 0) &&
+            (bPin.isEmpty || bPin == s.location.postalCode.trim());
+        QuickRangeResult? combined;
+        for (final p in cartProducts) {
+          if (!p.isQuickDeliveryEnabled && !p.isQuickOnly) {
+            combined = QuickRangeResult(
+              eligible: false,
+              reason: '"${p.title}" is only offered with Normal Delivery.',
+            );
+            break;
+          }
+          final serverRes = await s.api.checkQuickRange(
+            sellerCity: p.sellerCity,
+            sellerPin: p.stockPincode,
+            buyerCity: bCity,
+            buyerPin: bPin,
+            buyerLat: useGpsDrop ? s.location.lat : 0,
+            buyerLng: useGpsDrop ? s.location.lng : 0,
+          );
+          if (!serverRes.eligible) {
+            combined = serverRes;
+            break;
+          }
+          combined = serverRes;
+        }
+        if (combined != null && ctx.mounted && '$bCity|$bPin' == '${cityCtrl.text.trim()}|${pinCtrl.text.trim()}') {
+          setSheet(() {
+            quickCheck = combined!;
+            if (!quickCheck.eligible && speedMode == 'quick') {
+              speedMode = 'normal';
+            }
+          });
+        }
+      } catch (_) {
+        // Keep local check if server probe fails
+      } finally {
+        if (ctx.mounted) setSheet(() => checkingRange = false);
+      }
+    }
 
     const slots = [
       'Today · 6 PM – 9 PM',
@@ -409,152 +501,296 @@ class _BagScreenState extends State<BagScreen> {
       'Tomorrow · 5 PM – 8 PM',
     ];
 
+    void Function()? onAddrChanged;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Delivery & Payment', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
-                if (formError != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF1F2),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: DZoneTheme.crimson.withValues(alpha: 0.4)),
+        builder: (ctx, setSheet) {
+          if (onAddrChanged == null) {
+            onAddrChanged = () {
+              final next = evaluateLocalQuick();
+              lastServerKey = '';
+              if (ctx.mounted) {
+                setSheet(() {
+                  quickCheck = next;
+                  if (!next.eligible && speedMode == 'quick') {
+                    speedMode = 'normal';
+                  }
+                });
+              }
+            };
+            cityCtrl.addListener(onAddrChanged!);
+            pinCtrl.addListener(onAddrChanged!);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              verifyQuickWithServer(setSheet, ctx);
+            });
+          }
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Delivery & Payment', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 10),
+                  if (formError != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF1F2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: DZoneTheme.crimson.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(formError!, style: const TextStyle(color: DZoneTheme.crimson, fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
-                    child: Text(formError!, style: const TextStyle(color: DZoneTheme.crimson, fontSize: 12, fontWeight: FontWeight.w600)),
-                  ),
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *')),
-                const SizedBox(height: 8),
-                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number *')),
-                const SizedBox(height: 8),
-                TextField(controller: addrCtrl, decoration: const InputDecoration(labelText: 'Street Address *')),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(child: TextField(controller: cityCtrl, decoration: const InputDecoration(labelText: 'City *'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: TextField(controller: pinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN Code'))),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'normal', label: Text('Normal')),
-                    ButtonSegment(value: 'quick', label: Text('Quick')),
-                    ButtonSegment(value: 'scheduled', label: Text('Scheduled')),
-                  ],
-                  selected: {speedMode},
-                  onSelectionChanged: (sel) => setSheet(() => speedMode = sel.first),
-                ),
-                if (speedMode == 'scheduled') ...[
+                  TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *')),
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(slot),
-                    initialValue: slot,
-                    decoration: const InputDecoration(labelText: 'Delivery Slot'),
-                    items: slots.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
-                    onChanged: (v) => setSheet(() => slot = v ?? slot),
+                  TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number *')),
+                  const SizedBox(height: 8),
+                  TextField(controller: addrCtrl, decoration: const InputDecoration(labelText: 'Street Address *')),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: cityCtrl, decoration: const InputDecoration(labelText: 'City *'))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: pinCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'PIN Code'),
+                          onEditingComplete: () => verifyQuickWithServer(setSheet, ctx),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-                const SizedBox(height: 10),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'COD', label: Text('Cash')),
-                    ButtonSegment(value: 'UPI', label: Text('UPI')),
-                    ButtonSegment(value: 'CARD', label: Text('Card')),
+                  const SizedBox(height: 10),
+                  SegmentedButton<String>(
+                    segments: [
+                      const ButtonSegment(value: 'normal', label: Text('Normal')),
+                      ButtonSegment(
+                        value: 'quick',
+                        enabled: quickCheck.eligible,
+                        label: Text(checkingRange ? 'Quick...' : 'Quick'),
+                      ),
+                      const ButtonSegment(value: 'scheduled', label: Text('Scheduled')),
+                    ],
+                    selected: {speedMode},
+                    onSelectionChanged: (sel) {
+                      final next = sel.first;
+                      if (next == 'quick' && !quickCheck.eligible) {
+                        setSheet(() => formError = quickCheck.reason);
+                        return;
+                      }
+                      setSheet(() {
+                        speedMode = next;
+                        formError = null;
+                      });
+                      if (next == 'quick') {
+                        verifyQuickWithServer(setSheet, ctx);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: quickCheck.eligible ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: quickCheck.eligible
+                            ? DZoneTheme.emerald.withValues(alpha: 0.35)
+                            : const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          quickCheck.eligible ? Icons.bolt_rounded : Icons.info_outline_rounded,
+                          size: 16,
+                          color: quickCheck.eligible ? DZoneTheme.emerald : const Color(0xFFB45309),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            quickCheck.eligible
+                                ? (quickCheck.reason.isNotEmpty
+                                    ? '${quickCheck.reason} Live map tracking included!'
+                                    : 'Quick Delivery available within 20 km. Live map tracking included!')
+                                : (quickCheck.reason.isNotEmpty
+                                    ? quickCheck.reason
+                                    : 'Quick Delivery is only available within 20 km of the seller.'),
+                            style: TextStyle(
+                              fontSize: 11.2,
+                              fontWeight: FontWeight.w600,
+                              color: quickCheck.eligible ? const Color(0xFF065F46) : const Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (speedMode == 'scheduled') ...[
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(slot),
+                      initialValue: slot,
+                      decoration: const InputDecoration(labelText: 'Delivery Slot'),
+                      items: slots.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                      onChanged: (v) => setSheet(() => slot = v ?? slot),
+                    ),
                   ],
-                  selected: {payMethod},
-                  onSelectionChanged: (sel) => setSheet(() => payMethod = sel.first),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  payMethod == 'COD'
-                      ? 'Pay with Cash or UPI at your doorstep on delivery.'
-                      : (s.paymentConfig.configured
-                          ? 'Note: Razorpay (${s.paymentConfig.mode.toUpperCase()}) online SDK checkout is currently web-only. Order will be placed with $payMethod payment pending — use COD or complete online payment on the web app.'
-                          : 'Online gateway is not configured on this server yet. Choose Cash on Delivery (COD) for instant confirmation.'),
-                  style: TextStyle(fontSize: 11, color: payMethod == 'COD' ? DZoneTheme.muted : DZoneTheme.orange),
-                ),
-                const SizedBox(height: 14),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: DZoneTheme.crimson,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  const SizedBox(height: 10),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'COD', label: Text('Cash')),
+                      ButtonSegment(value: 'UPI', label: Text('UPI')),
+                      ButtonSegment(value: 'CARD', label: Text('Card')),
+                    ],
+                    selected: {payMethod},
+                    onSelectionChanged: (sel) => setSheet(() => payMethod = sel.first),
                   ),
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          if (phoneCtrl.text.trim().length < 6 || addrCtrl.text.trim().length < 4 || cityCtrl.text.trim().length < 2) {
-                            setSheet(() => formError = 'Enter valid phone number, street address, and city.');
-                            return;
-                          }
-                          setSheet(() {
-                            submitting = true;
-                            formError = null;
-                          });
-                          setState(() => _placing = true);
-                          try {
-                            final region = await s.api.checkServiceRegion(
-                              city: cityCtrl.text.trim(),
-                              postalCode: pinCtrl.text.trim(),
-                            );
-                            if (!region.serviceable) {
-                              setSheet(() => formError = region.message.isNotEmpty
-                                  ? region.message
-                                  : 'Delivery is currently unavailable in ${cityCtrl.text.trim()}.');
+                  const SizedBox(height: 6),
+                  Text(
+                    payMethod == 'COD'
+                        ? 'Pay with Cash or UPI at your doorstep on delivery.'
+                        : (s.paymentConfig.configured
+                            ? 'Note: Razorpay (${s.paymentConfig.mode.toUpperCase()}) online SDK checkout is currently web-only. Order will be placed with $payMethod payment pending — use COD or complete online payment on the web app.'
+                            : 'Online gateway is not configured on this server yet. Choose Cash on Delivery (COD) for instant confirmation.'),
+                    style: TextStyle(fontSize: 11, color: payMethod == 'COD' ? DZoneTheme.muted : DZoneTheme.orange),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: DZoneTheme.crimson,
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            if (phoneCtrl.text.trim().length < 6 || addrCtrl.text.trim().length < 4 || cityCtrl.text.trim().length < 2) {
+                              setSheet(() => formError = 'Enter valid phone number, street address, and city.');
                               return;
                             }
-                            final placed = await s.placeOrder(
-                              name: nameCtrl.text.trim(),
-                              phone: phoneCtrl.text.trim(),
-                              address: addrCtrl.text.trim(),
-                              city: cityCtrl.text.trim(),
-                              postalCode: pinCtrl.text.trim(),
-                              paymentMethod: payMethod,
-                              couponCode: _couponCtrl.text.trim(),
-                              redeemLoyaltyPoints: _redeemPoints,
-                              deliverySpeedMode: speedMode,
-                              deliverySlot: speedMode == 'scheduled' ? slot : null,
-                            );
-                            if (ctx.mounted) Navigator.pop(ctx);
-                            _couponCtrl.clear();
-                            setState(() {
-                              _validation = null;
-                              _redeemPoints = false;
+                            setSheet(() {
+                              submitting = true;
+                              formError = null;
                             });
-                            _toast('Placed ${placed.length} order(s)! Sellers notified.');
-                            widget.onOrderPlaced();
-                          } catch (e) {
-                            setSheet(() => formError = e.toString());
-                          } finally {
-                            if (mounted) setState(() => _placing = false);
-                            if (ctx.mounted) setSheet(() => submitting = false);
-                          }
-                        },
-                  child: Text(
-                    submitting ? 'Placing Order...' : 'Place Order · ${formatINR(payable)}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                            setState(() => _placing = true);
+                            try {
+                              final region = await s.api.checkServiceRegion(
+                                city: cityCtrl.text.trim(),
+                                postalCode: pinCtrl.text.trim(),
+                              );
+                              if (!region.serviceable) {
+                                setSheet(() => formError = region.message.isNotEmpty
+                                    ? region.message
+                                    : 'Delivery is currently unavailable in ${cityCtrl.text.trim()}.');
+                                return;
+                              }
+                              final useGpsDrop = s.location.fromGps &&
+                                  (s.location.lat != 0 || s.location.lng != 0) &&
+                                  (pinCtrl.text.trim().isEmpty || pinCtrl.text.trim() == s.location.postalCode.trim());
+                              if (speedMode == 'quick') {
+                                if (!ctx.mounted) return;
+                                await verifyQuickWithServer(setSheet, ctx);
+                                if (!quickCheck.eligible) {
+                                  if (ctx.mounted) {
+                                    setSheet(() {
+                                      speedMode = 'normal';
+                                      formError = quickCheck.reason;
+                                    });
+                                  }
+                                  return;
+                                }
+                              }
+                              final placed = await s.placeOrder(
+                                name: nameCtrl.text.trim(),
+                                phone: phoneCtrl.text.trim(),
+                                address: addrCtrl.text.trim(),
+                                city: cityCtrl.text.trim(),
+                                postalCode: pinCtrl.text.trim(),
+                                paymentMethod: payMethod,
+                                couponCode: _couponCtrl.text.trim(),
+                                redeemLoyaltyPoints: _redeemPoints,
+                                deliverySpeedMode: speedMode,
+                                deliverySlot: speedMode == 'scheduled' ? slot : null,
+                                dropLat: useGpsDrop ? s.location.lat : null,
+                                dropLng: useGpsDrop ? s.location.lng : null,
+                              );
+                              final firstOrder = placed.isNotEmpty ? placed.first : null;
+                              final placedQuick = speedMode == 'quick';
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              _couponCtrl.clear();
+                              setState(() {
+                                _validation = null;
+                                _redeemPoints = false;
+                              });
+                              if (mounted && firstOrder != null) {
+                                final ref = firstOrder.orderNumber.isNotEmpty
+                                    ? firstOrder.orderNumber
+                                    : firstOrder.orderId;
+                                ScaffoldMessenger.of(context)
+                                  ..hideCurrentSnackBar()
+                                  ..showSnackBar(
+                                    SnackBar(
+                                      content: Text('Placed ${placed.length} order(s)! Sellers notified.'),
+                                      behavior: SnackBarBehavior.floating,
+                                      backgroundColor: DZoneTheme.ink,
+                                      duration: const Duration(seconds: 6),
+                                      action: SnackBarAction(
+                                        label: placedQuick ? 'Live Map' : 'Track',
+                                        textColor: const Color(0xFF6EE7B7),
+                                        onPressed: () {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => LiveTrackingScreen(
+                                                store: s,
+                                                orderRef: ref,
+                                                initialTitle: firstOrder.productTitle,
+                                                isQuickOrder: placedQuick || firstOrder.sameDayDelivery,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  );
+                              } else {
+                                _toast('Placed ${placed.length} order(s)! Sellers notified.');
+                              }
+                              widget.onOrderPlaced();
+                            } catch (e) {
+                              setSheet(() => formError = e.toString());
+                            } finally {
+                              if (mounted) setState(() => _placing = false);
+                              if (ctx.mounted) setSheet(() => submitting = false);
+                            }
+                          },
+                    child: Text(
+                      submitting ? 'Placing Order...' : 'Place Order · ${formatINR(payable)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     ).then((_) {
+      if (onAddrChanged != null) {
+        cityCtrl.removeListener(onAddrChanged!);
+        pinCtrl.removeListener(onAddrChanged!);
+      }
       nameCtrl.dispose();
       phoneCtrl.dispose();
       addrCtrl.dispose();

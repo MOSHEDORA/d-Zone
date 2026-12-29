@@ -786,6 +786,67 @@ public class CommerceOpsController {
                         ? "medicines"
                         : "others";
 
+        String pickupCityLabel = trackEntity.getPickupCity() == null || trackEntity.getPickupCity().isBlank()
+                ? (trackEntity.getStoreName().isBlank() ? "seller store" : trackEntity.getStoreName())
+                : trackEntity.getPickupCity();
+        String hubLabel = trackEntity.getHubName() != null && !trackEntity.getHubName().isBlank()
+                ? trackEntity.getHubName()
+                : (pickupCityLabel + " Hub");
+        String riderLabel = trackEntity.getDeliveryBoyName() != null && !trackEntity.getDeliveryBoyName().isBlank()
+                ? trackEntity.getDeliveryBoyName()
+                : "delivery agent";
+        String dropCityLabel = trackEntity.getShippingCity() == null || trackEntity.getShippingCity().isBlank()
+                ? "your address"
+                : trackEntity.getShippingCity();
+        String statusHeadline;
+        String currentLocationLabel;
+        switch (stage) {
+            case "placed" -> {
+                statusHeadline = "Order Placed · With Seller";
+                currentLocationLabel = "With seller in " + pickupCityLabel + " — waiting to confirm";
+            }
+            case "confirmed" -> {
+                statusHeadline = "Seller Packing Your Order";
+                currentLocationLabel = "With seller in " + pickupCityLabel + " · Packing package";
+            }
+            case "packed", "ready_for_pickup" -> {
+                statusHeadline = "Waiting for Delivery Agent Pickup";
+                currentLocationLabel = "Packed with seller in " + pickupCityLabel + " · Waiting for delivery agent to pick up";
+            }
+            case "picked" -> {
+                statusHeadline = "With Delivery Agent · Picked Up";
+                currentLocationLabel = "With " + riderLabel + " · Picked up from seller in " + pickupCityLabel;
+            }
+            case "taken" -> {
+                statusHeadline = "Ready to Deliver · On the Way";
+                currentLocationLabel = "With " + riderLabel + " · Heading to " + dropCityLabel + " (~" + Math.max(1, remEta) + " mins away)";
+            }
+            case "handed_to_hub" -> {
+                statusHeadline = "At Origin Hub";
+                currentLocationLabel = "With hub team at " + hubLabel + " (" + pickupCityLabel + ")";
+            }
+            case "in_transit_hub" -> {
+                statusHeadline = "In Transit Between Hubs";
+                currentLocationLabel = "Moving from " + hubLabel + " towards " + dropCityLabel + " hub";
+            }
+            case "at_dest_hub" -> {
+                statusHeadline = "At Destination Hub · Ready to Deliver";
+                currentLocationLabel = "Arrived at " + dropCityLabel + " hub · Waiting for delivery agent";
+            }
+            case "hub_out_for_delivery" -> {
+                statusHeadline = "With Delivery Agent · Ready to Deliver";
+                currentLocationLabel = "With " + riderLabel + " · Out for final delivery in " + dropCityLabel;
+            }
+            case "delivered" -> {
+                statusHeadline = "Delivered";
+                currentLocationLabel = "Delivered to " + dropCityLabel;
+            }
+            default -> {
+                statusHeadline = stage.replace('_', ' ');
+                currentLocationLabel = "With seller in " + pickupCityLabel;
+            }
+        }
+
         List<Map<String, Object>> gpsTrail = parseGpsTrail(trackEntity.getRiderGpsTrailJson());
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -802,6 +863,9 @@ public class CommerceOpsController {
         out.put("shippingCity", trackEntity.getShippingCity());
         out.put("shippingPostalCode", trackEntity.getShippingPostalCode());
         out.put("stage", stage);
+        out.put("statusHeadline", statusHeadline);
+        out.put("currentLocationLabel", currentLocationLabel);
+        out.put("deliverySpeedMode", trackEntity.getDeliverySpeedMode());
         out.put("deliveryBoyName", trackEntity.getDeliveryBoyName());
         out.put("deliveryBoyEmail", trackEntity.getDeliveryBoyEmail());
         out.put("deliveryNote", trackEntity.getDeliveryNote());

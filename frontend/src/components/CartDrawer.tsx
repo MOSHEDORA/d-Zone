@@ -26,6 +26,7 @@ import {
   fetchDeliveryPricingQuote,
   type DeliveryPricingQuote,
 } from '../lib/deliveryPricingClient';
+import { classifyProductDeliveryTab } from '../lib/deliveryZone';
 import { createGeoBroadcast, detectBrowserGps } from '../lib/geoDispatchClient';
 import {
   attachOrdersToPayment,
@@ -199,8 +200,8 @@ export function CartDrawer({
   const [couponError, setCouponError] = useState('');
   const [redeemLoyalty, setRedeemLoyalty] = useState(false);
   const [loyaltyDiscount, setLoyaltyDiscount] = useState(0);
-  const [deliverySpeedMode, setDeliverySpeedMode] = useState<'quick' | 'scheduled'>('quick');
-  const [deliverySlot, setDeliverySlot] = useState('Express (Same-Day)');
+  const [deliverySpeedMode, setDeliverySpeedMode] = useState<'normal' | 'quick' | 'scheduled'>('normal');
+  const [deliverySlot, setDeliverySlot] = useState('Standard (2–5 Days)');
   const profileSeededKeyRef = useRef<string>('');
 
   const groupedCart = useMemo(() => {
@@ -266,6 +267,48 @@ export function CartDrawer({
   const subtotal = activeBagItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const mrpTotal = activeBagItems.reduce((sum, item) => sum + item.mrp * item.quantity, 0);
   const totalSavings = Math.max(0, mrpTotal - subtotal);
+
+  const quickRangeCheck = useMemo(() => {
+    if (activeBagItems.length === 0) {
+      return { eligible: false, reason: 'Add items to check Quick Delivery eligibility.' };
+    }
+    const targetCity = shippingCity.trim() || userProfile?.city || '';
+    const targetPin = shippingPostalCode.trim() || userProfile?.postalCode || '';
+    for (const item of activeBagItems) {
+      const prod = productsById[item.productId];
+      if (!prod) {
+        return {
+          eligible: false,
+          reason: 'Quick Delivery is unavailable until product origin is verified. Choose Normal Delivery.',
+        };
+      }
+      const cls = classifyProductDeliveryTab(prod, { city: targetCity, postalCode: targetPin });
+      if (cls.tab !== 'quick' || !cls.isNearCustomer) {
+        const fromLabel = cls.stockPincode
+          ? `PIN ${cls.stockPincode}`
+          : (prod.sellerCity || 'seller');
+        const toLabel = targetPin ? `PIN ${targetPin}` : (targetCity || 'your location');
+        return {
+          eligible: false,
+          reason:
+            targetPin || targetCity
+              ? `Quick Delivery is only available within 20 km of the seller (${fromLabel} to ${toLabel}: ${cls.reason}). Please choose Normal Delivery.`
+              : 'Enter your 6-digit PIN code or city to check Quick Delivery availability (within 20 km).',
+        };
+      }
+    }
+    return {
+      eligible: true,
+      reason: 'Quick Delivery available within 20 km of the seller.',
+    };
+  }, [activeBagItems, productsById, shippingCity, shippingPostalCode, userProfile?.city, userProfile?.postalCode]);
+
+  useEffect(() => {
+    if (!quickRangeCheck.eligible && deliverySpeedMode === 'quick') {
+      setDeliverySpeedMode('normal');
+      setDeliverySlot('Standard (2–5 Days)');
+    }
+  }, [quickRangeCheck.eligible, deliverySpeedMode]);
 
   useEffect(() => {
     if (!isOpen || selectedVertical === 'services' || activeBagItems.length === 0) return;
@@ -1169,18 +1212,37 @@ export function CartDrawer({
                       <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#6A625A]">
                         2. Delivery Speed &amp; Preferred Slot
                       </p>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
                           onClick={() => {
+                            setDeliverySpeedMode('normal');
+                            setDeliverySlot('Standard (2–5 Days)');
+                          }}
+                          className={`p-2.5 border text-left text-xs transition-colors cursor-pointer ${
+                            deliverySpeedMode === 'normal'
+                              ? 'border-[#171514] bg-[#171514] text-white'
+                              : 'border-[#DCD5CA] bg-white text-[#4A453F]'
+                          }`}
+                        >
+                          <p className="font-semibold">Normal</p>
+                          <p className="text-[10px] mt-0.5 opacity-85">2–7 Days</p>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!quickRangeCheck.eligible}
+                          onClick={() => {
+                            if (!quickRangeCheck.eligible) return;
                             setDeliverySpeedMode('quick');
                             setDeliverySlot(
                               selectedVertical === 'others'
-                                ? 'Standard (2–5 Days)'
+                                ? 'Express (Same-Day)'
                                 : activeVerticalMeta.sla
                             );
                           }}
-                          className={`p-2.5 border text-left text-xs transition-colors cursor-pointer ${
+                          className={`p-2.5 border text-left text-xs transition-colors ${
+                            !quickRangeCheck.eligible ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+                          } ${
                             deliverySpeedMode === 'quick'
                               ? 'border-[#047857] bg-[#ECFDF5] text-[#047857]'
                               : 'border-[#DCD5CA] bg-white text-[#4A453F]'
@@ -1188,9 +1250,11 @@ export function CartDrawer({
                         >
                           <p className="font-semibold inline-flex items-center gap-1">
                             <Zap className="w-3.5 h-3.5 shrink-0" />
-                            <span>Quick Express</span>
+                            <span>Quick</span>
                           </p>
-                          <p className="text-[10px] mt-0.5 opacity-85">{activeVerticalMeta.sla}</p>
+                          <p className="text-[10px] mt-0.5 opacity-85">
+                            {quickRangeCheck.eligible ? activeVerticalMeta.sla : 'Out of 20 km'}
+                          </p>
                         </button>
                         <button
                           type="button"
@@ -1208,11 +1272,16 @@ export function CartDrawer({
                         >
                           <p className="font-semibold inline-flex items-center gap-1">
                             <Clock className="w-3.5 h-3.5 shrink-0" />
-                            <span>Scheduled Slot</span>
+                            <span>Scheduled</span>
                           </p>
-                          <p className="text-[10px] mt-0.5 opacity-85">Pick exact time window</p>
+                          <p className="text-[10px] mt-0.5 opacity-85">Pick slot</p>
                         </button>
                       </div>
+                      {!quickRangeCheck.eligible && activeBagItems.length > 0 && (
+                        <div className="p-2.5 bg-[#FFFBEB] border border-[#F59E0B]/40 text-[11px] text-[#92400E] leading-relaxed">
+                          {quickRangeCheck.reason}
+                        </div>
+                      )}
 
                       {deliverySpeedMode === 'scheduled' && (
                         <div className="grid grid-cols-2 gap-1.5">

@@ -48,6 +48,23 @@ public class GeoDispatchController {
         return geoService.getPublicMapConfig();
     }
 
+    @GetMapping("/quick-range")
+    public Map<String, Object> checkQuickRange(
+            @RequestParam(required = false, defaultValue = "") String sellerCity,
+            @RequestParam(required = false, defaultValue = "") String sellerPin,
+            @RequestParam(required = false, defaultValue = "0") double sellerLat,
+            @RequestParam(required = false, defaultValue = "0") double sellerLng,
+            @RequestParam(required = false, defaultValue = "") String buyerCity,
+            @RequestParam(required = false, defaultValue = "") String buyerPin,
+            @RequestParam(required = false, defaultValue = "0") double buyerLat,
+            @RequestParam(required = false, defaultValue = "0") double buyerLng
+    ) {
+        return geoService.evaluateQuickDeliveryEligibility(
+                sellerCity, sellerPin, sellerLat, sellerLng,
+                buyerCity, buyerPin, buyerLat, buyerLng
+        );
+    }
+
     @PostMapping("/vendor-location")
     public Map<String, Object> upsertVendorLocation(@RequestBody Map<String, Object> body) {
         AuthUserPrincipal p = authHelper.requirePrincipal();
