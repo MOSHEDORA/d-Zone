@@ -198,4 +198,52 @@ void main() {
     expect(find.text('Photo is blurry, please re-upload.'), findsOneWidget);
     expect(find.text('Re-upload Government Proof (KYC)'), findsOneWidget);
   });
+
+  test('Product defaults to normal delivery unless Groceries/Food or explicit quick opt-in', () {
+    final purifier = Product.fromJson({
+      'productId': 'p_ro_1',
+      'title': 'Kent RO Water Purifier',
+      'category': 'TVs & Appliances',
+      'price': 12999,
+      'stock': 5,
+    });
+    expect(purifier.deliveryType, 'normal');
+    expect(purifier.isQuickDeliveryEnabled, isFalse);
+
+    final quickItem = Product.fromJson({
+      'productId': 'p_q_1',
+      'title': 'Fast Charger',
+      'category': 'Electronics & Audio',
+      'price': 499,
+      'stock': 10,
+      'attributes': {'deliveryType': 'quick'},
+    });
+    expect(quickItem.deliveryType, 'quick');
+    expect(quickItem.isQuickDeliveryEnabled, isTrue);
+
+    final grocery = Product.fromJson({
+      'productId': 'p_g_1',
+      'title': 'Fresh Milk',
+      'category': 'Groceries & Essentials',
+      'price': 60,
+      'stock': 20,
+    });
+    expect(grocery.deliveryType, 'quick');
+    expect(grocery.isQuickDeliveryEnabled, isTrue);
+
+    final uncertainVision = VisionAnalysisResult.fromJson({
+      'color': 'Pure White',
+      'isApparel': false,
+      'needsProductDetails': true,
+      'category': '',
+      'fabric': '',
+      'clothType': '',
+      'suggestedTitle': '',
+      'message': 'Please enter the product name and category.',
+    });
+    expect(uncertainVision.isApparel, isFalse);
+    expect(uncertainVision.needsProductDetails, isTrue);
+    expect(uncertainVision.suggestedTitle, isEmpty);
+    expect(uncertainVision.message, contains('product name'));
+  });
 }

@@ -391,8 +391,13 @@ class _BagScreenState extends State<BagScreen> {
     final pinCtrl = TextEditingController(
       text: s.location.postalCode.isNotEmpty ? s.location.postalCode : (s.profile?.postalCode ?? ''),
     );
+    final isQuickSection = s.activeSection == StorefrontSection.groceries || s.activeSection == StorefrontSection.food;
+    final allQuickEnabled = s.cart.isNotEmpty && s.cart.every((ci) {
+      final matches = s.products.where((p) => p.productId == ci.productId);
+      return matches.isNotEmpty && matches.first.isQuickDeliveryEnabled;
+    });
     var payMethod = 'COD';
-    var speedMode = 'quick';
+    var speedMode = (isQuickSection || allQuickEnabled) ? 'quick' : 'normal';
     var slot = 'Today · 6 PM – 9 PM';
     bool submitting = false;
     String? formError;
@@ -446,8 +451,9 @@ class _BagScreenState extends State<BagScreen> {
                 const SizedBox(height: 10),
                 SegmentedButton<String>(
                   segments: const [
-                    ButtonSegment(value: 'quick', label: Text('Quick Express')),
-                    ButtonSegment(value: 'scheduled', label: Text('Scheduled Slot')),
+                    ButtonSegment(value: 'normal', label: Text('Normal')),
+                    ButtonSegment(value: 'quick', label: Text('Quick')),
+                    ButtonSegment(value: 'scheduled', label: Text('Scheduled')),
                   ],
                   selected: {speedMode},
                   onSelectionChanged: (sel) => setSheet(() => speedMode = sel.first),

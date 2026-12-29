@@ -1752,10 +1752,20 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
                                       if (vision.color.isNotEmpty && colorCtrl.text.trim().isEmpty) colorCtrl.text = vision.color;
                                       if (vision.fabric.isNotEmpty && fabricCtrl.text.trim().isEmpty) fabricCtrl.text = vision.fabric;
                                       if (vision.subCategory.isNotEmpty && subCtrl.text.trim().isEmpty) subCtrl.text = vision.subCategory;
-                                      if (kProductCategories.contains(vision.category)) category = vision.category;
+                                      if (vision.category.isNotEmpty && !vision.needsProductDetails && kProductCategories.contains(vision.category)) {
+                                        category = vision.category;
+                                      }
                                       if (vision.suggestedTitle.isNotEmpty && titleCtrl.text.trim().isEmpty) titleCtrl.text = vision.suggestedTitle;
                                       if (vision.suggestedDescription.isNotEmpty && descCtrl.text.trim().isEmpty) descCtrl.text = vision.suggestedDescription;
-                                      formInfo = 'DORA Vision applied photo attributes!';
+                                      if (vision.needsProductDetails) {
+                                        formInfo = vision.message.isNotEmpty
+                                            ? vision.message
+                                            : 'Detected color ${vision.color}. Enter product title & category manually.';
+                                      } else {
+                                        formInfo = vision.message.isNotEmpty
+                                            ? vision.message
+                                            : 'DORA Vision applied photo attributes!';
+                                      }
                                     });
                                   } catch (e) {
                                     setSheet(() => formError = 'Vision analyze failed: $e');
@@ -1814,7 +1824,14 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
                     items: kProductCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
                     onChanged: (v) {
                       if (v == null) return;
-                      setSheet(() => category = v);
+                      setSheet(() {
+                        category = v;
+                        if (v == 'Groceries & Essentials' || v == 'Food & Restaurants') {
+                          attrs['deliveryType'] = 'quick';
+                        } else if ((attrs['deliveryType'] ?? '').isEmpty) {
+                          attrs['deliveryType'] = 'normal';
+                        }
+                      });
                     },
                   ),
                   const SizedBox(height: 8),
@@ -1840,6 +1857,36 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
                       const SizedBox(width: 8),
                       Expanded(child: TextField(controller: mrpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'MRP ₹'))),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Builder(
+                    builder: (_) {
+                      final isQuickOnlyCat = category == 'Groceries & Essentials' || category == 'Food & Restaurants';
+                      final currentDeliveryType = isQuickOnlyCat
+                          ? 'quick'
+                          : ((attrs['deliveryType'] ?? 'normal').toLowerCase() == 'quick' ? 'quick' : 'normal');
+                      return DropdownButtonFormField<String>(
+                        key: ValueKey('deltype_${category}_$currentDeliveryType'),
+                        initialValue: currentDeliveryType,
+                        decoration: InputDecoration(
+                          labelText: 'Delivery Category',
+                          helperText: isQuickOnlyCat
+                              ? 'Groceries & Food are always Quick Delivery.'
+                              : 'Defaults to Normal Delivery unless you select Quick.',
+                        ),
+                        items: isQuickOnlyCat
+                            ? const [
+                                DropdownMenuItem(value: 'quick', child: Text('Quick Delivery (Same-Day)')),
+                              ]
+                            : const [
+                                DropdownMenuItem(value: 'normal', child: Text('Normal Delivery (Default · 2–7 Days)')),
+                                DropdownMenuItem(value: 'quick', child: Text('Quick Delivery (Same-Day / Nearby)')),
+                              ],
+                        onChanged: isQuickOnlyCat
+                            ? null
+                            : (v) => setSheet(() => attrs['deliveryType'] = v ?? 'normal'),
+                      );
+                    },
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -2008,6 +2055,11 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
                                     : getAttrCtrl(field.key).text.trim();
                                 if (val.isNotEmpty) cleanAttrs[field.key] = val;
                               }
+                              final isQuickOnlyCat = category == 'Groceries & Essentials' || category == 'Food & Restaurants';
+                              final resolvedDeliveryType = isQuickOnlyCat
+                                  ? 'quick'
+                                  : ((attrs['deliveryType'] ?? 'normal').toLowerCase() == 'quick' ? 'quick' : 'normal');
+                              cleanAttrs['deliveryType'] = resolvedDeliveryType;
 
                               final payload = <String, dynamic>{
                                 'title': title,
@@ -2021,6 +2073,7 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
                                 'mrp': mrp < price ? price : mrp,
                                 'stock': totalStock,
                                 'stockPincode': pinCtrl.text.trim(),
+                                'deliveryType': resolvedDeliveryType,
                                 'sizes': sizeStockPayload.keys.toList(),
                                 'sizeStock': sizeStockPayload,
                                 'color': colorCtrl.text.trim().isEmpty ? 'Standard' : colorCtrl.text.trim(),

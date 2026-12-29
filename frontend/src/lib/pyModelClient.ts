@@ -472,6 +472,9 @@ export async function runPythonSmartSearch(input: {
 export interface ImageVisionPrediction {
   ok?: boolean;
   engine?: string;
+  isApparel?: boolean;
+  needsProductDetails?: boolean;
+  message?: string;
   color: string;
   primaryColor?: string;
   colorHex: string;
@@ -479,7 +482,7 @@ export interface ImageVisionPrediction {
   fabric: string;
   clothType: string;
   subCategory: string;
-  category: ProductCategory;
+  category: ProductCategory | '';
   pattern: string;
   suggestedTitle: string;
   suggestedDescription: string;
@@ -494,12 +497,13 @@ export interface ImageVisionPrediction {
 
 /**
  * Sends a seller-uploaded product image to DORA's Python Vision Classifier to suggest
- * dominant color, cloth type / sub-category, fabric weave, pattern, and title.
+ * visual attributes without guessing apparel when product type is unknown.
  */
 export async function analyzeProductImageWithPyModel(input: {
   imageData: string;
   fileName?: string;
   hintText?: string;
+  categoryHint?: string;
 }): Promise<ImageVisionPrediction> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/pymodel/analyze-image', {

@@ -630,6 +630,10 @@ class Product {
   bool get isGrocery => category.toLowerCase().contains('grocer');
   bool get isPharmacy => category.toLowerCase().contains('health') || category.toLowerCase().contains('pharmacy');
   bool get isQuickOnly => isFood || isGrocery;
+  String get deliveryType => isQuickOnly
+      ? 'quick'
+      : ((attributes['deliveryType'] ?? '').toLowerCase() == 'quick' ? 'quick' : 'normal');
+  bool get isQuickDeliveryEnabled => deliveryType == 'quick';
   bool get isOutOfStock => stock <= 0 || status != 'active';
 
   int availableStockForSize(String size) {
@@ -1720,6 +1724,9 @@ class VisionAnalysisResult {
   final String suggestedTitle;
   final String suggestedDescription;
   final List<String> suggestedSizes;
+  final bool isApparel;
+  final bool needsProductDetails;
+  final String message;
 
   const VisionAnalysisResult({
     this.color = '',
@@ -1730,6 +1737,9 @@ class VisionAnalysisResult {
     this.suggestedTitle = '',
     this.suggestedDescription = '',
     this.suggestedSizes = const [],
+    this.isApparel = false,
+    this.needsProductDetails = false,
+    this.message = '',
   });
 
   factory VisionAnalysisResult.fromJson(Map<String, dynamic> j) => VisionAnalysisResult(
@@ -1741,6 +1751,9 @@ class VisionAnalysisResult {
         suggestedTitle: toStrVal(j['suggestedTitle']),
         suggestedDescription: toStrVal(j['suggestedDescription']),
         suggestedSizes: toStrList(j['suggestedSizes']),
+        isApparel: j['isApparel'] == true,
+        needsProductDetails: j['needsProductDetails'] == true,
+        message: toStrVal(j['message']),
       );
 }
 

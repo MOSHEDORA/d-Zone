@@ -901,28 +901,38 @@ export function SellerDashboard({
   };
 
   const applyVisionPredictionToForm = (pred: ImageVisionPrediction, overwriteExisting = false) => {
-    const predCat = normalizeCategory(pred.category || 'Apparel & Fashion');
-    setCategorySearchInput(predCat);
+    const hasValidCat = Boolean(pred.category && pred.category.trim());
+    const predCat = hasValidCat ? normalizeCategory(pred.category) : null;
+    if (predCat && !pred.needsProductDetails) {
+      setCategorySearchInput(predCat);
+    }
     setProductForm((prev) => {
       const nextColor =
-        overwriteExisting || !prev.color.trim() || prev.color.trim().toLowerCase() === 'standard'
+        pred.color &&
+        (overwriteExisting || !prev.color.trim() || prev.color.trim().toLowerCase() === 'standard')
           ? pred.color
           : prev.color;
       const nextFabric =
-        overwriteExisting || !prev.fabric.trim() || prev.fabric.trim().toLowerCase() === 'standard'
+        pred.fabric &&
+        (overwriteExisting || !prev.fabric.trim() || prev.fabric.trim().toLowerCase() === 'standard')
           ? pred.fabric
           : prev.fabric;
       const nextSub =
-        overwriteExisting || !prev.subCategory.trim()
+        pred.subCategory && (overwriteExisting || !prev.subCategory.trim())
           ? pred.subCategory
           : prev.subCategory;
       const nextTitle =
-        overwriteExisting || !prev.title.trim() ? pred.suggestedTitle : prev.title;
+        pred.suggestedTitle && (overwriteExisting || !prev.title.trim())
+          ? pred.suggestedTitle
+          : prev.title;
       const nextDesc =
-        overwriteExisting || prev.description.trim().length < 10
+        pred.suggestedDescription && (overwriteExisting || prev.description.trim().length < 10)
           ? pred.suggestedDescription
           : prev.description;
-      const nextCat = overwriteExisting || !prev.title.trim() ? predCat : prev.category;
+      const nextCat =
+        predCat && !pred.needsProductDetails && (overwriteExisting || !prev.title.trim())
+          ? predCat
+          : prev.category;
       const nextAttrs = { ...(prev.attributes || {}) };
       if (pred.pattern && (overwriteExisting || !nextAttrs.pattern)) {
         nextAttrs.pattern = pred.pattern;
@@ -930,7 +940,7 @@ export function SellerDashboard({
 
       let nextSizes = prev.sizes;
       let nextSizeStock = prev.sizeStock;
-      if (!editingProductId && !variantModeTouched && pred.defaultOption) {
+      if (!editingProductId && !variantModeTouched && !pred.needsProductDetails && pred.defaultOption) {
         const keepQty = Math.max(
           1,
           prev.sizes.reduce(
@@ -969,16 +979,28 @@ export function SellerDashboard({
       const pred = await analyzeProductImageWithPyModel({
         imageData,
         fileName,
-        hintText: productForm.title,
+        hintText: [productForm.title, productForm.subCategory].filter(Boolean).join(' ').trim(),
       });
       setVisionSuggestion(pred);
       if (autoFillBlank) {
         applyVisionPredictionToForm(pred, false);
-        onNotify(
-          `DORA Vision suggested: ${pred.color} · ${pred.fabric} · ${pred.clothType} (${Math.round(
-            pred.confidence * 100
-          )}% confidence).`
-        );
+        if (pred.needsProductDetails) {
+          onNotify(
+            pred.message ||
+              `Detected color ${pred.color || 'from photo'}. Enter the product title & category manually.`
+          );
+        } else if (pred.isApparel) {
+          onNotify(
+            `DORA Vision suggested: ${pred.color} · ${pred.fabric} · ${pred.clothType} (${Math.round(
+              pred.confidence * 100
+            )}% confidence).`
+          );
+        } else {
+          onNotify(
+            pred.message ||
+              `DORA Vision detected ${pred.color} ${pred.clothType || pred.subCategory} (${pred.category}).`
+          );
+        }
       }
     } catch {
       // Optional AI suggestion never blocks image attachment
@@ -3241,9 +3263,82 @@ export function SellerDashboard({
                         )}
                       </div>
 
-                      {/* Stock Available Pincode (defaults to seller address PIN) */}
-                      <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-4 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                      {/* Delivery Speed & Stock Available Pincode */}
+                      <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-4 space-y-3">
+                        {(() => {
+                          const isQuickOnly =
+                            productForm.category === 'Groceries & Essentials' ||
+                            productForm.category === 'Food & Restaurants';
+                          const currentDeliveryType: 'quick' | 'normal' = isQuickOnly
+                            ? 'quick'
+                            : productForm.attributes?.deliveryType === 'quick'
+                              ? 'quick'
+                              : 'normal';
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="text-xs font-semibold text-[#171514]">
+                                  Delivery Category
+                                </label>
+                                <span className="text-[10.5px] font-medium text-[#6A625A]">
+                                  {isQuickOnly
+                                    ? 'Locked to Quick Delivery for Groceries & Food'
+                                    : 'Defaults to Normal Delivery unless you opt in to Quick'}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isQuickOnly}
+                                  onClick={() =>
+                                    setProductForm((prev) => ({
+                                      ...prev,
+                                      attributes: {
+                                        ...(prev.attributes || {}),
+                                        deliveryType: 'normal',
+                                      },
+                                    }))
+                                  }
+                                  className={`px-3 py-2.5 border text-left text-xs transition-colors ${
+                                    isQuickOnly ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+                                  } ${
+                                    currentDeliveryType === 'normal'
+                                      ? 'border-[#171514] bg-[#171514] text-white'
+                                      : 'border-[#DCD5CA] bg-white text-[#4A453F] hover:border-[#171514]'
+                                  }`}
+                                >
+                                  <p className="font-semibold">Normal Delivery (Default)</p>
+                                  <p className="text-[10.5px] opacity-85 mt-0.5">
+                                    Standard courier / 2–7 days across India
+                                  </p>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setProductForm((prev) => ({
+                                      ...prev,
+                                      attributes: {
+                                        ...(prev.attributes || {}),
+                                        deliveryType: 'quick',
+                                      },
+                                    }))
+                                  }
+                                  className={`px-3 py-2.5 border text-left text-xs transition-colors cursor-pointer ${
+                                    currentDeliveryType === 'quick'
+                                      ? 'border-[#047857] bg-[#ECFDF5] text-[#047857]'
+                                      : 'border-[#DCD5CA] bg-white text-[#4A453F] hover:border-[#047857]'
+                                  }`}
+                                >
+                                  <p className="font-semibold">Quick Delivery (Same-Day)</p>
+                                  <p className="text-[10.5px] opacity-85 mt-0.5">
+                                    Shown in Quick tab for nearby / same-PIN buyers
+                                  </p>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E7E3DC]">
                           <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#171514]">
                             <MapPin className="w-3.5 h-3.5 text-[#9E1B32]" />
                             <span>Stock Available Pincode</span>
@@ -3283,9 +3378,10 @@ export function SellerDashboard({
                             className="w-full sm:w-56 min-h-[42px] px-3.5 py-2 text-sm font-mono bg-white border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                           />
                           <p className="text-[11px] text-[#6A625A] leading-relaxed">
-                            Customers near this pincode see this item under{' '}
-                            <strong className="text-[#171514]">Quick Delivery</strong>; others see
-                            it under <strong className="text-[#171514]">Normal Delivery</strong>.
+                            Used to check nearby eligibility when{' '}
+                            <strong className="text-[#171514]">Quick Delivery</strong> is enabled.
+                            Products without Quick enabled always appear under{' '}
+                            <strong className="text-[#171514]">Normal Delivery</strong>.
                             {defaultSellerPincode
                               ? ` Defaults to your seller address (${defaultSellerPincode}).`
                               : ' Set your store PIN code in Profile & Store to auto-fill.'}
@@ -3429,30 +3525,41 @@ export function SellerDashboard({
                                 />
                                 <span>
                                   {analyzingImage
-                                    ? 'DORA Python Vision analyzing photo color, fabric & cloth type...'
-                                    : `DORA Python Vision Suggestion (${Math.round(
-                                        (visionSuggestion?.confidence || 0.8) * 100
-                                      )}% match)`}
+                                    ? 'DORA Python Vision analyzing product photo...'
+                                    : visionSuggestion?.needsProductDetails
+                                      ? 'DORA Python Vision · Color Detected (Enter Product Details)'
+                                      : `DORA Python Vision Suggestion (${Math.round(
+                                          (visionSuggestion?.confidence || 0.8) * 100
+                                        )}% match)`}
                                 </span>
                               </div>
-                              {visionSuggestion && (
+                              {visionSuggestion && !visionSuggestion.needsProductDetails && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     applyVisionPredictionToForm(visionSuggestion, true);
                                     onNotify(
-                                      `Applied DORA suggestions: ${visionSuggestion.color} · ${visionSuggestion.fabric} · ${visionSuggestion.clothType}`
+                                      visionSuggestion.isApparel
+                                        ? `Applied DORA suggestions: ${visionSuggestion.color} · ${visionSuggestion.fabric} · ${visionSuggestion.clothType}`
+                                        : `Applied DORA suggestions: ${visionSuggestion.color} · ${visionSuggestion.clothType || visionSuggestion.subCategory}`
                                     );
                                   }}
                                   className="px-3 py-1.5 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-[11px] font-medium cursor-pointer transition-colors"
                                 >
-                                  Apply All Suggestions
+                                  Apply Suggestions
                                 </button>
                               )}
                             </div>
 
+                            {visionSuggestion?.needsProductDetails && (
+                              <div className="bg-[#FFFBEB] border border-[#F59E0B]/40 p-2.5 text-xs text-[#92400E] leading-relaxed">
+                                {visionSuggestion.message ||
+                                  'Could not confirm the exact product type from this photo alone. Please enter the product title and category manually.'}
+                              </div>
+                            )}
+
                             {visionSuggestion && (
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                              <div className={`grid grid-cols-2 ${visionSuggestion.isApparel ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-2.5 text-xs`}>
                                 <div className="bg-white border border-[#E7E3DC] p-2.5">
                                   <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
                                     Detected Color
@@ -3462,37 +3569,52 @@ export function SellerDashboard({
                                       className="w-3.5 h-3.5 rounded-full border border-[#DCD5CA] shrink-0"
                                       style={{ backgroundColor: visionSuggestion.colorHex }}
                                     />
-                                    <span className="truncate">{visionSuggestion.color}</span>
+                                    <span className="truncate">{visionSuggestion.color || 'Not detected'}</span>
                                   </div>
                                 </div>
-                                <div className="bg-white border border-[#E7E3DC] p-2.5">
-                                  <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
-                                    Cloth Type
-                                  </p>
-                                  <p className="font-semibold text-[#171514] mt-1 truncate">
-                                    {visionSuggestion.clothType} ({visionSuggestion.subCategory})
-                                  </p>
-                                </div>
-                                <div className="bg-white border border-[#E7E3DC] p-2.5">
-                                  <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
-                                    Fabric Weave
-                                  </p>
-                                  <p className="font-semibold text-[#171514] mt-1 truncate">
-                                    {visionSuggestion.fabric}
-                                  </p>
-                                </div>
-                                <div className="bg-white border border-[#E7E3DC] p-2.5">
-                                  <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
-                                    Pattern &amp; Variant
-                                  </p>
-                                  <p className="font-semibold text-[#171514] mt-1 truncate">
-                                    {visionSuggestion.pattern} · {visionSuggestion.defaultOption}
-                                  </p>
-                                </div>
+                                {visionSuggestion.isApparel ? (
+                                  <>
+                                    <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                      <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                        Cloth Type
+                                      </p>
+                                      <p className="font-semibold text-[#171514] mt-1 truncate">
+                                        {visionSuggestion.clothType} ({visionSuggestion.subCategory})
+                                      </p>
+                                    </div>
+                                    <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                      <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                        Fabric Weave
+                                      </p>
+                                      <p className="font-semibold text-[#171514] mt-1 truncate">
+                                        {visionSuggestion.fabric}
+                                      </p>
+                                    </div>
+                                    <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                      <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                        Pattern &amp; Variant
+                                      </p>
+                                      <p className="font-semibold text-[#171514] mt-1 truncate">
+                                        {visionSuggestion.pattern} · {visionSuggestion.defaultOption}
+                                      </p>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="bg-white border border-[#E7E3DC] p-2.5">
+                                    <p className="text-[10px] uppercase tracking-wider text-[#6A625A]">
+                                      Detected Product / Category
+                                    </p>
+                                    <p className="font-semibold text-[#171514] mt-1 truncate">
+                                      {visionSuggestion.category
+                                        ? `${visionSuggestion.clothType || visionSuggestion.subCategory} · ${visionSuggestion.category}`
+                                        : 'Manual selection needed'}
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                             )}
 
-                            {visionSuggestion && lastUploadedPreviewUrl && (
+                            {visionSuggestion && lastUploadedPreviewUrl && visionSuggestion.isApparel && (
                               <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#57524C]">
                                 <span>Quick alternatives:</span>
                                 {(visionSuggestion.topClothTypes || []).map((c) => (

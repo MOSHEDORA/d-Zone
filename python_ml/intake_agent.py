@@ -144,6 +144,30 @@ GENERIC_PRODUCT_TYPES: Dict[str, tuple[str, str, str]] = {
     "biryani": ("Food & Restaurants", "Biryani & Rice", "Regular"),
     "dosa": ("Food & Restaurants", "South Indian", "Regular"),
     "pizza": ("Food & Restaurants", "Pizza & Fast Food", "Medium"),
+    "water purifier": ("TVs & Appliances", "Water Purifiers", "Standard"),
+    "ro purifier": ("TVs & Appliances", "Water Purifiers", "Standard"),
+    "purifier": ("TVs & Appliances", "Water Purifiers", "Standard"),
+    "ro": ("TVs & Appliances", "Water Purifiers", "Standard"),
+    "geyser": ("TVs & Appliances", "Geysers & Heaters", "Standard"),
+    "water heater": ("TVs & Appliances", "Geysers & Heaters", "Standard"),
+    "fridge": ("TVs & Appliances", "Refrigerators", "Standard"),
+    "refrigerator": ("TVs & Appliances", "Refrigerators", "Standard"),
+    "washing machine": ("TVs & Appliances", "Washing Machines", "Standard"),
+    "ac": ("TVs & Appliances", "Air Conditioners", "Standard"),
+    "air conditioner": ("TVs & Appliances", "Air Conditioners", "Standard"),
+    "cooler": ("TVs & Appliances", "Air Coolers", "Standard"),
+    "microwave": ("TVs & Appliances", "Kitchen Appliances", "Standard"),
+    "mixer": ("TVs & Appliances", "Kitchen Appliances", "Standard"),
+    "grinder": ("TVs & Appliances", "Kitchen Appliances", "Standard"),
+    "fan": ("TVs & Appliances", "Home Appliances", "Standard"),
+    "tv": ("TVs & Appliances", "Televisions", "Standard"),
+    "television": ("TVs & Appliances", "Televisions", "Standard"),
+    "vacuum": ("TVs & Appliances", "Home Appliances", "Standard"),
+    "chimney": ("TVs & Appliances", "Kitchen Appliances", "Standard"),
+    "kettle": ("TVs & Appliances", "Kitchen Appliances", "Standard"),
+    "induction": ("TVs & Appliances", "Kitchen Appliances", "Standard"),
+    "iron": ("TVs & Appliances", "Home Appliances", "Standard"),
+    "appliance": ("TVs & Appliances", "Home Appliances", "Standard"),
 }
 
 GENERIC_EMPTY_NOUNS = {
@@ -300,7 +324,7 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
         stock_match = re.search(r"\b(?:stock|qty|quantity)\s*(?:to|is|:|=)?\s*(\d{1,5})\b", last_user_msg, re.IGNORECASE)
         if stock_match:
             qty_val = max(1, int(stock_match.group(1)))
-            cur_sizes = list(draft.get("sizes") or [_infer_default_variant(str(draft.get("category") or "Apparel & Fashion"), str(draft.get("title") or ""))])
+            cur_sizes = list(draft.get("sizes") or [_infer_default_variant(str(draft.get("category") or ""), str(draft.get("title") or ""))])
             draft["sizes"] = cur_sizes
             draft["sizeStock"] = {sz: qty_val for sz in cur_sizes}
 
@@ -319,8 +343,8 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
             url_note = f"{url_note}Updated your draft fields from chat. "
         elif utterance["kind"] == "question":
             url_note = (
-                f"{url_note}I am DORA, your Seller Intake Assistant — paste a product URL, attach a product photo "
-                "(I will auto-detect color, fabric & cloth type), or tell me the exact product name & price! "
+                f"{url_note}I am DORA, your Seller Intake Assistant — paste a product URL, attach a product photo, "
+                "or tell me the exact product name & price! "
             )
         elif utterance["kind"] == "type_only":
             tmeta = utterance.get("typeMeta")
@@ -336,13 +360,19 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
                 tword = utterance.get("typeWord") or t_sub
                 url_note = (
                     f"{url_note}Got it — starting a **{t_sub}** listing (`{t_cat}`). "
-                    f'"{last_user_msg.strip()}" is a cloth/category command rather than a product title — '
-                    f"tell me the specific **{tword} title** (e.g. *Men's Navy Cotton {tword}*) and price, or attach a **photo** to auto-detect color, fabric & title! "
+                    f'"{last_user_msg.strip()}" is a category/type command rather than a product title — '
+                    f"tell me the specific **{tword} title** and price, or attach a **photo**! "
                 )
-                custom_quick_replies = [
-                    f"Men's Classic Cotton {tword}, ₹999",
-                    f"Solid Navy Linen {tword}, ₹1,299",
-                ]
+                if t_cat == "Apparel & Fashion":
+                    custom_quick_replies = [
+                        f"Men's Classic Cotton {tword}, ₹999",
+                        f"Solid Navy Linen {tword}, ₹1,299",
+                    ]
+                else:
+                    custom_quick_replies = [
+                        f"{tword} Standard Model, ₹8,999",
+                        f"Set price to 999",
+                    ]
             else:
                 url_note = f"{url_note}What specific product are you listing? Share a product name & price, paste a link, or attach a photo! "
         elif utterance["kind"] == "product_title" and not draft.get("title"):
@@ -353,10 +383,10 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
                 cat, _, _ = classify_text(state, parsed_msg.get("corpus") or cleaned, PRODUCT_CATEGORIES)
                 draft.setdefault("category", cat)
                 draft.setdefault("brand", parsed_msg.get("brand_hint") or str(context.get("storeName") or "D-Zone Select"))
-                # Infer clean subCategory from generic cloth keywords if present in title
+                # Infer clean subCategory from generic product keywords if present in title
                 inferred_sub = parsed_msg.get("sub_hint") or ""
                 if not inferred_sub:
-                    for gk, gmeta in GENERIC_PRODUCT_TYPES.items():
+                    for gk, gmeta in sorted(GENERIC_PRODUCT_TYPES.items(), key=lambda kv: len(kv[0]), reverse=True):
                         if re.search(rf"\b{re.escape(gk)}\b", cleaned.lower()):
                             draft["category"] = gmeta[0]
                             inferred_sub = gmeta[1]
@@ -383,40 +413,46 @@ def run_intake_agent(state: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
                     image_data=uploaded_img,
                     file_name=uploaded_name,
                     hint_text=f"{draft.get('title') or ''} {last_user_msg}",
+                    category_hint=str(draft.get("category") or context.get("category") or ""),
                 )
                 vision_prediction = vpred
-                if not draft.get("color") or str(draft.get("color")).lower() == "standard":
+                if vpred.get("color") and (not draft.get("color") or str(draft.get("color")).lower() == "standard"):
                     draft["color"] = vpred["color"]
-                if not draft.get("fabric") or str(draft.get("fabric")).lower() == "standard":
+                if vpred.get("fabric") and (not draft.get("fabric") or str(draft.get("fabric")).lower() == "standard"):
                     draft["fabric"] = vpred["fabric"]
-                if not draft.get("category"):
+                if vpred.get("category") and not draft.get("category"):
                     draft["category"] = vpred["category"]
-                if not draft.get("subCategory") or str(draft.get("subCategory")) == str(draft.get("category")):
+                if vpred.get("subCategory") and (not draft.get("subCategory") or str(draft.get("subCategory")) == str(draft.get("category"))):
                     draft["subCategory"] = vpred["subCategory"]
-                if not draft.get("title"):
+                if vpred.get("suggestedTitle") and not draft.get("title"):
                     draft["title"] = vpred["suggestedTitle"]
-                if not draft.get("description") or len(str(draft.get("description") or "")) < 10:
+                if vpred.get("suggestedDescription") and (not draft.get("description") or len(str(draft.get("description") or "")) < 10):
                     draft["description"] = vpred["suggestedDescription"]
                 if vpred.get("pattern"):
                     attrs = dict(draft.get("attributes") or {})
                     attrs.setdefault("pattern", vpred["pattern"])
                     draft["attributes"] = attrs
-                if vpred.get("suggestedSizes") and (not draft.get("sizes") or draft.get("sizes") == ["M"] and vpred["defaultOption"] == "Free Size"):
+                if vpred.get("suggestedSizes") and (not draft.get("sizes") or (draft.get("sizes") == ["M"] and vpred["defaultOption"] == "Free Size")):
                     opt = vpred["defaultOption"]
                     draft["sizes"] = [opt]
                     draft["sizeStock"] = {opt: 10}
                 if not draft.get("brand"):
                     draft["brand"] = str(context.get("storeName") or "D-Zone Select")
-                url_note = (
-                    f"{url_note}DORA Vision analyzed your image: detected **{vpred['color']}** · "
-                    f"**{vpred['fabric']}** · **{vpred['clothType']}** ({int(round(vpred['confidence'] * 100))}% confidence) "
-                    "and auto-filled your product details. "
-                )
+                if vpred.get("needsProductDetails"):
+                    url_note = f"{url_note}{vpred.get('message') or ''} "
+                elif vpred.get("isApparel"):
+                    url_note = (
+                        f"{url_note}DORA Vision analyzed your image: detected **{vpred['color']}** · "
+                        f"**{vpred['fabric']}** · **{vpred['clothType']}** ({int(round(vpred['confidence'] * 100))}% confidence) "
+                        "and auto-filled your product details. "
+                    )
+                else:
+                    url_note = f"{url_note}{vpred.get('message') or ''} "
             except Exception:
                 vision_prediction = None
 
         if draft.get("category") and (not draft.get("sizes") or not draft.get("sizeStock")):
-            cat = str(draft.get("category") or "Apparel & Fashion")
+            cat = str(draft.get("category") or "")
             opt = _infer_default_variant(cat, str(draft.get("title") or ""))
             draft.setdefault("sizes", [opt])
             draft.setdefault("sizeStock", {opt: 10})

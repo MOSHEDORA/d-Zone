@@ -468,7 +468,10 @@ public class VerticalAppSupportService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Complete shipping phone, address, and city are required.");
         }
         serviceRegionService.assertServiceable(shippingCity, shippingPostalCode);
-        String deliverySpeedMode = "scheduled".equalsIgnoreCase(str(body.get("deliverySpeedMode"))) ? "scheduled" : "quick";
+        String rawSpeedMode = str(body.get("deliverySpeedMode")).toLowerCase();
+        String deliverySpeedMode = "quick".equals(rawSpeedMode)
+                ? "quick"
+                : ("scheduled".equals(rawSpeedMode) ? "scheduled" : "normal");
         String deliverySlot = clamp(str(body.get("deliverySlot")), 80);
 
         double feeRate = properties.getCommerce().getPlatformFeeRate();

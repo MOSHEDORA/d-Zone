@@ -513,6 +513,10 @@ public class CatalogMlService {
     }
 
     public Map<String, Object> analyzeProductImage(String imageData, String fileName, String hintText) {
+        return analyzeProductImage(imageData, fileName, hintText, "");
+    }
+
+    public Map<String, Object> analyzeProductImage(String imageData, String fileName, String hintText, String categoryHint) {
         if (imageData == null || imageData.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image data is required for visual analysis.");
         }
@@ -521,26 +525,79 @@ public class CatalogMlService {
             payload.put("imageData", imageData);
             payload.put("fileName", str(fileName));
             payload.put("hintText", str(hintText));
+            payload.put("categoryHint", str(categoryHint));
             Optional<Map<String, Object>> pyRes = pythonMlBridge.invoke("analyze_image", payload);
             if (pyRes.isPresent()) {
                 return pyRes.get();
             }
         }
+        String probe = (str(fileName) + " " + str(hintText)).toLowerCase().replaceAll("[-_./]+", " ").trim();
+        boolean isApparelHint = probe.matches(".*\\b(saree|sari|kurta|kurti|tshirt|t shirt|tee|shirt|dress|gown|jeans|denim|jacket|blazer|hoodie|dupatta|shawl|lehenga|sweater|cotton|silk|rayon|linen|chiffon|georgette|velvet)\\b.*");
+        String detectedCat = probe.isBlank() ? "" : classifyCategoryOrBlank(probe);
+        if (!isApparelHint && !detectedCat.isBlank() && !"Apparel & Fashion".equals(detectedCat)) {
+            String sub = probe.matches(".*\\b(water purifier|ro purifier|purifier|aquaguard|kent|pureit|livpure|ro)\\b.*")
+                    ? "Water Purifiers"
+                    : detectedCat;
+            String titleHint = "Water Purifiers".equals(sub) ? "Water Purifier" : sub;
+            Map<String, Object> nonApparel = new LinkedHashMap<>();
+            nonApparel.put("ok", true);
+            nonApparel.put("engine", "Java Fallback Vision Suggestion");
+            nonApparel.put("isApparel", false);
+            nonApparel.put("needsProductDetails", false);
+            nonApparel.put("color", "Standard");
+            nonApparel.put("colorHex", "#64748B");
+            nonApparel.put("fabric", "");
+            nonApparel.put("clothType", titleHint);
+            nonApparel.put("subCategory", sub);
+            nonApparel.put("category", detectedCat);
+            nonApparel.put("pattern", "");
+            nonApparel.put("suggestedTitle", titleHint);
+            nonApparel.put("suggestedDescription", titleHint + " listed under " + detectedCat + ". Please confirm model, specs, and warranty details.");
+            nonApparel.put("suggestedSizes", List.of("Standard"));
+            nonApparel.put("defaultOption", "Standard");
+            nonApparel.put("confidence", 0.68);
+            nonApparel.put("message", "Detected " + titleHint + " (" + detectedCat + "). Please verify specs & price.");
+            return nonApparel;
+        }
+        if (isApparelHint || "Apparel & Fashion".equals(str(categoryHint).trim())) {
+            Map<String, Object> apparel = new LinkedHashMap<>();
+            apparel.put("ok", true);
+            apparel.put("engine", "Java Fallback Vision Suggestion");
+            apparel.put("isApparel", true);
+            apparel.put("needsProductDetails", false);
+            apparel.put("color", "Standard");
+            apparel.put("colorHex", "#64748B");
+            apparel.put("fabric", "Cotton");
+            apparel.put("clothType", "Apparel");
+            apparel.put("subCategory", "General Apparel");
+            apparel.put("category", "Apparel & Fashion");
+            apparel.put("pattern", "Solid");
+            apparel.put("suggestedTitle", "");
+            apparel.put("suggestedDescription", "");
+            apparel.put("suggestedSizes", List.of("S", "M", "L", "XL"));
+            apparel.put("defaultOption", "M");
+            apparel.put("confidence", 0.50);
+            apparel.put("message", "Please confirm the apparel title, color, fabric, and size.");
+            return apparel;
+        }
         Map<String, Object> fallback = new LinkedHashMap<>();
         fallback.put("ok", true);
         fallback.put("engine", "Java Fallback Vision Suggestion");
-        fallback.put("color", "Standard");
+        fallback.put("isApparel", false);
+        fallback.put("needsProductDetails", true);
+        fallback.put("color", "");
         fallback.put("colorHex", "#64748B");
-        fallback.put("fabric", "Cotton");
-        fallback.put("clothType", "Kurta / Kurti Set");
-        fallback.put("subCategory", "Kurtas & Sets");
-        fallback.put("category", "Apparel & Fashion");
-        fallback.put("pattern", "Solid");
-        fallback.put("suggestedTitle", fileName != null && !fileName.isBlank() ? fileName : "Cotton Apparel");
-        fallback.put("suggestedDescription", "Quality apparel item listed via D-Zone Seller Hub.");
-        fallback.put("suggestedSizes", List.of("S", "M", "L", "XL"));
-        fallback.put("defaultOption", "M");
-        fallback.put("confidence", 0.65);
+        fallback.put("fabric", "");
+        fallback.put("clothType", "");
+        fallback.put("subCategory", "");
+        fallback.put("category", str(categoryHint).equals("Apparel & Fashion") ? "" : str(categoryHint));
+        fallback.put("pattern", "");
+        fallback.put("suggestedTitle", "");
+        fallback.put("suggestedDescription", "");
+        fallback.put("suggestedSizes", List.of("Standard"));
+        fallback.put("defaultOption", "Standard");
+        fallback.put("confidence", 0.30);
+        fallback.put("message", "Could not confirm the product type from the photo alone, so title & category were left blank. Please enter the product name (e.g. 'RO Water Purifier') and select its category.");
         return fallback;
     }
 
@@ -555,10 +612,11 @@ public class CatalogMlService {
         if (imageData == null || imageData.isBlank()) {
             return Map.of("ok", false, "reason", "Missing imageData");
         }
+        String sampleText = clamp((color + " " + fabric + " " + subCategory + " " + title).trim(), 220);
         persistLocalEventOnly(
                 "vision_train",
-                clamp((color + " " + fabric + " " + subCategory + " " + title).trim(), 220),
-                "Apparel & Fashion",
+                sampleText,
+                classifyCategoryOrBlank(sampleText),
                 null,
                 "",
                 "vision_classifier"
@@ -1562,7 +1620,12 @@ public class CatalogMlService {
     }
 
     private String classifyCategory(String text) {
-        if (text == null || text.isBlank()) return "Apparel & Fashion";
+        String detected = classifyCategoryOrBlank(text);
+        return detected.isBlank() ? "Apparel & Fashion" : detected;
+    }
+
+    private String classifyCategoryOrBlank(String text) {
+        if (text == null || text.isBlank()) return "";
         String t = text.toLowerCase();
 
         Map<String, Integer> ruleScores = new LinkedHashMap<>();
@@ -1593,14 +1656,15 @@ public class CatalogMlService {
         if (t.matches(".*\\b(atta|aata|rice|chawal|dal|oil|tel|milk|doodh|ghee|tea|coffee|snack|grocery|kirana|sugar|biscuit|sabzi|tarkari)\\b.*")) return "Groceries & Essentials";
         if (t.matches(".*\\b(tablet|capsule|syrup|medicine|dawai|vitamin|protein|ayurveda|health|paracetamol|fever|bukhar|headache|cough|cold|pain|rx)\\b.*")) return "Health & Wellness";
         if (t.matches(".*\\b(headphone|earbud|speaker|laptop|watch|smartwatch|audio|camera|bluetooth)\\b.*")) return "Electronics & Audio";
-        if (t.matches(".*\\b(tv|fridge|refrigerator|washing|ac|microwave|mixer|fan|appliance)\\b.*")) return "TVs & Appliances";
+        if (t.matches(".*\\b(tv|television|fridge|refrigerator|washing|ac|microwave|oven|mixer|grinder|blender|kettle|toaster|induction|chimney|vacuum|iron|fan|cooler|heater|inverter|stabilizer|dispenser|appliance|purifier|water purifier|ro|aquaguard|kent|pureit|livpure|geyser)\\b.*")) return "TVs & Appliances";
         if (t.matches(".*\\b(sofa|chair|table|bed|decor|lamp|curtain|furniture)\\b.*")) return "Furniture & Decor";
         if (t.matches(".*\\b(kitchen|bottle|pan|cooker|plate|tiffin|container)\\b.*")) return "Home & Kitchen";
         if (t.matches(".*\\b(serum|cream|shampoo|lipstick|face|beauty|perfume|hair)\\b.*")) return "Beauty & Personal Care";
         if (t.matches(".*\\b(cycle|cricket|dumbbell|yoga|gym|sports|football|shoes)\\b.*")) return "Sports & Mobility";
         if (t.matches(".*\\b(toy|baby|diaper|stroller|lego|doll)\\b.*")) return "Toys & Baby Care";
         if (t.matches(".*\\b(book|pen|notebook|helmet|car|bike|stationery)\\b.*")) return "Books, Stationery & Auto";
-        return "Apparel & Fashion";
+        if (t.matches(".*\\b(saree|sari|kurta|kurti|tshirt|t-shirt|shirt|dress|gown|jeans|denim|jacket|blazer|hoodie|dupatta|shawl|lehenga|sweater|cotton|silk|rayon|linen|chiffon|georgette|velvet|apparel|fashion)\\b.*")) return "Apparel & Fashion";
+        return "";
     }
 
     private void recordUrlTraining(

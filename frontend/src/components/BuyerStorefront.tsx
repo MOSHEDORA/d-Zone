@@ -330,7 +330,7 @@ export function BuyerStorefront({
   onOpenProfile,
   onOpenAttachmentOrder,
 }: BuyerStorefrontProps) {
-  const [deliverySpeedTab, setDeliverySpeedTab] = useState<DeliverySpeedTab>('quick');
+  const [deliverySpeedTab, setDeliverySpeedTab] = useState<DeliverySpeedTab>('normal');
   const [editingLocation, setEditingLocation] = useState(false);
   const [copiedCouponCode, setCopiedCouponCode] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -571,6 +571,8 @@ export function BuyerStorefront({
     setFoodCuisineFilter('All');
     if (storefrontSection === 'groceries' || storefrontSection === 'food') {
       setDeliverySpeedTab('quick');
+    } else {
+      setDeliverySpeedTab('normal');
     }
   }, [storefrontSection]);
 

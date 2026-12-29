@@ -34,7 +34,7 @@ class AppStore extends ChangeNotifier {
 
   // Storefront Navigation & Filters
   StorefrontSection activeSection = StorefrontSection.marketplace;
-  bool isQuickDeliveryTab = true;
+  bool isQuickDeliveryTab = false;
   bool isInstantServiceMode = true;
   String activeCategory = 'All';
   String searchQuery = '';
@@ -279,9 +279,7 @@ class AppStore extends ChangeNotifier {
   void setSection(StorefrontSection section) {
     activeSection = section;
     activeCategory = 'All';
-    if (section == StorefrontSection.food || section == StorefrontSection.groceries) {
-      isQuickDeliveryTab = true;
-    }
+    isQuickDeliveryTab = section == StorefrontSection.food || section == StorefrontSection.groceries;
     notifyListeners();
   }
 
@@ -320,6 +318,7 @@ class AppStore extends ChangeNotifier {
 
   bool isProductNearBuyer(Product p) {
     if (p.isQuickOnly) return true;
+    if (!p.isQuickDeliveryEnabled) return false;
     final bPin = location.postalCode.replaceAll(RegExp(r'\D'), '');
     final sPin = p.stockPincode.replaceAll(RegExp(r'\D'), '');
     if (bPin.length == 6 && sPin.length == 6) {
@@ -328,7 +327,7 @@ class AppStore extends ChangeNotifier {
     final bCity = location.city.trim().toLowerCase();
     final sCity = p.sellerCity.trim().toLowerCase();
     if (bCity.isNotEmpty && sCity.isNotEmpty && bCity == sCity) return true;
-    return bPin.isEmpty && bCity.isEmpty;
+    return false;
   }
 
   List<Product> get sectionProducts {
@@ -594,7 +593,7 @@ class AppStore extends ChangeNotifier {
     required String paymentMethod,
     String? couponCode,
     bool redeemLoyaltyPoints = false,
-    String deliverySpeedMode = 'quick',
+    String deliverySpeedMode = 'normal',
     String? deliverySlot,
   }) async {
     final created = await api.checkout(

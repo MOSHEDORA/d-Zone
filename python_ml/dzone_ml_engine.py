@@ -47,6 +47,7 @@ def dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
             image_data=str(req.get("imageData") or req.get("dataUrl") or ""),
             file_name=str(req.get("fileName") or ""),
             hint_text=str(req.get("hintText") or ""),
+            category_hint=str(req.get("categoryHint") or ""),
         )
 
     if action == "train_image":

@@ -333,6 +333,14 @@ public class StoreService {
         } else if (p.getAttributes() == null) {
             p.setAttributes(new LinkedHashMap<>());
         }
+        Map<String, String> normalizedAttrs = new LinkedHashMap<>(p.getAttributes());
+        boolean quickOnlyCat = "Groceries & Essentials".equalsIgnoreCase(p.getCategory())
+                || "Food & Restaurants".equalsIgnoreCase(p.getCategory());
+        String requestedDeliveryType = body.containsKey("deliveryType")
+                ? str(body.get("deliveryType")).toLowerCase()
+                : normalizedAttrs.getOrDefault("deliveryType", "").toLowerCase();
+        normalizedAttrs.put("deliveryType", (quickOnlyCat || "quick".equals(requestedDeliveryType)) ? "quick" : "normal");
+        p.setAttributes(normalizedAttrs);
 
         if (body.containsKey("stockPincode")) {
             String rawPin = clamp(str(body.get("stockPincode")).replaceAll("\\s+", ""), 16);
@@ -721,7 +729,10 @@ public class StoreService {
         double feeRate = properties.getCommerce().getPlatformFeeRate();
         String couponCodeInput = str(body.get("couponCode")).toUpperCase();
         boolean redeemLoyalty = Boolean.TRUE.equals(body.get("redeemLoyaltyPoints"));
-        String deliverySpeedMode = "scheduled".equalsIgnoreCase(str(body.get("deliverySpeedMode"))) ? "scheduled" : "quick";
+        String rawSpeedMode = str(body.get("deliverySpeedMode")).toLowerCase();
+        String deliverySpeedMode = "quick".equals(rawSpeedMode)
+                ? "quick"
+                : ("scheduled".equals(rawSpeedMode) ? "scheduled" : "normal");
         String deliverySlot = clamp(str(body.get("deliverySlot")), 80);
 
         // Pre-validate stock and compute bag gross subtotal for coupon & loyalty rewards
@@ -824,15 +835,19 @@ public class StoreService {
             order.setLoyaltyPointsEarned(linePointsEarned);
             order.setDeliverySpeedMode(deliverySpeedMode);
             String[] sla = resolveDeliverySla(prod.getCategory());
-            boolean isSameDay = Boolean.parseBoolean(sla[0]);
+            boolean prodQuickOnly = "Groceries & Essentials".equalsIgnoreCase(prod.getCategory())
+                    || "Food & Restaurants".equalsIgnoreCase(prod.getCategory());
+            boolean prodQuickEnabled = prodQuickOnly
+                    || "quick".equalsIgnoreCase(prod.getAttributes().getOrDefault("deliveryType", ""));
+            boolean isSameDay = Boolean.parseBoolean(sla[0]) && prodQuickEnabled;
             String effectiveSlot = !deliverySlot.isBlank()
                     ? deliverySlot
-                    : (isSameDay ? "Express · Same-Day" : "Standard (2–5 Days)");
+                    : (isSameDay && "quick".equals(deliverySpeedMode) ? "Express · Same-Day" : "Standard (2–5 Days)");
             order.setDeliverySlot(effectiveSlot);
-            order.setSameDayDelivery(isSameDay && !"scheduled".equals(deliverySpeedMode));
+            order.setSameDayDelivery(isSameDay && "quick".equals(deliverySpeedMode));
             order.setDeliverySla("scheduled".equals(deliverySpeedMode) && !deliverySlot.isBlank()
                     ? "Scheduled · " + deliverySlot
-                    : sla[1]);
+                    : (prodQuickEnabled ? sla[1] : (Boolean.parseBoolean(sla[0]) ? "Standard (2–5 Days)" : sla[1])));
             orderRepo.save(order);
             verticalAppSupportService.saveIntoDedicatedOrderTable(
                     VerticalAppSupportService.verticalForCategory(prod.getCategory()),

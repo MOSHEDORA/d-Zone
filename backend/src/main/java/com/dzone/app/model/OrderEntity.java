@@ -92,7 +92,7 @@ public class OrderEntity {
     private Integer loyaltyPointsEarned = 0;
 
     @Column(length = 24)
-    private String deliverySpeedMode = "quick";
+    private String deliverySpeedMode = "normal";
 
     @Column(length = 80)
     private String deliverySlot = "";
@@ -171,8 +171,8 @@ public class OrderEntity {
     public void setLoyaltyPointsRedeemed(Integer loyaltyPointsRedeemed) { this.loyaltyPointsRedeemed = loyaltyPointsRedeemed == null ? 0 : loyaltyPointsRedeemed; }
     public int getLoyaltyPointsEarned() { return loyaltyPointsEarned == null ? 0 : loyaltyPointsEarned; }
     public void setLoyaltyPointsEarned(Integer loyaltyPointsEarned) { this.loyaltyPointsEarned = loyaltyPointsEarned == null ? 0 : loyaltyPointsEarned; }
-    public String getDeliverySpeedMode() { return (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "quick" : deliverySpeedMode; }
-    public void setDeliverySpeedMode(String deliverySpeedMode) { this.deliverySpeedMode = (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "quick" : deliverySpeedMode; }
+    public String getDeliverySpeedMode() { return (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "normal" : deliverySpeedMode; }
+    public void setDeliverySpeedMode(String deliverySpeedMode) { this.deliverySpeedMode = (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "normal" : deliverySpeedMode; }
     public String getDeliverySlot() { return deliverySlot == null ? "" : deliverySlot; }
     public void setDeliverySlot(String deliverySlot) { this.deliverySlot = deliverySlot == null ? "" : deliverySlot; }
     public Instant getCreatedAt() { return createdAt; }

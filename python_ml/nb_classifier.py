@@ -62,7 +62,7 @@ PRODUCT_SEED_KEYWORDS: Dict[str, List[str]] = {
     "Food & Restaurants": ["biryani", "pizza", "burger", "dosa", "idli", "paneer", "thali", "momos", "noodles", "rolls", "shawarma", "kebab", "tandoori", "naan", "curry", "paratha", "dessert", "cake", "pastry", "swiggy", "zomato", "restaurant", "kitchen", "combo", "meal"],
     "Health & Wellness": ["tablet", "capsule", "syrup", "medicine", "vitamin", "protein", "ayurveda", "health", "paracetamol", "pharmacy", "supplement"],
     "Electronics & Audio": ["headphone", "earbud", "speaker", "laptop", "watch", "smartwatch", "audio", "camera", "bluetooth", "mouse", "keyboard", "ssd"],
-    "TVs & Appliances": ["tv", "fridge", "refrigerator", "washing", "ac", "microwave", "mixer", "fan", "appliance", "purifier", "geyser"],
+    "TVs & Appliances": ["tv", "television", "fridge", "refrigerator", "washing", "ac", "microwave", "oven", "mixer", "grinder", "blender", "kettle", "toaster", "induction", "chimney", "vacuum", "iron", "fan", "cooler", "heater", "inverter", "stabilizer", "dispenser", "appliance", "purifier", "ro", "aquaguard", "kent", "pureit", "livpure", "geyser"],
     "Furniture & Decor": ["sofa", "chair", "table", "bed", "decor", "lamp", "curtain", "furniture", "bookshelf", "cushion"],
     "Home & Kitchen": ["kitchen", "bottle", "pan", "cooker", "plate", "tiffin", "container", "utensil", "mug", "kettle"],
     "Beauty & Personal Care": ["serum", "cream", "shampoo", "lipstick", "face", "beauty", "perfume", "hair", "sunscreen", "lotion"],

@@ -1,4 +1,4 @@
-import { getDeliveryPromise, normalizeCategory, type Product } from '../types';
+import { normalizeCategory, type Product } from '../types';
 
 export type DeliverySpeedTab = 'quick' | 'normal';
 
@@ -84,8 +84,6 @@ export function classifyProductDeliveryTab(
   const hasBuyerCity = buyerCity.length >= 2;
   const hasBuyerCoords = Boolean(customer.hasCoords && typeof sellerDistanceKm === 'number' && !Number.isNaN(sellerDistanceKm));
 
-  const sla = getDeliveryPromise(product.category, product.attributes?.prepTimeMins);
-
   const makeQuick = (reason: string, isNearCustomer: boolean, distanceKm?: number): ProductDeliveryClassification => ({
     tab: 'quick',
     isNearCustomer,
@@ -120,6 +118,16 @@ export function classifyProductDeliveryTab(
     };
   };
 
+  // Non-perishable products default to Normal Delivery unless the seller explicitly marks them Quick.
+  const explicitDeliveryType = (product.attributes?.deliveryType || '').trim().toLowerCase();
+  if (!quickOnly && explicitDeliveryType !== 'quick') {
+    return makeNormal(
+      explicitDeliveryType === 'normal'
+        ? 'Normal delivery selected by seller'
+        : 'Normal delivery (default)'
+    );
+  }
+
   // 1. Pincode comparison takes priority whenever stock PIN and customer PIN are known.
   if (hasBuyerPin && stockPin.length >= 3) {
     if (buyerPin.length === 6 && stockPin.length === 6 && buyerPin === stockPin) {
@@ -152,13 +160,13 @@ export function classifyProductDeliveryTab(
     return makeNormal(`Ships from ${sellerCity}`);
   }
 
-  // 4. Customer location not set yet -> hyperlocal / quick-only stay in Quick; others in Normal.
-  if (quickOnly || sla.isSameDay) {
+  // 4. Customer location not set yet -> only quick-only categories stay in Quick; others default to Normal.
+  if (quickOnly) {
     return makeQuick(
       stockPin ? `Stock PIN ${stockPin}` : 'Same-day Quick Delivery',
       false
     );
   }
 
-  return makeNormal(stockPin ? `Stock PIN ${stockPin}` : 'Set your PIN to check Quick Delivery');
+  return makeNormal(stockPin ? `Stock PIN ${stockPin}` : 'Normal delivery (default)');
 }

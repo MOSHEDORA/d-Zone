@@ -124,7 +124,8 @@ public class CatalogMlController {
                 : String.valueOf(body.get("imageData"));
         String fileName = String.valueOf(body.getOrDefault("fileName", ""));
         String hintText = String.valueOf(body.getOrDefault("hintText", ""));
-        return catalogMlService.analyzeProductImage(imageData, fileName, hintText);
+        String categoryHint = String.valueOf(body.getOrDefault("categoryHint", ""));
+        return catalogMlService.analyzeProductImage(imageData, fileName, hintText, categoryHint);
     }
 
     @PostMapping("/pymodel/train-image")

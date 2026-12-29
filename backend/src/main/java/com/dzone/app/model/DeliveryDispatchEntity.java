@@ -143,7 +143,7 @@ public class DeliveryDispatchEntity {
     private String partnerSyncJson = "[]";
 
     @Column(length = 24)
-    private String deliverySpeedMode = "quick";
+    private String deliverySpeedMode = "normal";
 
     @Column(length = 80)
     private String deliverySlot = "";
@@ -273,8 +273,8 @@ public class DeliveryDispatchEntity {
     public void setHubConnectionMode(String hubConnectionMode) { this.hubConnectionMode = hubConnectionMode == null ? "" : hubConnectionMode; }
     public String getPartnerSyncJson() { return (partnerSyncJson == null || partnerSyncJson.isBlank()) ? "[]" : partnerSyncJson; }
     public void setPartnerSyncJson(String partnerSyncJson) { this.partnerSyncJson = (partnerSyncJson == null || partnerSyncJson.isBlank()) ? "[]" : partnerSyncJson; }
-    public String getDeliverySpeedMode() { return (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "quick" : deliverySpeedMode; }
-    public void setDeliverySpeedMode(String deliverySpeedMode) { this.deliverySpeedMode = (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "quick" : deliverySpeedMode; }
+    public String getDeliverySpeedMode() { return (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "normal" : deliverySpeedMode; }
+    public void setDeliverySpeedMode(String deliverySpeedMode) { this.deliverySpeedMode = (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "normal" : deliverySpeedMode; }
     public String getDeliverySlot() { return deliverySlot == null ? "" : deliverySlot; }
     public void setDeliverySlot(String deliverySlot) { this.deliverySlot = deliverySlot == null ? "" : deliverySlot; }
     public Instant getCreatedAt() { return createdAt; }

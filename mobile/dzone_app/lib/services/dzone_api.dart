@@ -547,7 +547,7 @@ class DZoneApi {
     required String paymentMethod,
     String? couponCode,
     bool redeemLoyaltyPoints = false,
-    String deliverySpeedMode = 'quick',
+    String deliverySpeedMode = 'normal',
     String? deliverySlot,
   }) async {
     final data = _asMap(await _post('/api/store/orders/checkout', {

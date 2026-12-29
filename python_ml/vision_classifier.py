@@ -563,11 +563,13 @@ def _apply_filename_soft_prior(
     cloth_scores: List[Tuple[str, float]],
     fabric_scores: List[Tuple[str, float]],
     file_name: str,
-) -> Tuple[List[Tuple[str, float]], List[Tuple[str, float]], Optional[str]]:
+) -> Tuple[List[Tuple[str, float]], List[Tuple[str, float]], Optional[str], Optional[str], Optional[str], bool]:
     fn = re.sub(r"[-_./]+", " ", (file_name or "").lower())
     cloth_map = {k: v for k, v in cloth_scores}
     fabric_map = {k: v for k, v in fabric_scores}
     cat_hint: Optional[str] = None
+    sub_hint: Optional[str] = None
+    type_hint: Optional[str] = None
 
     cloth_hints = {
         "Saree": ["saree", "sari", "banarasi", "kanjeevaram", "kanchipuram", "patola"],
@@ -598,23 +600,56 @@ def _apply_filename_soft_prior(
         "Wool Knit": ["wool", "fleece", "knit", "sweater"],
         "Velvet": ["velvet"],
     }
+    fabric_matched = False
     for label, kws in fabric_hints.items():
         if any(_has_word(fn, kw) for kw in kws) and label in fabric_map:
             fabric_map[label] = min(0.99, fabric_map[label] + 0.35)
+            fabric_matched = True
 
-    if not cloth_matched:
-        if any(_has_word(fn, k) for k in ("phone", "iphone", "mobile", "laptop", "headphone", "earbud", "watch")):
-            cat_hint = "Electronics & Audio"
-        elif any(_has_word(fn, k) for k in ("biryani", "dosa", "paneer", "pizza", "burger", "food", "thali")):
-            cat_hint = "Food & Restaurants"
-        elif any(_has_word(fn, k) for k in ("medicine", "tablet", "syrup", "capsule", "pharma")):
-            cat_hint = "Health & Wellness"
-        elif any(_has_word(fn, k) for k in ("rice", "atta", "dal", "grocery", "oil", "milk")):
-            cat_hint = "Groceries & Essentials"
+    # Non-apparel keyword matching (checked before falling back so appliances/etc. are never labeled Shirt)
+    non_apparel_rules: List[Tuple[str, str, str, List[str]]] = [
+        ("TVs & Appliances", "Water Purifiers", "Water Purifier", ["water purifier", "ro purifier", "uv purifier", "purifier", "aquaguard", "kent", "pureit", "livpure", "eureka forbes", "ao smith", "water filter", "ro"]),
+        ("TVs & Appliances", "Geysers & Heaters", "Water Heater / Geyser", ["geyser", "water heater", "room heater", "heater"]),
+        ("TVs & Appliances", "Air Conditioners & Coolers", "AC / Air Cooler", ["air conditioner", "split ac", "window ac", "air cooler", "cooler", "ac"]),
+        ("TVs & Appliances", "Refrigerators", "Refrigerator", ["refrigerator", "fridge"]),
+        ("TVs & Appliances", "Washing Machines", "Washing Machine", ["washing machine", "washer", "dryer"]),
+        ("TVs & Appliances", "Televisions", "Smart TV", ["television", "smart tv", "led tv", "tv"]),
+        ("TVs & Appliances", "Kitchen Appliances", "Kitchen Appliance", ["microwave", "oven", "otg", "mixer", "grinder", "juicer", "blender", "kettle", "toaster", "induction", "chimney"]),
+        ("TVs & Appliances", "Home Appliances", "Home Appliance", ["vacuum", "iron", "steamer", "ceiling fan", "fan", "inverter", "stabilizer", "ups", "dispenser", "appliance"]),
+        ("Mobiles & Tablets", "Smartphones", "Smartphone", ["smartphone", "iphone", "mobile", "phone", "redmi", "oneplus", "vivo", "oppo", "realme", "tablet", "ipad"]),
+        ("Electronics & Audio", "Laptops", "Laptop", ["laptop", "macbook", "notebook pc"]),
+        ("Electronics & Audio", "Audio & Wearables", "Audio / Wearable Device", ["headphone", "headphones", "earbud", "earbuds", "speaker", "smartwatch", "bluetooth", "camera", "router", "charger", "powerbank", "keyboard", "mouse", "monitor", "printer"]),
+        ("Home & Kitchen", "Home & Kitchen", "Home & Kitchen Item", ["bottle", "flask", "thermos", "tiffin", "cooker", "pressure cooker", "kadai", "tawa", "utensil", "container", "plate", "bowl", "bedsheet", "pillow", "towel", "curtain", "mop"]),
+        ("Furniture & Decor", "Furniture & Decor", "Furniture / Decor", ["sofa", "chair", "table", "desk", "bed", "wardrobe", "shelf", "lamp", "decor", "clock", "mirror", "carpet", "rug"]),
+        ("Beauty & Personal Care", "Personal Care", "Personal Care Product", ["serum", "cream", "lotion", "shampoo", "conditioner", "soap", "facewash", "lipstick", "makeup", "perfume", "deodorant", "trimmer", "hairdryer", "razor", "skincare", "sunscreen"]),
+        ("Sports & Mobility", "Sports & Fitness", "Sports & Fitness Gear", ["cycle", "bicycle", "cricket", "dumbbell", "yoga", "football", "badminton", "racket", "helmet", "treadmill"]),
+        ("Toys & Baby Care", "Toys & Baby Care", "Toy / Baby Care Item", ["toy", "doll", "lego", "diaper", "stroller", "baby"]),
+        ("Books, Stationery & Auto", "Books & Auto", "Book / Auto Accessory", ["book", "notebook", "diary", "pen", "tyre", "wiper", "dashcam"]),
+        ("Food & Restaurants", "Food & Dining", "Food Dish", ["biryani", "dosa", "paneer", "pizza", "burger", "food", "thali", "idli", "momos", "noodles"]),
+        ("Health & Wellness", "Health & Pharmacy", "Health / Medicine Product", ["medicine", "tablet", "syrup", "capsule", "pharma", "vitamin", "protein", "oximeter", "thermometer", "glucometer"]),
+        ("Groceries & Essentials", "Daily Staples", "Grocery Item", ["rice", "atta", "dal", "grocery", "oil", "milk", "ghee", "sugar", "tea", "coffee", "flour", "masala", "spice"]),
+    ]
+
+    non_apparel_matched = False
+    for r_cat, r_sub, r_type, kws in non_apparel_rules:
+        if any(_has_word(fn, kw) for kw in kws):
+            cat_hint = r_cat
+            sub_hint = r_sub
+            type_hint = r_type
+            non_apparel_matched = True
+            break
+
+    # If a specific non-apparel keyword matched, do not treat generic words like "ro" or color as apparel.
+    if non_apparel_matched:
+        cloth_matched = False
+    elif fabric_matched and not cloth_matched:
+        # Fabric keywords alone (e.g. "cotton") imply apparel only if no non-apparel rule fired
+        cat_hint = "Apparel & Fashion"
+        cloth_matched = True
 
     cloth_out = sorted(cloth_map.items(), key=lambda x: x[1], reverse=True)
     fabric_out = sorted(fabric_map.items(), key=lambda x: x[1], reverse=True)
-    return cloth_out, fabric_out, cat_hint
+    return cloth_out, fabric_out, cat_hint, sub_hint, type_hint, cloth_matched
 
 
 def _infer_pattern(signals: Dict[str, Any]) -> str:
@@ -639,6 +674,7 @@ def analyze_product_image(
     image_bytes: Optional[bytes] = None,
     file_name: str = "",
     hint_text: str = "",
+    category_hint: str = "",
 ) -> Dict[str, Any]:
     raw_bytes = image_bytes if image_bytes is not None else _decode_base64_image(image_data)
     extracted = _extract_image_signals(raw_bytes)
@@ -652,7 +688,7 @@ def analyze_product_image(
     cloth_ranked = _score_prototype_map(state.get("cloth_centroids") or {}, feat_vec)
 
     combined_hint = f"{file_name} {hint_text}".strip()
-    cloth_ranked, fabric_ranked, cat_hint = _apply_filename_soft_prior(
+    cloth_ranked, fabric_ranked, cat_hint, sub_hint, type_hint, cloth_matched = _apply_filename_soft_prior(
         cloth_ranked, fabric_ranked, combined_hint
     )
 
@@ -660,13 +696,91 @@ def analyze_product_image(
     accent = extracted.get("secondaryAccent")
     display_color = f"{primary_color} & {accent}" if accent and accent.lower() not in primary_color.lower() else primary_color
 
+    explicit_cat_hint = (category_hint or "").strip()
+    is_apparel = cloth_matched or (not cat_hint and explicit_cat_hint == "Apparel & Fashion")
+
+    if cat_hint and not is_apparel:
+        # Matched a specific non-apparel product (e.g. Water Purifier -> TVs & Appliances)
+        category = cat_hint
+        sub_category = sub_hint or cat_hint
+        best_cloth = type_hint or sub_category
+        best_fabric = ""
+        pattern = ""
+        suggested_sizes = ["Standard"]
+        default_option = "Standard"
+        confidence = min(0.92, max(0.68, round(0.62 + color_score * 0.28, 2)))
+        suggested_title = f"{primary_color} {best_cloth}".strip()[:110]
+        suggested_description = (
+            f"{primary_color} {best_cloth} listed under {category}. "
+            "Please verify model, capacity/specs, and warranty details before publishing."
+        )
+        return {
+            "ok": True,
+            "engine": state.get("engine"),
+            "isApparel": False,
+            "needsProductDetails": False,
+            "color": display_color,
+            "primaryColor": primary_color,
+            "colorHex": color_hex,
+            "secondaryColor": accent or "",
+            "fabric": "",
+            "clothType": best_cloth,
+            "subCategory": sub_category,
+            "category": category,
+            "pattern": "",
+            "suggestedTitle": suggested_title,
+            "suggestedDescription": suggested_description,
+            "suggestedSizes": suggested_sizes,
+            "defaultOption": default_option,
+            "confidence": confidence,
+            "message": f"Detected {display_color} {best_cloth} ({category}). Please verify specs & price.",
+            "topColors": [{"color": c, "hex": hx, "confidence": round(sc, 2)} for c, sc, hx in color_ranked[:3]],
+            "topClothTypes": [],
+            "topFabrics": [],
+            "signals": signals,
+            "trainedSamples": int(state.get("trained_samples", 0)),
+        }
+
+    if not is_apparel:
+        # Honest fallback: lightweight HSV vision can detect dominant color, NOT arbitrary objects like water purifiers vs shirts.
+        confidence = min(0.49, max(0.28, round(0.24 + color_score * 0.24, 2)))
+        return {
+            "ok": True,
+            "engine": state.get("engine"),
+            "isApparel": False,
+            "needsProductDetails": True,
+            "color": display_color,
+            "primaryColor": primary_color,
+            "colorHex": color_hex,
+            "secondaryColor": accent or "",
+            "fabric": "",
+            "clothType": "",
+            "subCategory": "",
+            "category": explicit_cat_hint if explicit_cat_hint and explicit_cat_hint != "Apparel & Fashion" else "",
+            "pattern": "",
+            "suggestedTitle": "",
+            "suggestedDescription": "",
+            "suggestedSizes": ["Standard"],
+            "defaultOption": "Standard",
+            "confidence": confidence,
+            "message": (
+                f"Detected dominant color: {display_color}. "
+                "I couldn't confirm the exact product type from the photo alone, so I left the title & category blank instead of guessing apparel. "
+                "Please type the product name (e.g. 'RO Water Purifier') and select the category."
+            ),
+            "topColors": [{"color": c, "hex": hx, "confidence": round(sc, 2)} for c, sc, hx in color_ranked[:3]],
+            "topClothTypes": [],
+            "topFabrics": [],
+            "signals": signals,
+            "trainedSamples": int(state.get("trained_samples", 0)),
+        }
+
     best_cloth, cloth_score = cloth_ranked[0] if cloth_ranked else ("Kurta / Kurti Set", 0.7)
     best_fabric, fabric_score = fabric_ranked[0] if fabric_ranked else ("Cotton", 0.7)
     pattern = _infer_pattern(signals)
     sub_category = CLOTH_TO_SUBCATEGORY.get(best_cloth, best_cloth)
     category = cat_hint or "Apparel & Fashion"
 
-    # Non-apparel sizing vs free-size ethnic wear vs tailored apparel
     if best_cloth in ("Saree", "Dupatta / Shawl", "Lehenga"):
         suggested_sizes = ["Free Size"]
         default_option = "Free Size"
@@ -689,6 +803,8 @@ def analyze_product_image(
     return {
         "ok": True,
         "engine": state.get("engine"),
+        "isApparel": True,
+        "needsProductDetails": False,
         "color": display_color,
         "primaryColor": primary_color,
         "colorHex": color_hex,
@@ -703,6 +819,7 @@ def analyze_product_image(
         "suggestedSizes": suggested_sizes,
         "defaultOption": default_option,
         "confidence": confidence,
+        "message": f"Detected {display_color} · {best_fabric} · {best_cloth}.",
         "topColors": [{"color": c, "hex": hx, "confidence": round(sc, 2)} for c, sc, hx in color_ranked[:3]],
         "topClothTypes": [{"clothType": cl, "subCategory": CLOTH_TO_SUBCATEGORY.get(cl, cl), "confidence": round(sc, 2)} for cl, sc in cloth_ranked[:3]],
         "topFabrics": [{"fabric": fb, "confidence": round(sc, 2)} for fb, sc in fabric_ranked[:3]],
