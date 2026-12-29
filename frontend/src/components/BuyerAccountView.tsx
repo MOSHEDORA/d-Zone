@@ -56,6 +56,7 @@ import { GeoBroadcastRadarCard } from './GeoBroadcastRadarCard';
 import { GlossySurface, GlossyViewTransition } from './GlossySurface';
 import { LiveOrderTrackModal } from './LiveOrderTrackModal';
 import { ReturnReplaceModal } from './ReturnReplaceModal';
+import { SavedAddressesAndCardsPanel } from './SavedAddressesAndCardsPanel';
 import { SmartImage } from './SmartImage';
 import { WriteReviewModal } from './WriteReviewModal';
 import {
@@ -245,6 +246,7 @@ export function BuyerAccountView({
 
   // Active Modals
   const [trackingOrderRef, setTrackingOrderRef] = useState<string | null>(null);
+  const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
   const [submittingCancel, setSubmittingCancel] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<{
@@ -1149,6 +1151,14 @@ export function BuyerAccountView({
                                 </p>
 
                                 <div className="flex flex-wrap items-center sm:justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setDetailOrder(order)}
+                                    className="min-h-[36px] px-3 border border-[#DCD5CA] hover:border-[#171514] text-[#171514] text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                                  >
+                                    <Package className="w-3.5 h-3.5" />
+                                    <span>View Details</span>
+                                  </button>
                                   {!isCancelled && (
                                     <button
                                       type="button"
@@ -1517,11 +1527,105 @@ export function BuyerAccountView({
                 <span>{saving ? 'Syncing...' : 'Save Changes'}</span>
               </motion.button>
             </form>
+            <SavedAddressesAndCardsPanel
+              defaultName={displayName}
+              defaultPhone={phone}
+              onNotify={onNotify}
+            />
           </GlossyViewTransition>
         )}
       </AnimatePresence>
 
-      {/* Modals: Buyer Cancel Reason, Write Review, and Refund/Replacement */}
+      {/* Modals: Full Order Details, Buyer Cancel Reason, Write Review, and Refund/Replacement */}
+      {detailOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#171514]/60 backdrop-blur-sm">
+          <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-white border border-[#E7E3DC] shadow-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#EFECE6] pb-3">
+              <div>
+                <p className="text-[11px] font-mono text-[#6A625A]">{detailOrder.orderNumber}</p>
+                <h3 className="text-base sm:text-lg font-semibold text-[#171514]">Order Details</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailOrder(null)}
+                className="px-2.5 py-1 text-xs border border-[#DCD5CA] hover:border-[#171514] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex gap-3">
+              <div className="w-16 h-16 bg-[#F4F0EA] shrink-0 overflow-hidden">
+                <SmartImage src={detailOrder.productImage} alt={detailOrder.productTitle} className="w-full h-full object-cover" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#171514]">{detailOrder.productTitle}</p>
+                <p className="text-xs text-[#6A625A] mt-0.5">
+                  Size/Variant: {detailOrder.size} · Qty: {detailOrder.quantity}
+                </p>
+                <p className="text-xs text-[#6A625A]">Seller: {detailOrder.storeName}</p>
+              </div>
+            </div>
+
+            <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1 text-xs">
+              <p className="font-semibold uppercase tracking-wider text-[10px] text-[#6A625A]">Delivery Address</p>
+              <p className="font-medium text-[#171514]">
+                {detailOrder.buyerName}{detailOrder.buyerPhone ? ` · ${detailOrder.buyerPhone}` : ''}
+              </p>
+              <p className="text-[#4A453F]">
+                {detailOrder.shippingAddress}, {detailOrder.shippingCity} - {detailOrder.shippingPostalCode}
+              </p>
+              {detailOrder.trackingCode && (
+                <p className="font-mono text-[11px] text-[#9E1B32] pt-1">Tracking Code: {detailOrder.trackingCode}</p>
+              )}
+            </div>
+
+            <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1.5 text-xs">
+              <p className="font-semibold uppercase tracking-wider text-[10px] text-[#6A625A]">Payment &amp; Billing Summary</p>
+              <div className="flex justify-between">
+                <span className="text-[#6A625A]">Payment Method</span>
+                <span className="font-semibold text-[#171514]">{detailOrder.paymentMethod}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#6A625A]">Order Status</span>
+                <span className="font-semibold text-[#171514] uppercase">{detailOrder.status}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#6A625A]">Placed On</span>
+                <span className="text-[#171514]">{formatIsoDate(detailOrder.createdAt)}</span>
+              </div>
+              {detailOrder.deliverySla && (
+                <div className="flex justify-between">
+                  <span className="text-[#6A625A]">Delivery SLA</span>
+                  <span className="text-[#047857] font-medium">{detailOrder.deliverySla}</span>
+                </div>
+              )}
+              <div className="flex justify-between pt-2 border-t border-[#E7E3DC] text-sm font-semibold">
+                <span>Total Payable</span>
+                <span className="font-mono">{formatINR(detailOrder.totalAmount)}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 justify-end">
+              {detailOrder.status !== 'cancelled' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = detailOrder.orderId;
+                    setDetailOrder(null);
+                    setTrackingOrderRef(id);
+                  }}
+                  className="px-4 py-2 bg-[#9E1B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Navigation className="w-3.5 h-3.5" />
+                  <span>Track Live Map &amp; Pending With</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <CancelOrderModal
         isOpen={Boolean(cancelTarget)}
         actor="buyer"

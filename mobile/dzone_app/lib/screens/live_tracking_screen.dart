@@ -699,6 +699,110 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen>
                             style: const TextStyle(fontSize: 11, color: DZoneTheme.muted, fontWeight: FontWeight.w600),
                           ),
                         ],
+                        const SizedBox(height: 10),
+
+                        // Prominent "Currently Pending With" card (not just the map!)
+                        Builder(builder: (_) {
+                          final role = info.pendingWithRole.isNotEmpty
+                              ? info.pendingWithRole
+                              : (info.stage == 'delivered'
+                                  ? 'Completed'
+                                  : (info.stage == 'placed' || info.stage == 'confirmed'
+                                      ? 'Seller'
+                                      : (info.stage.contains('hub')
+                                          ? 'Logistics Hub'
+                                          : 'Delivery Agent')));
+                          final who = info.pendingWithName.isNotEmpty
+                              ? info.pendingWithName
+                              : (role == 'Seller'
+                                  ? '${info.storeName}${info.pickupCity.isNotEmpty ? " (${info.pickupCity})" : ""}'
+                                  : (info.deliveryBoyName.isNotEmpty
+                                      ? info.deliveryBoyName
+                                      : (role == 'Logistics Hub'
+                                          ? (info.hubName.isNotEmpty ? info.hubName : 'Courier Hub')
+                                          : 'Unassigned · Nearby Rider Pool')));
+                          final action = info.pendingWithAction.isNotEmpty
+                              ? info.pendingWithAction
+                              : _locationLabelFor(info);
+                          return Container(
+                            padding: const EdgeInsets.all(11),
+                            decoration: BoxDecoration(
+                              color: role == 'Completed'
+                                  ? const Color(0xFFECFDF5)
+                                  : const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: role == 'Completed'
+                                    ? DZoneTheme.emerald.withValues(alpha: 0.4)
+                                    : const Color(0xFFF59E0B).withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  role == 'Completed'
+                                      ? Icons.verified_rounded
+                                      : Icons.hourglass_top_rounded,
+                                  size: 18,
+                                  color: role == 'Completed'
+                                      ? DZoneTheme.emerald
+                                      : const Color(0xFFB45309),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        role == 'Completed'
+                                            ? 'DELIVERY COMPLETED'
+                                            : 'CURRENTLY PENDING WITH · ${role.toUpperCase()}',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.4,
+                                          color: role == 'Completed'
+                                              ? DZoneTheme.emerald
+                                              : const Color(0xFF92400E),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        who,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: DZoneTheme.ink,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        action,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Color(0xFF374151),
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      if (info.pendingWithContact.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          info.pendingWithContact,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: DZoneTheme.sapphire,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                         const SizedBox(height: 12),
 
                         // Visual stepper

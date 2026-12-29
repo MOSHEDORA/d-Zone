@@ -12,6 +12,12 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { fetchReviews, fetchSellerScores } from '../lib/commerceOpsClient';
+import {
+  computeLocalSimilarProducts,
+  fetchRecommendations,
+  readRecentViewedProductIds,
+  recordProductView,
+} from '../lib/customerPrefsClient';
 import { formatINR, getDiscountPercent } from '../lib/format';
 import {
   CATEGORY_ATTRIBUTE_SCHEMAS,
@@ -31,8 +37,11 @@ import { SmartImage } from './SmartImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
+  allProducts?: Product[];
+  isSignedIn?: boolean;
   isWishlisted: boolean;
   onClose: () => void;
+  onSelectProduct?: (product: Product) => void;
   onAddToBag: (product: Product, size: GarmentSize) => Promise<void>;
   onBuyNow: (product: Product, size: GarmentSize) => Promise<void>;
   onToggleWishlist: (product: Product) => Promise<void>;
@@ -40,8 +49,11 @@ interface ProductDetailModalProps {
 
 export function ProductDetailModal({
   product,
+  allProducts = [],
+  isSignedIn = false,
   isWishlisted,
   onClose,
+  onSelectProduct,
   onAddToBag,
   onBuyNow,
   onToggleWishlist,
@@ -52,30 +64,44 @@ export function ProductDetailModal({
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
   const [sellerScore, setSellerScore] = useState<SellerScoreSummary | null>(null);
   const [loadingReviews, setLoadingReviews] = useState(false);
+  const [similarProducts, setSimilarProducts] = useState<Product[]>([]);
 
   useEffect(() => {
     if (!product) {
       setReviews([]);
       setSellerScore(null);
+      setSimilarProducts([]);
       return;
     }
     setSelectedSize(getFirstInStockSize(product));
     setActiveImageIdx(0);
+    recordProductView(product.productId, isSignedIn);
     let cancelled = false;
     setLoadingReviews(true);
+    const localSim = computeLocalSimilarProducts({
+      products: allProducts,
+      seed: product,
+      viewedIds: readRecentViewedProductIds(),
+      limit: 6,
+    });
+    setSimilarProducts(localSim.products);
     void Promise.all([
       fetchReviews({ productId: product.productId }).catch(() => [] as CustomerReview[]),
       fetchSellerScores().catch(() => ({} as Record<string, SellerScoreSummary>)),
-    ]).then(([revList, scores]) => {
+      fetchRecommendations({ productId: product.productId, limit: 6 }).catch(() => null),
+    ]).then(([revList, scores, recRes]) => {
       if (cancelled) return;
       setReviews(revList);
       setSellerScore(scores[product.sellerId] || null);
+      if (recRes && Array.isArray(recRes.products) && recRes.products.length > 0) {
+        setSimilarProducts(recRes.products);
+      }
       setLoadingReviews(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [product?.productId, product?.sellerId]);
+  }, [product?.productId, product?.sellerId, isSignedIn]);
 
   const productAvgRating = useMemo(() => {
     if (reviews.length === 0) return 0;
@@ -531,6 +557,38 @@ export function ProductDetailModal({
                 </div>
               </div>
             </div>
+
+            {/* Similar Products Rail */}
+            {similarProducts.length > 0 && (
+              <div className="md:col-span-2 border-t border-[#EFECE6] bg-white p-5 sm:p-6 space-y-3">
+                <h3 className="text-sm sm:text-base font-semibold text-[#171514]">
+                  Similar Products You May Like
+                </h3>
+                <div className="flex gap-3 overflow-x-auto pb-1">
+                  {similarProducts.map((sim) => (
+                    <button
+                      key={sim.productId}
+                      type="button"
+                      onClick={() => onSelectProduct?.(sim)}
+                      className="w-36 sm:w-40 shrink-0 text-left border border-[#E7E3DC] hover:border-[#171514] transition-colors bg-[#FAF9F7] cursor-pointer"
+                    >
+                      <div className="aspect-square bg-[#F4F0EA] overflow-hidden">
+                        <SmartImage
+                          src={sim.imageUrl}
+                          alt={sim.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-2 space-y-0.5">
+                        <p className="text-[11px] font-semibold text-[#171514] line-clamp-1">{sim.title}</p>
+                        <p className="text-[10px] text-[#6A625A] line-clamp-1">{sim.brand || sim.category}</p>
+                        <p className="text-xs font-mono font-semibold text-[#171514]">{formatINR(sim.price)}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Full-Width Verified Customer Reviews & Auto-Reply Comments Section */}
             <div className="md:col-span-2 border-t border-[#EFECE6] bg-[#FAF9F7] p-5 sm:p-7 space-y-4">

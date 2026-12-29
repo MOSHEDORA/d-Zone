@@ -3,6 +3,7 @@ import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
 import 'live_tracking_screen.dart';
+import 'order_detail_screen.dart';
 
 class OrdersScreen extends StatefulWidget {
   final AppStore store;
@@ -113,91 +114,122 @@ class _OrdersScreenState extends State<OrdersScreen> {
         final canCancel = o.status == 'placed' || o.status == 'confirmed';
         final canReturn = o.status == 'delivered';
         final canReview = o.status == 'delivered' || o.status == 'cancelled';
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
+        void openDetails() {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => OrderDetailScreen(
+                store: s,
+                order: o,
+                onCancel: canCancel ? () => _openCancelDialog(o) : null,
+                onReturn: canReturn ? () => _openReturnSheet(o) : null,
+                onReview: canReview ? () => _openReviewDialog(o) : null,
+              ),
+            ),
+          );
+        }
+        return Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: isQuickOrder ? DZoneTheme.emerald.withValues(alpha: 0.45) : const Color(0xFFEFE6DA)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            onTap: openDetails,
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: isQuickOrder ? DZoneTheme.emerald.withValues(alpha: 0.45) : const Color(0xFFEFE6DA)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(o.orderNumber, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.muted)),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: isQuickOrder ? const Color(0xFFECFDF5) : const Color(0xFFF3F4F6),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          isQuickOrder ? 'QUICK' : 'NORMAL',
-                          style: TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w900,
-                            color: isQuickOrder ? DZoneTheme.emerald : DZoneTheme.muted,
+                      Row(
+                        children: [
+                          Text(o.orderNumber, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.muted)),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: isQuickOrder ? const Color(0xFFECFDF5) : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              isQuickOrder ? 'QUICK' : 'NORMAL',
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w900,
+                                color: isQuickOrder ? DZoneTheme.emerald : DZoneTheme.muted,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
+                      _StatusPill(status: o.status),
                     ],
                   ),
-                  _StatusPill(status: o.status),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(o.productTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 3),
-              Text('${o.size} × ${o.quantity} · ${o.storeName} · ${o.paymentMethod}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
-              const SizedBox(height: 8),
-              Text(formatINR(o.totalAmount), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  if (isQuickOrder)
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: DZoneTheme.emerald,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        minimumSize: const Size(0, 34),
+                  const SizedBox(height: 6),
+                  Text(o.productTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 3),
+                  Text('${o.size} × ${o.quantity} · ${o.storeName} · ${o.paymentMethod}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(formatINR(o.totalAmount), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      const Text('Tap for full details ›', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (isQuickOrder)
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: DZoneTheme.emerald,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            minimumSize: const Size(0, 34),
+                          ),
+                          onPressed: () => _openLiveTrackSheet(o),
+                          icon: const Icon(Icons.map_rounded, size: 15),
+                          label: const Text('Live Map Track', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        )
+                      else
+                        OutlinedButton.icon(
+                          onPressed: () => _openLiveTrackSheet(o),
+                          icon: const Icon(Icons.map_outlined, size: 15),
+                          label: const Text('Track Live', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: openDetails,
+                        icon: const Icon(Icons.receipt_long_outlined, size: 15),
+                        label: const Text('Details', style: TextStyle(fontSize: 11.5)),
                       ),
-                      onPressed: () => _openLiveTrackSheet(o),
-                      icon: const Icon(Icons.map_rounded, size: 15),
-                      label: const Text('Live Map Track', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                    )
-                  else
-                    OutlinedButton.icon(
-                      onPressed: () => _openLiveTrackSheet(o),
-                      icon: const Icon(Icons.map_outlined, size: 15),
-                      label: const Text('Track Live', style: TextStyle(fontSize: 11.5)),
-                    ),
-                  if (canReturn)
-                    OutlinedButton.icon(
-                      onPressed: () => _openReturnSheet(o),
-                      icon: const Icon(Icons.assignment_return_outlined, size: 15),
-                      label: const Text('Return', style: TextStyle(fontSize: 11.5)),
-                    ),
-                  if (canReview)
-                    OutlinedButton.icon(
-                      onPressed: () => _openReviewDialog(o),
-                      icon: const Icon(Icons.star_outline_rounded, size: 15),
-                      label: const Text('Review', style: TextStyle(fontSize: 11.5)),
-                    ),
-                  if (canCancel)
-                    TextButton(
-                      onPressed: () => _openCancelDialog(o),
-                      child: const Text('Cancel', style: TextStyle(color: DZoneTheme.crimson, fontSize: 12)),
-                    ),
+                      if (canReturn)
+                        OutlinedButton.icon(
+                          onPressed: () => _openReturnSheet(o),
+                          icon: const Icon(Icons.assignment_return_outlined, size: 15),
+                          label: const Text('Return', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      if (canReview)
+                        OutlinedButton.icon(
+                          onPressed: () => _openReviewDialog(o),
+                          icon: const Icon(Icons.star_outline_rounded, size: 15),
+                          label: const Text('Review', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      if (canCancel)
+                        TextButton(
+                          onPressed: () => _openCancelDialog(o),
+                          child: const Text('Cancel', style: TextStyle(color: DZoneTheme.crimson, fontSize: 12)),
+                        ),
+                    ],
+                  ),
                 ],
               ),
-            ],
+            ),
           ),
         );
       },

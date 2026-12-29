@@ -494,6 +494,14 @@ class _BagScreenState extends State<BagScreen> {
       }
     }
 
+    var selectedCardId = s.savedCards.isNotEmpty
+        ? (s.savedCards.firstWhere((c) => c.isDefault, orElse: () => s.savedCards.first)).cardId
+        : '';
+    final newCardNumCtrl = TextEditingController();
+    final newCardHolderCtrl = TextEditingController(text: nameCtrl.text);
+    final newCardMonthCtrl = TextEditingController(text: '12');
+    final newCardYearCtrl = TextEditingController(text: '2029');
+
     const slots = [
       'Today · 6 PM – 9 PM',
       'Tomorrow · 7 AM – 10 AM',
@@ -525,10 +533,19 @@ class _BagScreenState extends State<BagScreen> {
             };
             cityCtrl.addListener(onAddrChanged!);
             pinCtrl.addListener(onAddrChanged!);
+            addrCtrl.addListener(() {
+              if (ctx.mounted) setSheet(() {});
+            });
             WidgetsBinding.instance.addPostFrameCallback((_) {
               verifyQuickWithServer(setSheet, ctx);
             });
           }
+
+          final qAddr = addrCtrl.text.trim().toLowerCase();
+          final addrSuggestions = s.savedAddresses.where((a) {
+            if (qAddr.isEmpty) return true;
+            return '${a.label} ${a.addressLine} ${a.city} ${a.postalCode}'.toLowerCase().contains(qAddr);
+          }).toList();
 
           return Padding(
             padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
@@ -550,6 +567,42 @@ class _BagScreenState extends State<BagScreen> {
                       ),
                       child: Text(formError!, style: const TextStyle(color: DZoneTheme.crimson, fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
+                  if (s.savedAddresses.isNotEmpty) ...[
+                    const Text(
+                      'SAVED ADDRESSES (TAP TO FILL)',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: DZoneTheme.muted, letterSpacing: 0.5),
+                    ),
+                    const SizedBox(height: 5),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: addrSuggestions.take(5).map((a) {
+                          final matched = addrCtrl.text.trim() == a.addressLine && pinCtrl.text.trim() == a.postalCode;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ActionChip(
+                              backgroundColor: matched ? const Color(0xFFECFDF5) : const Color(0xFFFAF9F7),
+                              side: BorderSide(color: matched ? DZoneTheme.emerald : DZoneTheme.border),
+                              avatar: Icon(Icons.location_on_outlined, size: 14, color: matched ? DZoneTheme.emerald : DZoneTheme.crimson),
+                              label: Text(
+                                '${a.label} · ${a.city}${a.postalCode.isNotEmpty ? " ${a.postalCode}" : ""}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                              ),
+                              onPressed: () {
+                                if (a.recipientName.isNotEmpty) nameCtrl.text = a.recipientName;
+                                if (a.phone.isNotEmpty) phoneCtrl.text = a.phone;
+                                addrCtrl.text = a.addressLine;
+                                cityCtrl.text = a.city;
+                                pinCtrl.text = a.postalCode;
+                                verifyQuickWithServer(setSheet, ctx);
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name *')),
                   const SizedBox(height: 8),
                   TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone Number *')),
@@ -657,6 +710,93 @@ class _BagScreenState extends State<BagScreen> {
                     selected: {payMethod},
                     onSelectionChanged: (sel) => setSheet(() => payMethod = sel.first),
                   ),
+                  if (payMethod == 'CARD') ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF9F7),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: DZoneTheme.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Saved Bank Cards (masked only · never saves CVV)',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                          if (s.savedCards.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                ...s.savedCards.map((c) {
+                                  final sel = selectedCardId == c.cardId;
+                                  return ChoiceChip(
+                                    selected: sel,
+                                    label: Text(
+                                      '${c.brand} ••${c.last4} (${c.expiryFormatted})',
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700),
+                                    ),
+                                    onSelected: (_) => setSheet(() {
+                                      selectedCardId = sel ? '' : c.cardId;
+                                      newCardNumCtrl.clear();
+                                    }),
+                                  );
+                                }),
+                                ChoiceChip(
+                                  selected: selectedCardId.isEmpty,
+                                  label: const Text('+ New Card', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+                                  onSelected: (_) => setSheet(() => selectedCardId = ''),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (selectedCardId.isEmpty || s.savedCards.isEmpty) ...[
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: newCardNumCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Card Number (only brand & last 4 saved)',
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: TextField(
+                                    controller: newCardHolderCtrl,
+                                    decoration: const InputDecoration(labelText: 'Holder Name', isDense: true),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: TextField(
+                                    controller: newCardMonthCtrl,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(labelText: 'MM', isDense: true),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: TextField(
+                                    controller: newCardYearCtrl,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(labelText: 'YYYY', isDense: true),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   Text(
                     payMethod == 'COD'
@@ -712,6 +852,8 @@ class _BagScreenState extends State<BagScreen> {
                                   return;
                                 }
                               }
+                              final newLast4 = extractCardLast4(newCardNumCtrl.text);
+                              final newBrand = detectCardBrand(newCardNumCtrl.text);
                               final placed = await s.placeOrder(
                                 name: nameCtrl.text.trim(),
                                 phone: phoneCtrl.text.trim(),
@@ -725,6 +867,12 @@ class _BagScreenState extends State<BagScreen> {
                                 deliverySlot: speedMode == 'scheduled' ? slot : null,
                                 dropLat: useGpsDrop ? s.location.lat : null,
                                 dropLng: useGpsDrop ? s.location.lng : null,
+                                savedCardId: payMethod == 'CARD' && selectedCardId.isNotEmpty ? selectedCardId : null,
+                                cardBrand: payMethod == 'CARD' && selectedCardId.isEmpty && newLast4.length == 4 ? newBrand : null,
+                                cardLast4: payMethod == 'CARD' && selectedCardId.isEmpty && newLast4.length == 4 ? newLast4 : null,
+                                cardHolder: payMethod == 'CARD' && selectedCardId.isEmpty && newLast4.length == 4 ? newCardHolderCtrl.text.trim() : null,
+                                cardExpiryMonth: payMethod == 'CARD' && selectedCardId.isEmpty && newLast4.length == 4 ? (int.tryParse(newCardMonthCtrl.text.trim()) ?? 12) : null,
+                                cardExpiryYear: payMethod == 'CARD' && selectedCardId.isEmpty && newLast4.length == 4 ? (int.tryParse(newCardYearCtrl.text.trim()) ?? 2029) : null,
                               );
                               final firstOrder = placed.isNotEmpty ? placed.first : null;
                               final placedQuick = speedMode == 'quick';
@@ -796,6 +944,10 @@ class _BagScreenState extends State<BagScreen> {
       addrCtrl.dispose();
       cityCtrl.dispose();
       pinCtrl.dispose();
+      newCardNumCtrl.dispose();
+      newCardHolderCtrl.dispose();
+      newCardMonthCtrl.dispose();
+      newCardYearCtrl.dispose();
     });
   }
 }

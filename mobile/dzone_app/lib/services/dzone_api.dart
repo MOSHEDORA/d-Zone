@@ -578,6 +578,12 @@ class DZoneApi {
     String? deliverySlot,
     double? dropLat,
     double? dropLng,
+    String? savedCardId,
+    String? cardBrand,
+    String? cardLast4,
+    String? cardHolder,
+    int? cardExpiryMonth,
+    int? cardExpiryYear,
   }) async {
     final data = _asMap(await _post('/api/store/orders/checkout', {
       'buyerName': buyerName.trim(),
@@ -592,8 +598,65 @@ class DZoneApi {
       if (deliverySlot != null && deliverySlot.trim().isNotEmpty) 'deliverySlot': deliverySlot.trim(),
       if (dropLat != null && dropLat != 0) 'dropLat': dropLat,
       if (dropLng != null && dropLng != 0) 'dropLng': dropLng,
+      if (savedCardId != null && savedCardId.isNotEmpty) 'savedCardId': savedCardId,
+      if (cardLast4 != null && cardLast4.length == 4) ...{
+        'cardBrand': cardBrand ?? 'Card',
+        'cardLast4': cardLast4,
+        if (cardHolder != null && cardHolder.trim().isNotEmpty) 'cardHolder': cardHolder.trim(),
+        if (cardExpiryMonth != null) 'cardExpiryMonth': cardExpiryMonth,
+        if (cardExpiryYear != null) 'cardExpiryYear': cardExpiryYear,
+      },
     }));
     return _asList(data['orders'], OrderRecord.fromJson);
+  }
+
+  // ==================== MY ADDRESSES, CARDS & RECOMMENDATIONS ====================
+
+  Future<List<SavedAddress>> fetchSavedAddresses() async {
+    final data = await _get('/api/store/addresses');
+    return _asList(data, SavedAddress.fromJson);
+  }
+
+  Future<SavedAddress> saveAddress(Map<String, dynamic> payload, {String? addressId}) async {
+    final data = addressId != null && addressId.isNotEmpty
+        ? _asMap(await _put('/api/store/addresses/${Uri.encodeComponent(addressId)}', payload))
+        : _asMap(await _post('/api/store/addresses', payload));
+    return SavedAddress.fromJson(data);
+  }
+
+  Future<void> deleteSavedAddress(String addressId) async {
+    await _delete('/api/store/addresses/${Uri.encodeComponent(addressId)}');
+  }
+
+  Future<List<SavedCard>> fetchSavedCards() async {
+    final data = await _get('/api/store/cards');
+    return _asList(data, SavedCard.fromJson);
+  }
+
+  Future<SavedCard> saveCard(Map<String, dynamic> payload, {String? cardId}) async {
+    final data = cardId != null && cardId.isNotEmpty
+        ? _asMap(await _put('/api/store/cards/${Uri.encodeComponent(cardId)}', payload))
+        : _asMap(await _post('/api/store/cards', payload));
+    return SavedCard.fromJson(data);
+  }
+
+  Future<void> deleteSavedCard(String cardId) async {
+    await _delete('/api/store/cards/${Uri.encodeComponent(cardId)}');
+  }
+
+  Future<void> recordProductView(String productId) async {
+    await _post('/api/store/product-views', {'productId': productId});
+  }
+
+  Future<ProductRecommendations> fetchRecommendations({
+    String productId = '',
+    int limit = 8,
+  }) async {
+    final data = _asMap(await _get('/api/store/recommendations', query: {
+      if (productId.isNotEmpty) 'productId': productId,
+      'limit': limit.toString(),
+    }));
+    return ProductRecommendations.fromJson(data);
   }
 
   Future<OrderRecord> updateOrderStatus({

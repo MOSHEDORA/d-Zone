@@ -2331,12 +2331,15 @@ function DivineFashionsApp() {
         <>
           <ProductDetailModal
             product={selectedProduct}
+            allProducts={Object.values(productsById)}
+            isSignedIn={Boolean(uid)}
             isWishlisted={
               selectedProduct
                 ? wishlistItems.some((w) => w.productId === selectedProduct.productId)
                 : false
             }
             onClose={() => setSelectedProduct(null)}
+            onSelectProduct={(prod) => setSelectedProduct(prod)}
             onAddToBag={handleAddToBag}
             onBuyNow={handleBuyNow}
             onToggleWishlist={handleToggleWishlist}

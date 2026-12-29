@@ -714,6 +714,90 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                     ),
                   ),
                 ),
+              if (s.recommendedProducts.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.auto_awesome_rounded, size: 17, color: palette.accent),
+                            const SizedBox(width: 6),
+                            const Expanded(
+                              child: Text(
+                                'Recommended for You',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: DZoneTheme.ink),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (s.recommendationReason.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2, bottom: 10),
+                            child: Text(
+                              s.recommendationReason,
+                              style: const TextStyle(fontSize: 11.5, color: DZoneTheme.muted, fontWeight: FontWeight.w600),
+                            ),
+                          )
+                        else
+                          const SizedBox(height: 10),
+                        SizedBox(
+                          height: 186,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: s.recommendedProducts.length,
+                            separatorBuilder: (_, __) => const SizedBox(width: 10),
+                            itemBuilder: (_, idx) {
+                              final rec = s.recommendedProducts[idx];
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => _openProductSheet(rec, palette),
+                                child: Container(
+                                  width: 136,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: DZoneTheme.border),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      SizedBox(
+                                        height: 104,
+                                        width: double.infinity,
+                                        child: DZoneImage(
+                                          imageUrl: rec.imageUrl,
+                                          baseUrl: s.api.baseUrl,
+                                          width: 136,
+                                          height: 104,
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.all(8),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(rec.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                                            Text(rec.brand.isNotEmpty ? rec.brand : rec.category, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: DZoneTheme.muted)),
+                                            const SizedBox(height: 3),
+                                            Text(formatINR(rec.price), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -728,7 +812,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     final gallery = p.galleryImages;
     final sellerScore = widget.store.sellerScores[p.sellerId];
     List<CustomerReview>? reviews;
+    List<Product> similarProducts = widget.store.computeSimilarProducts(seed: p, limit: 6).products;
     bool loadedReviews = false;
+
+    widget.store.recordProductView(p);
 
     showModalBottomSheet<void>(
       context: context,
@@ -744,6 +831,13 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             widget.store.api.fetchReviews(productId: p.productId).then((r) {
               if (ctx.mounted) setSheetState(() => reviews = r);
             }).catchError((_) {});
+            if (widget.store.isSignedIn) {
+              widget.store.api.fetchRecommendations(productId: p.productId, limit: 6).then((rec) {
+                if (ctx.mounted && rec.products.isNotEmpty) {
+                  setSheetState(() => similarProducts = rec.products);
+                }
+              }).catchError((_) {});
+            }
           }
           final isNear = widget.store.isProductNearBuyer(p);
           final sizeAvail = p.availableStockForSize(selectedSize);
@@ -1029,6 +1123,66 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                       ),
                     ],
                   ),
+                  if (similarProducts.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const Divider(),
+                    const Text('Similar Products You May Like', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 170,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: similarProducts.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          final sim = similarProducts[idx];
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _openProductSheet(sim, palette);
+                            },
+                            child: Container(
+                              width: 124,
+                              decoration: BoxDecoration(
+                                color: DZoneTheme.cream,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: DZoneTheme.border),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    height: 92,
+                                    width: double.infinity,
+                                    child: DZoneImage(
+                                      imageUrl: sim.imageUrl,
+                                      baseUrl: widget.store.api.baseUrl,
+                                      width: 124,
+                                      height: 92,
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(sim.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                                        Text(sim.brand.isNotEmpty ? sim.brand : sim.category, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: DZoneTheme.muted)),
+                                        const SizedBox(height: 2),
+                                        Text(formatINR(sim.price), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                   if (reviews != null && reviews!.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     const Divider(),

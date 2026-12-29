@@ -824,6 +824,11 @@ class OrderRecord {
   final String size;
   final int quantity;
   final double totalAmount;
+  final double unitPrice;
+  final String couponCode;
+  final double couponDiscount;
+  final int loyaltyPointsRedeemed;
+  final int loyaltyPointsEarned;
   final String status;
   final String paymentMethod;
   final String shippingAddress;
@@ -831,6 +836,7 @@ class OrderRecord {
   final String shippingPostalCode;
   final String trackingCode;
   final String deliverySpeedMode;
+  final String deliverySlot;
   final bool sameDayDelivery;
   final String deliverySla;
   final String createdAt;
@@ -849,6 +855,11 @@ class OrderRecord {
     required this.size,
     required this.quantity,
     required this.totalAmount,
+    this.unitPrice = 0,
+    this.couponCode = '',
+    this.couponDiscount = 0,
+    this.loyaltyPointsRedeemed = 0,
+    this.loyaltyPointsEarned = 0,
     required this.status,
     required this.paymentMethod,
     this.shippingAddress = '',
@@ -856,6 +867,7 @@ class OrderRecord {
     required this.shippingPostalCode,
     this.trackingCode = '',
     this.deliverySpeedMode = 'normal',
+    this.deliverySlot = '',
     this.sameDayDelivery = false,
     this.deliverySla = '',
     required this.createdAt,
@@ -875,6 +887,11 @@ class OrderRecord {
         size: toStrVal(j['size'], 'Standard'),
         quantity: toIntVal(j['quantity'], 1),
         totalAmount: toDoubleVal(j['totalAmount']),
+        unitPrice: toDoubleVal(j['unitPrice']),
+        couponCode: toStrVal(j['couponCode']),
+        couponDiscount: toDoubleVal(j['couponDiscount']),
+        loyaltyPointsRedeemed: toIntVal(j['loyaltyPointsRedeemed']),
+        loyaltyPointsEarned: toIntVal(j['loyaltyPointsEarned']),
         status: toStrVal(j['status'], 'placed'),
         paymentMethod: toStrVal(j['paymentMethod'], 'COD'),
         shippingAddress: toStrVal(j['shippingAddress']),
@@ -882,6 +899,7 @@ class OrderRecord {
         shippingPostalCode: toStrVal(j['shippingPostalCode']),
         trackingCode: toStrVal(j['trackingCode']),
         deliverySpeedMode: toStrVal(j['deliverySpeedMode'], 'normal'),
+        deliverySlot: toStrVal(j['deliverySlot']),
         sameDayDelivery: toBoolVal(j['sameDayDelivery']),
         deliverySla: toStrVal(j['deliverySla']),
         createdAt: toStrVal(j['createdAt']),
@@ -1036,11 +1054,17 @@ class OrderTrackingInfo {
   final String stage;
   final String statusHeadline;
   final String currentLocationLabel;
+  final String pendingWithRole;
+  final String pendingWithName;
+  final String pendingWithContact;
+  final String pendingWithAction;
   final String deliverySpeedMode;
   final String deliverySla;
   final bool sameDayDelivery;
   final String productTitle;
   final String storeName;
+  final String buyerName;
+  final String shippingAddress;
   final String pickupCity;
   final String shippingCity;
   final String shippingPostalCode;
@@ -1076,11 +1100,17 @@ class OrderTrackingInfo {
     required this.stage,
     this.statusHeadline = '',
     this.currentLocationLabel = '',
+    this.pendingWithRole = '',
+    this.pendingWithName = '',
+    this.pendingWithContact = '',
+    this.pendingWithAction = '',
     this.deliverySpeedMode = 'normal',
     this.deliverySla = '',
     this.sameDayDelivery = false,
     this.productTitle = '',
     this.storeName = '',
+    this.buyerName = '',
+    this.shippingAddress = '',
     this.pickupCity = '',
     this.shippingCity = '',
     this.shippingPostalCode = '',
@@ -1117,11 +1147,17 @@ class OrderTrackingInfo {
         stage: toStrVal(j['stage'], 'placed'),
         statusHeadline: toStrVal(j['statusHeadline']),
         currentLocationLabel: toStrVal(j['currentLocationLabel']),
+        pendingWithRole: toStrVal(j['pendingWithRole']),
+        pendingWithName: toStrVal(j['pendingWithName']),
+        pendingWithContact: toStrVal(j['pendingWithContact']),
+        pendingWithAction: toStrVal(j['pendingWithAction']),
         deliverySpeedMode: toStrVal(j['deliverySpeedMode'], 'normal'),
         deliverySla: toStrVal(j['deliverySla']),
         sameDayDelivery: toBoolVal(j['sameDayDelivery']),
         productTitle: toStrVal(j['productTitle']),
         storeName: toStrVal(j['storeName']),
+        buyerName: toStrVal(j['buyerName']),
+        shippingAddress: toStrVal(j['shippingAddress']),
         pickupCity: toStrVal(j['pickupCity']),
         shippingCity: toStrVal(j['shippingCity']),
         shippingPostalCode: toStrVal(j['shippingPostalCode']),
@@ -1148,6 +1184,146 @@ class OrderTrackingInfo {
         remainingWaypoints: _parseCoordList(j['remainingWaypoints']),
         gpsTrail: _parseCoordList(j['gpsTrail']),
         lastUpdatedAt: toStrVal(j['lastLocationUpdatedAt']),
+      );
+}
+
+String detectCardBrand(String rawNumber) {
+  final d = rawNumber.replaceAll(RegExp(r'\D'), '');
+  if (d.startsWith('4')) return 'Visa';
+  if (RegExp(r'^(5[1-5]|2[2-7])').hasMatch(d)) return 'Mastercard';
+  if (RegExp(r'^(34|37)').hasMatch(d)) return 'Amex';
+  if (RegExp(r'^(60|65|81|82|508)').hasMatch(d)) return 'RuPay';
+  return 'Card';
+}
+
+String extractCardLast4(String rawNumber) {
+  final d = rawNumber.replaceAll(RegExp(r'\D'), '');
+  return d.length >= 4 ? d.substring(d.length - 4) : '';
+}
+
+class SavedAddress {
+  final String addressId;
+  final String label;
+  final String recipientName;
+  final String phone;
+  final String addressLine;
+  final String city;
+  final String postalCode;
+  final bool isDefault;
+  final String lastUsedAt;
+
+  const SavedAddress({
+    required this.addressId,
+    this.label = 'Home',
+    this.recipientName = '',
+    this.phone = '',
+    required this.addressLine,
+    required this.city,
+    this.postalCode = '',
+    this.isDefault = false,
+    this.lastUsedAt = '',
+  });
+
+  String get formattedSummary => [addressLine, city, postalCode].where((e) => e.trim().isNotEmpty).join(', ');
+
+  Map<String, dynamic> toJson() => {
+        'addressId': addressId,
+        'label': label,
+        'recipientName': recipientName,
+        'phone': phone,
+        'addressLine': addressLine,
+        'city': city,
+        'postalCode': postalCode,
+        'isDefault': isDefault,
+        'lastUsedAt': lastUsedAt,
+      };
+
+  factory SavedAddress.fromJson(Map<String, dynamic> j) => SavedAddress(
+        addressId: toStrVal(j['addressId']),
+        label: toStrVal(j['label'], 'Home'),
+        recipientName: toStrVal(j['recipientName']),
+        phone: toStrVal(j['phone']),
+        addressLine: toStrVal(j['addressLine']),
+        city: toStrVal(j['city']),
+        postalCode: toStrVal(j['postalCode']),
+        isDefault: toBoolVal(j['isDefault'], toBoolVal(j['default'])),
+        lastUsedAt: toStrVal(j['lastUsedAt'], toStrVal(j['updatedAt'])),
+      );
+}
+
+/// Masked bank card metadata ONLY (brand, last 4 digits, expiry, cardholder name).
+/// Full card numbers and CVV are NEVER stored.
+class SavedCard {
+  final String cardId;
+  final String label;
+  final String cardholderName;
+  final String brand;
+  final String last4;
+  final int expiryMonth;
+  final int expiryYear;
+  final bool isDefault;
+  final String lastUsedAt;
+
+  const SavedCard({
+    required this.cardId,
+    this.label = '',
+    this.cardholderName = '',
+    this.brand = 'Card',
+    required this.last4,
+    this.expiryMonth = 12,
+    this.expiryYear = 2029,
+    this.isDefault = false,
+    this.lastUsedAt = '',
+  });
+
+  String get maskedNumber => '•••• •••• •••• $last4';
+  String get expiryFormatted => '${expiryMonth.toString().padLeft(2, '0')}/$expiryYear';
+
+  Map<String, dynamic> toJson() => {
+        'cardId': cardId,
+        'label': label,
+        'cardholderName': cardholderName,
+        'brand': brand,
+        'last4': last4,
+        'expiryMonth': expiryMonth,
+        'expiryYear': expiryYear,
+        'isDefault': isDefault,
+        'lastUsedAt': lastUsedAt,
+      };
+
+  factory SavedCard.fromJson(Map<String, dynamic> j) => SavedCard(
+        cardId: toStrVal(j['cardId']),
+        label: toStrVal(j['label']),
+        cardholderName: toStrVal(j['cardholderName']),
+        brand: toStrVal(j['brand'], 'Card'),
+        last4: toStrVal(j['last4']),
+        expiryMonth: toIntVal(j['expiryMonth'], 12),
+        expiryYear: toIntVal(j['expiryYear'], 2029),
+        isDefault: toBoolVal(j['isDefault'], toBoolVal(j['default'])),
+        lastUsedAt: toStrVal(j['lastUsedAt'], toStrVal(j['updatedAt'])),
+      );
+}
+
+class ProductRecommendations {
+  final String source;
+  final String reason;
+  final List<Product> products;
+
+  const ProductRecommendations({
+    this.source = 'popular',
+    this.reason = '',
+    this.products = const [],
+  });
+
+  factory ProductRecommendations.fromJson(Map<String, dynamic> j) => ProductRecommendations(
+        source: toStrVal(j['source'], 'popular'),
+        reason: toStrVal(j['reason']),
+        products: j['products'] is List
+            ? (j['products'] as List)
+                .whereType<Map>()
+                .map((e) => Product.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
+            : const [],
       );
 }
 

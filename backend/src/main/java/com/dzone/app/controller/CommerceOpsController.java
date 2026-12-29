@@ -800,50 +800,103 @@ public class CommerceOpsController {
                 : trackEntity.getShippingCity();
         String statusHeadline;
         String currentLocationLabel;
+        String pendingWithRole;
+        String pendingWithName;
+        String pendingWithContact = "";
+        String pendingWithAction;
+        String storeDisplay = trackEntity.getStoreName() != null && !trackEntity.getStoreName().isBlank()
+                ? trackEntity.getStoreName()
+                : "Seller Store";
+        String riderEmail = trackEntity.getDeliveryBoyEmail() == null ? "" : trackEntity.getDeliveryBoyEmail();
         switch (stage) {
             case "placed" -> {
                 statusHeadline = "Order Placed · With Seller";
                 currentLocationLabel = "With seller in " + pickupCityLabel + " — waiting to confirm";
+                pendingWithRole = "Seller";
+                pendingWithName = storeDisplay + " (" + pickupCityLabel + ")";
+                pendingWithAction = "Confirming your order & starting packing";
             }
             case "confirmed" -> {
                 statusHeadline = "Seller Packing Your Order";
                 currentLocationLabel = "With seller in " + pickupCityLabel + " · Packing package";
+                pendingWithRole = "Seller";
+                pendingWithName = storeDisplay + " (" + pickupCityLabel + ")";
+                pendingWithAction = "Packing your item & marking Ready for Pickup";
             }
             case "packed", "ready_for_pickup" -> {
                 statusHeadline = "Waiting for Delivery Agent Pickup";
                 currentLocationLabel = "Packed with seller in " + pickupCityLabel + " · Waiting for delivery agent to pick up";
+                pendingWithRole = "Delivery Agent";
+                pendingWithName = (trackEntity.getDeliveryBoyName() != null && !trackEntity.getDeliveryBoyName().isBlank())
+                        ? trackEntity.getDeliveryBoyName()
+                        : "Unassigned · Nearby Rider Pool (" + pickupCityLabel + ")";
+                pendingWithContact = riderEmail;
+                pendingWithAction = "Picking up packed parcel from " + storeDisplay;
             }
             case "picked" -> {
                 statusHeadline = "With Delivery Agent · Picked Up";
                 currentLocationLabel = "With " + riderLabel + " · Picked up from seller in " + pickupCityLabel;
+                pendingWithRole = "Delivery Agent";
+                pendingWithName = riderLabel;
+                pendingWithContact = riderEmail;
+                pendingWithAction = "Leaving seller store towards your area";
             }
             case "taken" -> {
                 statusHeadline = "Ready to Deliver · On the Way";
                 currentLocationLabel = "With " + riderLabel + " · Heading to " + dropCityLabel + " (~" + Math.max(1, remEta) + " mins away)";
+                pendingWithRole = "Delivery Agent";
+                pendingWithName = riderLabel;
+                pendingWithContact = riderEmail;
+                pendingWithAction = "Delivering package to your doorstep in " + dropCityLabel;
             }
             case "handed_to_hub" -> {
                 statusHeadline = "At Origin Hub";
                 currentLocationLabel = "With hub team at " + hubLabel + " (" + pickupCityLabel + ")";
+                pendingWithRole = "Logistics Hub";
+                pendingWithName = (trackEntity.getCourierPartner() != null && !trackEntity.getCourierPartner().isBlank()
+                        ? trackEntity.getCourierPartner() + " · " : "") + hubLabel;
+                pendingWithContact = trackEntity.getCourierTrackingId() == null ? "" : trackEntity.getCourierTrackingId();
+                pendingWithAction = "Sorting & dispatching to " + dropCityLabel + " hub";
             }
             case "in_transit_hub" -> {
                 statusHeadline = "In Transit Between Hubs";
                 currentLocationLabel = "Moving from " + hubLabel + " towards " + dropCityLabel + " hub";
+                pendingWithRole = "Courier Transit";
+                pendingWithName = (trackEntity.getCourierPartner() != null && !trackEntity.getCourierPartner().isBlank()
+                        ? trackEntity.getCourierPartner() : "Intercity Courier") + " (" + hubLabel + " → " + dropCityLabel + ")";
+                pendingWithContact = trackEntity.getCourierTrackingId() == null ? "" : trackEntity.getCourierTrackingId();
+                pendingWithAction = "In line-haul transit to destination hub";
             }
             case "at_dest_hub" -> {
                 statusHeadline = "At Destination Hub · Ready to Deliver";
                 currentLocationLabel = "Arrived at " + dropCityLabel + " hub · Waiting for delivery agent";
+                pendingWithRole = "Destination Hub";
+                pendingWithName = dropCityLabel + " Hub";
+                pendingWithContact = trackEntity.getCourierTrackingId() == null ? "" : trackEntity.getCourierTrackingId();
+                pendingWithAction = "Assigning final-mile delivery agent";
             }
             case "hub_out_for_delivery" -> {
                 statusHeadline = "With Delivery Agent · Ready to Deliver";
                 currentLocationLabel = "With " + riderLabel + " · Out for final delivery in " + dropCityLabel;
+                pendingWithRole = "Delivery Agent";
+                pendingWithName = riderLabel;
+                pendingWithContact = riderEmail;
+                pendingWithAction = "Out for doorstep delivery in " + dropCityLabel;
             }
             case "delivered" -> {
                 statusHeadline = "Delivered";
                 currentLocationLabel = "Delivered to " + dropCityLabel;
+                pendingWithRole = "Completed";
+                pendingWithName = trackEntity.getBuyerName() == null || trackEntity.getBuyerName().isBlank()
+                        ? "Customer" : trackEntity.getBuyerName();
+                pendingWithAction = "Order delivered successfully";
             }
             default -> {
                 statusHeadline = stage.replace('_', ' ');
                 currentLocationLabel = "With seller in " + pickupCityLabel;
+                pendingWithRole = "Seller";
+                pendingWithName = storeDisplay + " (" + pickupCityLabel + ")";
+                pendingWithAction = "Processing order";
             }
         }
 
@@ -865,6 +918,10 @@ public class CommerceOpsController {
         out.put("stage", stage);
         out.put("statusHeadline", statusHeadline);
         out.put("currentLocationLabel", currentLocationLabel);
+        out.put("pendingWithRole", pendingWithRole);
+        out.put("pendingWithName", pendingWithName);
+        out.put("pendingWithContact", pendingWithContact);
+        out.put("pendingWithAction", pendingWithAction);
         out.put("deliverySpeedMode", trackEntity.getDeliverySpeedMode());
         out.put("deliveryBoyName", trackEntity.getDeliveryBoyName());
         out.put("deliveryBoyEmail", trackEntity.getDeliveryBoyEmail());

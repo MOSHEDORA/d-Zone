@@ -27,6 +27,17 @@ import {
   type DeliveryPricingQuote,
 } from '../lib/deliveryPricingClient';
 import { classifyProductDeliveryTab } from '../lib/deliveryZone';
+import {
+  extractMaskedCard,
+  fetchSavedAddresses,
+  fetchSavedCards,
+  isAddressDefault,
+  isCardDefault,
+  saveAddress,
+  saveCard,
+  type SavedAddress,
+  type SavedCard,
+} from '../lib/customerPrefsClient';
 import { createGeoBroadcast, detectBrowserGps } from '../lib/geoDispatchClient';
 import {
   attachOrdersToPayment,
@@ -202,6 +213,14 @@ export function CartDrawer({
   const [loyaltyDiscount, setLoyaltyDiscount] = useState(0);
   const [deliverySpeedMode, setDeliverySpeedMode] = useState<'normal' | 'quick' | 'scheduled'>('normal');
   const [deliverySlot, setDeliverySlot] = useState('Standard (2–5 Days)');
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [savedCards, setSavedCards] = useState<SavedCard[]>([]);
+  const [selectedCardId, setSelectedCardId] = useState<string>('');
+  const [newCardNumber, setNewCardNumber] = useState('');
+  const [newCardHolder, setNewCardHolder] = useState('');
+  const [newCardExpMonth, setNewCardExpMonth] = useState('12');
+  const [newCardExpYear, setNewCardExpYear] = useState('2029');
+  const [showAddrSuggestions, setShowAddrSuggestions] = useState(false);
   const profileSeededKeyRef = useRef<string>('');
 
   const groupedCart = useMemo(() => {
@@ -238,6 +257,14 @@ export function CartDrawer({
       void fetchPaymentGatewayConfig().then(setGatewayConfig);
       void fetchPublicServiceRegions().then(setPublicRegions).catch(() => {});
       void fetchStoreCoupons().then(setCoupons).catch(() => {});
+      void fetchSavedAddresses().then(setSavedAddresses).catch(() => {});
+      void fetchSavedCards().then((list) => {
+        setSavedCards(list);
+        if (list.length > 0 && !selectedCardId) {
+          const def = list.find(isCardDefault) || list[0];
+          setSelectedCardId(def.cardId);
+        }
+      }).catch(() => {});
     }
   }, [isOpen, activeSection]);
 
@@ -496,6 +523,8 @@ export function CartDrawer({
 
       setPaymentStageLabel(`Confirming ${activeVerticalMeta.label} Order...`);
       const createdOrders: CreatedOrderSummary[] = [];
+      const maskedNewCard = newCardNumber.trim() ? extractMaskedCard(newCardNumber) : { brand: 'Card', last4: '' };
+      const activeSavedCard = savedCards.find((c) => c.cardId === selectedCardId);
       const orderNumbers = await placeOrdersFromCart({
         buyerId: userId,
         buyerName,
@@ -517,10 +546,37 @@ export function CartDrawer({
             : selectedVertical === 'others'
               ? 'Standard (2–5 Days)'
               : activeVerticalMeta.sla,
+        savedCardId: paymentMethod === 'CARD' && activeSavedCard ? activeSavedCard.cardId : undefined,
+        cardBrand: paymentMethod === 'CARD' && !activeSavedCard && maskedNewCard.last4 ? maskedNewCard.brand : undefined,
+        cardLast4: paymentMethod === 'CARD' && !activeSavedCard && maskedNewCard.last4 ? maskedNewCard.last4 : undefined,
+        cardHolder: paymentMethod === 'CARD' && !activeSavedCard && maskedNewCard.last4 ? (newCardHolder.trim() || buyerName) : undefined,
+        cardExpiryMonth: paymentMethod === 'CARD' && !activeSavedCard && maskedNewCard.last4 ? Number(newCardExpMonth) || 12 : undefined,
+        cardExpiryYear: paymentMethod === 'CARD' && !activeSavedCard && maskedNewCard.last4 ? Number(newCardExpYear) || 2029 : undefined,
         onOrderCreated: (summary) => {
           createdOrders.push(summary);
         },
       });
+      // Save used address & masked card to My Addresses / My Bank Cards
+      void saveAddress({
+        label: 'Home',
+        recipientName: buyerName,
+        phone: buyerPhone,
+        addressLine: shippingAddress,
+        city: shippingCity,
+        postalCode: shippingPostalCode,
+      }).then(() => fetchSavedAddresses().then(setSavedAddresses)).catch(() => {});
+      if (paymentMethod === 'CARD' && !activeSavedCard && maskedNewCard.last4.length === 4) {
+        void saveCard({
+          cardholderName: newCardHolder.trim() || buyerName,
+          brand: maskedNewCard.brand,
+          last4: maskedNewCard.last4,
+          expiryMonth: Number(newCardExpMonth) || 12,
+          expiryYear: Number(newCardExpYear) || 2029,
+        }).then(() => {
+          setNewCardNumber('');
+          return fetchSavedCards().then(setSavedCards);
+        }).catch(() => {});
+      }
 
       if (paymentReceipt) {
         void attachOrdersToPayment(paymentReceipt.paymentId, orderNumbers);
@@ -1133,6 +1189,34 @@ export function CartDrawer({
                         </span>
                       </button>
                     </div>
+                    {savedAddresses.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[10.5px] font-semibold uppercase tracking-wide text-[#6A625A]">
+                          Saved Addresses (tap to fill)
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {savedAddresses.slice(0, 4).map((a) => (
+                            <button
+                              key={a.addressId}
+                              type="button"
+                              onClick={() => {
+                                if (a.recipientName) setBuyerName(a.recipientName);
+                                if (a.phone) setBuyerPhone(a.phone);
+                                setShippingAddress(a.addressLine);
+                                setShippingCity(a.city);
+                                setShippingPostalCode(a.postalCode);
+                                setShowAddrSuggestions(false);
+                                if (buyerGps.hasGps) setBuyerGps({ lat: 0, lng: 0, hasGps: false });
+                              }}
+                              className="px-2.5 py-1 text-[11px] bg-[#FAF9F7] border border-[#DCD5CA] hover:border-[#171514] text-left cursor-pointer"
+                            >
+                              <span className="font-semibold text-[#171514]">{a.label}</span>
+                              <span className="text-[#6A625A]"> · {a.city} {a.postalCode}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div>
                       <label className="block text-xs text-[#4A453F] mb-1">Recipient Name</label>
                       <input
@@ -1156,17 +1240,58 @@ export function CartDrawer({
                         className="w-full min-h-[44px] px-3 py-2 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                       />
                     </div>
-                    <div>
+                    <div className="relative">
                       <label className="block text-xs text-[#4A453F] mb-1">Street Address</label>
                       <input
                         type="text"
                         required
                         maxLength={200}
                         value={shippingAddress}
-                        onChange={(e) => setShippingAddress(e.target.value)}
+                        onFocus={() => setShowAddrSuggestions(true)}
+                        onBlur={() => setTimeout(() => setShowAddrSuggestions(false), 180)}
+                        onChange={(e) => {
+                          setShippingAddress(e.target.value);
+                          setShowAddrSuggestions(true);
+                        }}
                         placeholder="Flat / Street / Area"
                         className="w-full min-h-[44px] px-3 py-2 text-sm border border-[#DCD5CA] focus:border-[#171514] focus:outline-none"
                       />
+                      {showAddrSuggestions && savedAddresses.length > 0 && (() => {
+                        const q = shippingAddress.trim().toLowerCase();
+                        const matches = savedAddresses.filter((a) =>
+                          !q ||
+                          `${a.label} ${a.addressLine} ${a.city} ${a.postalCode}`
+                            .toLowerCase()
+                            .includes(q)
+                        );
+                        if (matches.length === 0) return null;
+                        return (
+                          <div className="absolute left-0 right-0 top-full z-20 bg-white border border-[#DCD5CA] shadow-lg max-h-44 overflow-y-auto">
+                            {matches.map((a) => (
+                              <button
+                                key={a.addressId}
+                                type="button"
+                                onMouseDown={() => {
+                                  if (a.recipientName) setBuyerName(a.recipientName);
+                                  if (a.phone) setBuyerPhone(a.phone);
+                                  setShippingAddress(a.addressLine);
+                                  setShippingCity(a.city);
+                                  setShippingPostalCode(a.postalCode);
+                                  setShowAddrSuggestions(false);
+                                }}
+                                className="w-full px-3 py-2 text-left text-xs hover:bg-[#FAF9F7] border-b border-[#F3F0EA] last:border-b-0 cursor-pointer"
+                              >
+                                <p className="font-semibold text-[#171514]">
+                                  {a.label}{isAddressDefault(a) ? ' · Default' : ''}
+                                </p>
+                                <p className="text-[#6A625A] truncate">
+                                  {a.addressLine}, {a.city} {a.postalCode}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
@@ -1335,6 +1460,90 @@ export function CartDrawer({
                           </motion.button>
                         ))}
                       </div>
+                      {paymentMethod === 'CARD' && (
+                        <div className="mt-3 p-3 bg-[#FAF9F7] border border-[#E7E3DC] space-y-2.5">
+                          <p className="text-[11px] font-semibold text-[#171514]">
+                            Saved Bank Cards (masked only · never stores CVV or full number)
+                          </p>
+                          {savedCards.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {savedCards.map((c) => {
+                                const active = selectedCardId === c.cardId;
+                                return (
+                                  <button
+                                    key={c.cardId}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedCardId(active ? '' : c.cardId);
+                                      setNewCardNumber('');
+                                    }}
+                                    className={`px-2.5 py-1.5 text-[11px] border cursor-pointer text-left ${
+                                      active
+                                        ? 'border-[#171514] bg-[#171514] text-white'
+                                        : 'border-[#DCD5CA] bg-white text-[#171514]'
+                                    }`}
+                                  >
+                                    <span className="font-semibold">{c.brand} •••• {c.last4}</span>
+                                    <span className="opacity-75 ml-1">
+                                      {String(c.expiryMonth).padStart(2, '0')}/{c.expiryYear}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedCardId('')}
+                                className={`px-2.5 py-1.5 text-[11px] border cursor-pointer ${
+                                  !selectedCardId
+                                    ? 'border-[#9E1B32] bg-[#FFF1F2] text-[#9E1B32] font-semibold'
+                                    : 'border-[#DCD5CA] bg-white text-[#4A453F]'
+                                }`}
+                              >
+                                + New Card
+                              </button>
+                            </div>
+                          )}
+                          {(!selectedCardId || savedCards.length === 0) && (
+                            <div className="space-y-2 pt-1">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                placeholder="Card Number (only brand & last 4 saved)"
+                                value={newCardNumber}
+                                onChange={(e) => setNewCardNumber(e.target.value.replace(/[^\d\s]/g, '').slice(0, 23))}
+                                className="w-full min-h-[38px] px-2.5 text-xs font-mono bg-white border border-[#DCD5CA]"
+                              />
+                              <div className="grid grid-cols-3 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Holder Name"
+                                  value={newCardHolder}
+                                  onChange={(e) => setNewCardHolder(e.target.value)}
+                                  className="col-span-1 min-h-[38px] px-2 text-xs bg-white border border-[#DCD5CA]"
+                                />
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={12}
+                                  placeholder="MM"
+                                  value={newCardExpMonth}
+                                  onChange={(e) => setNewCardExpMonth(e.target.value)}
+                                  className="min-h-[38px] px-2 text-xs font-mono bg-white border border-[#DCD5CA]"
+                                />
+                                <input
+                                  type="number"
+                                  min={2024}
+                                  max={2099}
+                                  placeholder="YYYY"
+                                  value={newCardExpYear}
+                                  onChange={(e) => setNewCardExpYear(e.target.value)}
+                                  className="min-h-[38px] px-2 text-xs font-mono bg-white border border-[#DCD5CA]"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {(paymentMethod === 'UPI' || paymentMethod === 'CARD') &&
                         gatewayConfig &&
                         !gatewayConfig.configured && (

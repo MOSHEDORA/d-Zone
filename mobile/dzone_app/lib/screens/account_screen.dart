@@ -5,6 +5,8 @@ import '../theme/dzone_theme.dart';
 import 'admin_dashboard_screen.dart';
 import 'dora_agent_sheet.dart';
 import 'employee_portal_screen.dart';
+import 'saved_addresses_screen.dart';
+import 'saved_cards_screen.dart';
 import 'seller_studio_screen.dart';
 import 'service_supplier_screen.dart';
 import 'support_screen.dart';
@@ -702,6 +704,22 @@ class _AccountScreenState extends State<AccountScreen> {
                 subtitle: const Text('Saved items & repeat grocery staples'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _push(WishlistScreen(store: s)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.location_on_outlined, color: DZoneTheme.crimson),
+                title: Text('My Addresses (${s.savedAddresses.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Auto-saved checkout addresses · Edit or set default'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _push(SavedAddressesScreen(store: s)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.credit_card_outlined, color: DZoneTheme.ink),
+                title: Text('My Bank Cards (${s.savedCards.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Masked cards only · One-tap checkout suggestions'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _push(SavedCardsScreen(store: s)),
               ),
               const Divider(height: 1),
               ListTile(

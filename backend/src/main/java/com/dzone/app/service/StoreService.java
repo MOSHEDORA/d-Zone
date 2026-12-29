@@ -38,6 +38,8 @@ public class StoreService {
     private final VerticalAppSupportService verticalAppSupportService;
     private final ServiceRegionService serviceRegionService;
     private final AuthHelper authHelper;
+    private final SavedAddressRepository savedAddressRepo;
+    private final SavedCardRepository savedCardRepo;
 
     public StoreService(
             AppUserRepository userRepo,
@@ -60,7 +62,9 @@ public class StoreService {
             VerticalRegistryService verticalRegistryService,
             VerticalAppSupportService verticalAppSupportService,
             ServiceRegionService serviceRegionService,
-            AuthHelper authHelper
+            AuthHelper authHelper,
+            SavedAddressRepository savedAddressRepo,
+            SavedCardRepository savedCardRepo
     ) {
         this.userRepo = userRepo;
         this.cartRepo = cartRepo;
@@ -83,6 +87,8 @@ public class StoreService {
         this.verticalAppSupportService = verticalAppSupportService;
         this.serviceRegionService = serviceRegionService;
         this.authHelper = authHelper;
+        this.savedAddressRepo = savedAddressRepo;
+        this.savedCardRepo = savedCardRepo;
     }
 
     public AppUserEntity getProfile(String uid) {
@@ -919,10 +925,99 @@ public class StoreService {
         List<String> checkedOutIds = cart.stream().map(CartItemEntity::getCartItemId).toList();
         cartRepo.deleteAllById(checkedOutIds);
         checkedOutIds.forEach(verticalAppSupportService::removeCartItemFromAllDedicated);
+        autoSaveCheckoutAddressAndCard(principal.uid(), buyerName, buyerPhone, shippingAddress, shippingCity, shippingPostalCode, paymentMethod, body);
         sse.publish("orders", null);
         sse.publishEvent("products", null, "", "reindex");
         sse.publish("cart", principal.uid());
         return createdSummaries;
+    }
+
+    private void autoSaveCheckoutAddressAndCard(
+            String uid,
+            String buyerName,
+            String buyerPhone,
+            String shippingAddress,
+            String shippingCity,
+            String shippingPostalCode,
+            String paymentMethod,
+            Map<String, Object> body
+    ) {
+        try {
+            if (shippingAddress != null && shippingAddress.trim().length() >= 3 && shippingCity != null && shippingCity.trim().length() >= 2) {
+                List<SavedAddressEntity> existing = savedAddressRepo.findByUserIdOrderByIsDefaultDescLastUsedAtDesc(uid);
+                String normKey = (shippingAddress.trim() + "|" + shippingCity.trim() + "|" + (shippingPostalCode == null ? "" : shippingPostalCode.trim()))
+                        .toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+                SavedAddressEntity addr = existing.stream()
+                        .filter(a -> (a.getAddressLine() + "|" + a.getCity() + "|" + a.getPostalCode())
+                                .toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").equals(normKey))
+                        .findFirst()
+                        .orElse(null);
+                if (addr == null) {
+                    addr = new SavedAddressEntity();
+                    addr.setAddressId("addr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
+                    addr.setUserId(uid);
+                    addr.setLabel(clamp(str(body.getOrDefault("addressLabel", "Home")), 40));
+                    addr.setDefault(existing.isEmpty());
+                }
+                if (buyerName != null && !buyerName.isBlank()) addr.setRecipientName(clamp(buyerName, 120));
+                if (buyerPhone != null && !buyerPhone.isBlank()) addr.setPhone(clamp(buyerPhone, 40));
+                addr.setAddressLine(clamp(shippingAddress.trim(), 400));
+                addr.setCity(clamp(shippingCity.trim(), 100));
+                addr.setPostalCode(clamp(shippingPostalCode == null ? "" : shippingPostalCode.trim(), 20));
+                addr.setLastUsedAt(Instant.now());
+                addr.setUpdatedAt(Instant.now());
+                savedAddressRepo.save(addr);
+            }
+        } catch (Exception ignored) {
+            // Never fail checkout if saving address metadata fails
+        }
+
+        try {
+            if ("CARD".equalsIgnoreCase(paymentMethod)) {
+                String savedCardId = str(body.get("savedCardId")).trim();
+                if (!savedCardId.isBlank()) {
+                    savedCardRepo.findByCardIdAndUserId(savedCardId, uid).ifPresent(c -> {
+                        c.setLastUsedAt(Instant.now());
+                        savedCardRepo.save(c);
+                    });
+                } else {
+                    String last4 = str(body.get("cardLast4")).replaceAll("\\D", "");
+                    if (last4.length() >= 4) {
+                        last4 = last4.substring(last4.length() - 4);
+                        String brand = str(body.get("cardBrand")).trim();
+                        if (brand.isBlank()) brand = "Card";
+                        String holder = str(body.get("cardHolder")).trim();
+                        int expM = intVal(body.get("cardExpiryMonth"), 12);
+                        int expY = intVal(body.get("cardExpiryYear"), 2029);
+                        if (expY >= 0 && expY < 100) expY += 2000;
+                        String finalLast4 = last4;
+                        String finalBrand = clamp(brand, 32);
+                        List<SavedCardEntity> existingCards = savedCardRepo.findByUserIdOrderByIsDefaultDescLastUsedAtDesc(uid);
+                        SavedCardEntity card = existingCards.stream()
+                                .filter(c -> finalLast4.equals(c.getLast4()) && c.getBrand().equalsIgnoreCase(finalBrand))
+                                .findFirst()
+                                .orElse(null);
+                        if (card == null) {
+                            card = new SavedCardEntity();
+                            card.setCardId("card_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14));
+                            card.setUserId(uid);
+                            card.setLabel(finalBrand + " ••" + finalLast4);
+                            card.setDefault(existingCards.isEmpty());
+                        }
+                        if (!holder.isBlank()) card.setCardholderName(clamp(holder, 120));
+                        card.setBrand(finalBrand);
+                        card.setLast4(finalLast4);
+                        card.setExpiryMonth(Math.max(1, Math.min(12, expM)));
+                        card.setExpiryYear(Math.max(2024, Math.min(2099, expY)));
+                        card.setLastUsedAt(Instant.now());
+                        card.setUpdatedAt(Instant.now());
+                        savedCardRepo.save(card);
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Never fail checkout if saving masked card metadata fails
+        }
     }
 
     @Transactional

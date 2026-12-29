@@ -324,6 +324,20 @@ export function LiveOrderTrackModal({ orderRef, onClose }: LiveOrderTrackModalPr
                         {data.currentLocationLabel}
                       </p>
                     )}
+                    {data.pendingWithRole && (
+                      <div className="mt-2 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 bg-white/10 border border-white/20 px-2.5 py-1 text-[11px] text-white">
+                        <span className="font-semibold uppercase tracking-wider text-amber-200">
+                          Pending with {data.pendingWithRole}:
+                        </span>
+                        <span className="font-medium">{data.pendingWithName}</span>
+                        {data.pendingWithAction && (
+                          <span className="text-white/75">· {data.pendingWithAction}</span>
+                        )}
+                        {data.pendingWithContact && (
+                          <span className="font-mono text-white/80">({data.pendingWithContact})</span>
+                        )}
+                      </div>
+                    )}
                     <p className="text-xs text-white/80 mt-0.5 truncate">
                       {data.productTitle} · Distance: {Number(data.remainingDistanceKm || 0).toFixed(1)} km
                       {data.deliverySla ? ` · ${data.deliverySla}` : ''}

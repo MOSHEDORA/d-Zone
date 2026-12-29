@@ -413,6 +413,12 @@ export interface CheckoutInput {
   redeemLoyaltyPoints?: boolean;
   deliverySpeedMode?: 'normal' | 'quick' | 'scheduled';
   deliverySlot?: string;
+  savedCardId?: string;
+  cardBrand?: string;
+  cardLast4?: string;
+  cardHolder?: string;
+  cardExpiryMonth?: number;
+  cardExpiryYear?: number;
   onOrderCreated?: (order: CreatedOrderSummary) => void;
 }
 
@@ -428,6 +434,16 @@ export async function placeOrdersFromCart(input: CheckoutInput): Promise<string[
     ...(input.redeemLoyaltyPoints ? { redeemLoyaltyPoints: true } : {}),
     ...(input.deliverySpeedMode ? { deliverySpeedMode: input.deliverySpeedMode } : {}),
     ...(input.deliverySlot ? { deliverySlot: input.deliverySlot } : {}),
+    ...(input.savedCardId ? { savedCardId: input.savedCardId } : {}),
+    ...(input.cardLast4
+      ? {
+          cardBrand: input.cardBrand || 'Card',
+          cardLast4: input.cardLast4.replace(/\D/g, '').slice(-4),
+          cardHolder: input.cardHolder || '',
+          cardExpiryMonth: input.cardExpiryMonth || 12,
+          cardExpiryYear: input.cardExpiryYear || 2029,
+        }
+      : {}),
   };
 
   let res: { orders: CreatedOrderSummary[]; orderIds: string[] };

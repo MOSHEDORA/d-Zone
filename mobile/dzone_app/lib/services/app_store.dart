@@ -18,6 +18,9 @@ class AppStore extends ChangeNotifier {
   static const String _kCity = 'dzone_loc_city';
   static const String _kArea = 'dzone_loc_area';
   static const String _kPin = 'dzone_loc_pin';
+  static const String _kSavedAddresses = 'dzone_saved_addresses_v1';
+  static const String _kSavedCards = 'dzone_saved_cards_v1';
+  static const String _kRecentViews = 'dzone_recent_views_v1';
 
   final DZoneApi api = DZoneApi();
   Timer? _syncTimer;
@@ -51,6 +54,11 @@ class AppStore extends ChangeNotifier {
   Set<String> wishlistIds = {};
   List<ShoppingListItem> shoppingList = [];
   List<OrderRecord> orders = [];
+  List<SavedAddress> savedAddresses = [];
+  List<SavedCard> savedCards = [];
+  List<String> recentlyViewedIds = [];
+  List<Product> recommendedProducts = [];
+  String recommendationReason = '';
   List<ReturnRequest> buyerReturns = [];
   List<ServiceOffering> serviceOfferings = [];
   List<ServiceProvider> serviceProviders = [];
@@ -111,6 +119,7 @@ class AppStore extends ChangeNotifier {
       } catch (_) {}
     }
     await _loadSavedAccounts(prefs);
+    await _loadLocalPreferences(prefs);
 
     final savedCity = prefs.getString(_kCity) ?? '';
     final savedArea = prefs.getString(_kArea) ?? '';
@@ -216,6 +225,14 @@ class AppStore extends ChangeNotifier {
         serviceSupplierKyc = kycPair.serviceSupplier;
         sellerStore = authed[9] as SellerStore?;
         myServiceProvider = authed[10] as ServiceProvider?;
+
+        await Future.wait([
+          refreshSavedAddresses(notify: false),
+          refreshSavedCards(notify: false),
+          refreshRecommendations(notify: false),
+        ]);
+      } else {
+        await refreshRecommendations(notify: false);
       }
       errorMessage = null;
     } catch (e) {
@@ -811,6 +828,12 @@ class AppStore extends ChangeNotifier {
     String? deliverySlot,
     double? dropLat,
     double? dropLng,
+    String? savedCardId,
+    String? cardBrand,
+    String? cardLast4,
+    String? cardHolder,
+    int? cardExpiryMonth,
+    int? cardExpiryYear,
   }) async {
     final created = await api.checkout(
       buyerName: name,
@@ -825,7 +848,38 @@ class AppStore extends ChangeNotifier {
       deliverySlot: deliverySlot,
       dropLat: dropLat,
       dropLng: dropLng,
+      savedCardId: savedCardId,
+      cardBrand: cardBrand,
+      cardLast4: cardLast4,
+      cardHolder: cardHolder,
+      cardExpiryMonth: cardExpiryMonth,
+      cardExpiryYear: cardExpiryYear,
     );
+    // Always save the used address (and masked card if provided) to My Addresses / My Bank Cards
+    unawaited(
+      saveAddress(
+        label: 'Home',
+        recipientName: name,
+        phone: phone,
+        addressLine: address,
+        city: city,
+        postalCode: postalCode,
+      ).catchError((_) => SavedAddress(addressId: '', addressLine: address, city: city)),
+    );
+    if (paymentMethod.toUpperCase() == 'CARD' &&
+        (savedCardId == null || savedCardId.isEmpty) &&
+        cardLast4 != null &&
+        cardLast4.length == 4) {
+      unawaited(
+        saveCard(
+          brand: cardBrand ?? 'Card',
+          last4: cardLast4,
+          cardholderName: cardHolder ?? name,
+          expiryMonth: cardExpiryMonth ?? 12,
+          expiryYear: cardExpiryYear ?? 2029,
+        ).catchError((_) => SavedCard(cardId: '', last4: cardLast4)),
+      );
+    }
     // Notify nearby sellers via expanding-radius geo-broadcast (matches web app)
     for (final ord in created) {
       unawaited(
@@ -852,6 +906,7 @@ class AppStore extends ChangeNotifier {
     cart = await api.fetchCart();
     orders = await api.fetchOrders(scope: 'buyer');
     profile = await api.fetchProfile().catchError((_) => profile);
+    unawaited(refreshRecommendations());
     notifyListeners();
     return created;
   }
@@ -929,5 +984,429 @@ class AppStore extends ChangeNotifier {
     if (!isSignedIn) return;
     supportTickets = await api.fetchSupportTickets(scope: 'mine');
     notifyListeners();
+  }
+
+  // ==================== MY ADDRESSES, CARDS & RECOMMENDATIONS ====================
+
+  Future<void> _loadLocalPreferences(SharedPreferences prefs) async {
+    try {
+      final rawAddr = prefs.getString(_kSavedAddresses);
+      if (rawAddr != null && rawAddr.isNotEmpty) {
+        final decoded = jsonDecode(rawAddr);
+        if (decoded is List) {
+          savedAddresses = decoded
+              .whereType<Map>()
+              .map((e) => SavedAddress.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    try {
+      final rawCards = prefs.getString(_kSavedCards);
+      if (rawCards != null && rawCards.isNotEmpty) {
+        final decoded = jsonDecode(rawCards);
+        if (decoded is List) {
+          savedCards = decoded
+              .whereType<Map>()
+              .map((e) => SavedCard.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    try {
+      final rawViews = prefs.getString(_kRecentViews);
+      if (rawViews != null && rawViews.isNotEmpty) {
+        final decoded = jsonDecode(rawViews);
+        if (decoded is List) {
+          recentlyViewedIds = decoded.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistAddresses() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kSavedAddresses,
+      jsonEncode(savedAddresses.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> _persistCards() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _kSavedCards,
+      jsonEncode(savedCards.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> refreshSavedAddresses({bool notify = true}) async {
+    if (isSignedIn) {
+      try {
+        final remote = await api.fetchSavedAddresses();
+        savedAddresses = remote;
+        await _persistAddresses();
+      } catch (_) {
+        // Keep cached local addresses if offline or endpoint not yet deployed
+      }
+    }
+    if (notify) notifyListeners();
+  }
+
+  Future<SavedAddress> saveAddress({
+    String? addressId,
+    required String label,
+    required String recipientName,
+    required String phone,
+    required String addressLine,
+    required String city,
+    required String postalCode,
+    bool? isDefault,
+  }) async {
+    final payload = {
+      'label': label.trim().isEmpty ? 'Home' : label.trim(),
+      'recipientName': recipientName.trim(),
+      'phone': phone.trim(),
+      'addressLine': addressLine.trim(),
+      'city': city.trim(),
+      'postalCode': postalCode.trim(),
+      if (isDefault != null) 'isDefault': isDefault,
+    };
+
+    SavedAddress saved;
+    if (isSignedIn) {
+      try {
+        final useId = (addressId != null && !addressId.startsWith('addr_local_')) ? addressId : null;
+        saved = await api.saveAddress(payload, addressId: useId);
+        await refreshSavedAddresses(notify: true);
+        return saved;
+      } catch (_) {
+        // Fall back to local cache so UI still works offline / pre-redeploy
+      }
+    }
+
+    final normKey = '${addressLine.trim()}|${city.trim()}|${postalCode.trim()}'.toLowerCase();
+    final existingIdx = addressId != null
+        ? savedAddresses.indexWhere((a) => a.addressId == addressId)
+        : savedAddresses.indexWhere(
+            (a) => '${a.addressLine.trim()}|${a.city.trim()}|${a.postalCode.trim()}'.toLowerCase() == normKey,
+          );
+    final makeDefault = isDefault ?? (savedAddresses.isEmpty && existingIdx < 0);
+    final id = existingIdx >= 0
+        ? savedAddresses[existingIdx].addressId
+        : (addressId ?? 'addr_local_${DateTime.now().millisecondsSinceEpoch}');
+    saved = SavedAddress(
+      addressId: id,
+      label: payload['label'].toString(),
+      recipientName: payload['recipientName'].toString(),
+      phone: payload['phone'].toString(),
+      addressLine: payload['addressLine'].toString(),
+      city: payload['city'].toString(),
+      postalCode: payload['postalCode'].toString(),
+      isDefault: makeDefault || (existingIdx >= 0 && savedAddresses[existingIdx].isDefault && isDefault != false),
+      lastUsedAt: DateTime.now().toIso8601String(),
+    );
+    savedAddresses = [
+      saved,
+      ...savedAddresses
+          .where((a) => a.addressId != id)
+          .map((a) => makeDefault
+              ? SavedAddress(
+                  addressId: a.addressId,
+                  label: a.label,
+                  recipientName: a.recipientName,
+                  phone: a.phone,
+                  addressLine: a.addressLine,
+                  city: a.city,
+                  postalCode: a.postalCode,
+                  isDefault: false,
+                  lastUsedAt: a.lastUsedAt,
+                )
+              : a),
+    ];
+    await _persistAddresses();
+    notifyListeners();
+    return saved;
+  }
+
+  Future<void> deleteSavedAddress(String addressId) async {
+    if (isSignedIn && !addressId.startsWith('addr_local_')) {
+      try {
+        await api.deleteSavedAddress(addressId);
+      } catch (_) {}
+    }
+    savedAddresses = savedAddresses.where((a) => a.addressId != addressId).toList();
+    if (savedAddresses.isNotEmpty && !savedAddresses.any((a) => a.isDefault)) {
+      final f = savedAddresses.first;
+      savedAddresses[0] = SavedAddress(
+        addressId: f.addressId,
+        label: f.label,
+        recipientName: f.recipientName,
+        phone: f.phone,
+        addressLine: f.addressLine,
+        city: f.city,
+        postalCode: f.postalCode,
+        isDefault: true,
+        lastUsedAt: f.lastUsedAt,
+      );
+    }
+    await _persistAddresses();
+    notifyListeners();
+  }
+
+  Future<void> refreshSavedCards({bool notify = true}) async {
+    if (isSignedIn) {
+      try {
+        final remote = await api.fetchSavedCards();
+        savedCards = remote;
+        await _persistCards();
+      } catch (_) {}
+    }
+    if (notify) notifyListeners();
+  }
+
+  Future<SavedCard> saveCard({
+    String? cardId,
+    String? label,
+    required String cardholderName,
+    required String brand,
+    required String last4,
+    required int expiryMonth,
+    required int expiryYear,
+    bool? isDefault,
+  }) async {
+    final safeLast4 = last4.replaceAll(RegExp(r'\D'), '');
+    final finalLast4 = safeLast4.length >= 4 ? safeLast4.substring(safeLast4.length - 4) : safeLast4;
+    final safeBrand = brand.trim().isEmpty ? 'Card' : brand.trim();
+    final safeLabel = (label != null && label.trim().isNotEmpty) ? label.trim() : '$safeBrand ••$finalLast4';
+    final safeMonth = expiryMonth.clamp(1, 12);
+    final safeYear = expiryYear < 100 ? 2000 + expiryYear : expiryYear;
+
+    final payload = {
+      'label': safeLabel,
+      'cardholderName': cardholderName.trim(),
+      'brand': safeBrand,
+      'last4': finalLast4,
+      'expiryMonth': safeMonth,
+      'expiryYear': safeYear,
+      if (isDefault != null) 'isDefault': isDefault,
+    };
+
+    if (isSignedIn) {
+      try {
+        final useId = (cardId != null && !cardId.startsWith('card_local_')) ? cardId : null;
+        final saved = await api.saveCard(payload, cardId: useId);
+        await refreshSavedCards(notify: true);
+        return saved;
+      } catch (_) {}
+    }
+
+    final existingIdx = cardId != null
+        ? savedCards.indexWhere((c) => c.cardId == cardId)
+        : savedCards.indexWhere((c) => c.last4 == finalLast4 && c.brand.toLowerCase() == safeBrand.toLowerCase());
+    final makeDefault = isDefault ?? (savedCards.isEmpty && existingIdx < 0);
+    final id = existingIdx >= 0
+        ? savedCards[existingIdx].cardId
+        : (cardId ?? 'card_local_${DateTime.now().millisecondsSinceEpoch}');
+    final saved = SavedCard(
+      cardId: id,
+      label: safeLabel,
+      cardholderName: cardholderName.trim(),
+      brand: safeBrand,
+      last4: finalLast4,
+      expiryMonth: safeMonth,
+      expiryYear: safeYear,
+      isDefault: makeDefault || (existingIdx >= 0 && savedCards[existingIdx].isDefault && isDefault != false),
+      lastUsedAt: DateTime.now().toIso8601String(),
+    );
+    savedCards = [
+      saved,
+      ...savedCards
+          .where((c) => c.cardId != id)
+          .map((c) => makeDefault
+              ? SavedCard(
+                  cardId: c.cardId,
+                  label: c.label,
+                  cardholderName: c.cardholderName,
+                  brand: c.brand,
+                  last4: c.last4,
+                  expiryMonth: c.expiryMonth,
+                  expiryYear: c.expiryYear,
+                  isDefault: false,
+                  lastUsedAt: c.lastUsedAt,
+                )
+              : c),
+    ];
+    await _persistCards();
+    notifyListeners();
+    return saved;
+  }
+
+  Future<void> deleteSavedCard(String cardId) async {
+    if (isSignedIn && !cardId.startsWith('card_local_')) {
+      try {
+        await api.deleteSavedCard(cardId);
+      } catch (_) {}
+    }
+    savedCards = savedCards.where((c) => c.cardId != cardId).toList();
+    if (savedCards.isNotEmpty && !savedCards.any((c) => c.isDefault)) {
+      final f = savedCards.first;
+      savedCards[0] = SavedCard(
+        cardId: f.cardId,
+        label: f.label,
+        cardholderName: f.cardholderName,
+        brand: f.brand,
+        last4: f.last4,
+        expiryMonth: f.expiryMonth,
+        expiryYear: f.expiryYear,
+        isDefault: true,
+        lastUsedAt: f.lastUsedAt,
+      );
+    }
+    await _persistCards();
+    notifyListeners();
+  }
+
+  Future<void> recordProductView(Product p) async {
+    recentlyViewedIds = [
+      p.productId,
+      ...recentlyViewedIds.where((id) => id != p.productId),
+    ].take(40).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kRecentViews, jsonEncode(recentlyViewedIds));
+    if (isSignedIn) {
+      unawaited(api.recordProductView(p.productId).catchError((_) {}));
+    }
+    final local = computeSimilarProducts(limit: 8);
+    recommendedProducts = local.products;
+    recommendationReason = local.reason;
+    notifyListeners();
+  }
+
+  ProductRecommendations computeSimilarProducts({Product? seed, int limit = 8}) {
+    final active = products.where((p) => p.status == 'active').toList();
+    if (active.isEmpty) return const ProductRecommendations();
+    final byId = {for (final p in active) p.productId: p};
+    const stopWords = {
+      'the', 'and', 'for', 'with', 'from', 'your', 'new', 'set', 'pack', 'size',
+      'men', 'women', 'kids', 'all', 'one', 'best', 'top', 'buy', 'free', 'cod',
+    };
+
+    Iterable<String> tokenize(String text) => text
+        .toLowerCase()
+        .split(RegExp(r'[^a-z0-9]+'))
+        .where((w) => w.length >= 3 && !stopWords.contains(w));
+
+    final catW = <String, double>{};
+    final subW = <String, double>{};
+    final brandW = <String, double>{};
+    final tokW = <String, double>{};
+    final exclude = <String>{};
+    final prices = <double>[];
+
+    void bump(Map<String, double> m, String key, double w) {
+      final k = key.trim().toLowerCase();
+      if (k.isEmpty) return;
+      m[k] = (m[k] ?? 0) + w;
+    }
+
+    void addProd(Product p, double w) {
+      bump(catW, p.category, w);
+      bump(subW, p.subCategory, w);
+      bump(brandW, p.brand, w);
+      for (final tok in tokenize('${p.title} ${p.subCategory}')) {
+        bump(tokW, tok, w * 0.5);
+      }
+      if (p.price > 0) prices.add(p.price);
+    }
+
+    if (seed != null) {
+      exclude.add(seed.productId);
+      addProd(seed, 5.0);
+    }
+    for (final o in orders.take(15)) {
+      if (seed == null) exclude.add(o.productId);
+      final p = byId[o.productId];
+      if (p != null) {
+        addProd(p, seed == null ? 3.2 : 0.8);
+      } else {
+        for (final tok in tokenize(o.productTitle)) {
+          bump(tokW, tok, seed == null ? 1.5 : 0.4);
+        }
+      }
+    }
+    for (final ci in cart) {
+      if (seed == null) exclude.add(ci.productId);
+      final p = byId[ci.productId];
+      if (p != null) {
+        addProd(p, seed == null ? 2.6 : 0.6);
+      } else {
+        for (final tok in tokenize(ci.title)) {
+          bump(tokW, tok, seed == null ? 1.2 : 0.3);
+        }
+      }
+    }
+    for (final vid in recentlyViewedIds.take(20)) {
+      final p = byId[vid];
+      if (p != null) addProd(p, seed == null ? 1.4 : 0.4);
+    }
+
+    final hasSignal = seed != null || orders.isNotEmpty || cart.isNotEmpty || recentlyViewedIds.isNotEmpty;
+    final avgPrice = prices.isEmpty ? 0.0 : prices.reduce((a, b) => a + b) / prices.length;
+
+    final scored = <(Product, double)>[];
+    for (final p in active) {
+      if (exclude.contains(p.productId)) continue;
+      double score = p.stock > 0 ? 2.0 : 0.0;
+      if (hasSignal) {
+        score += (catW[p.category.toLowerCase()] ?? 0) * 12.0;
+        score += (subW[p.subCategory.toLowerCase()] ?? 0) * 18.0;
+        score += (brandW[p.brand.toLowerCase()] ?? 0) * 9.0;
+        for (final tok in tokenize('${p.title} ${p.subCategory}')) {
+          score += (tokW[tok] ?? 0) * 4.5;
+        }
+        if (avgPrice > 0 && p.price > 0) {
+          final ratio = (p.price - avgPrice).abs() / avgPrice;
+          if (ratio <= 0.35) {
+            score += 8.0;
+          } else if (ratio <= 0.65) {
+            score += 3.5;
+          }
+        }
+      }
+      if (seed != null || !hasSignal || score > 2.0) {
+        scored.add((p, score));
+      }
+    }
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+
+    final parts = <String>[
+      if (orders.isNotEmpty) 'orders',
+      if (cart.isNotEmpty) 'bag',
+      if (recentlyViewedIds.isNotEmpty) 'views',
+    ];
+    return ProductRecommendations(
+      source: seed != null ? 'similar_product' : (parts.isNotEmpty ? 'personalized' : 'popular'),
+      reason: seed != null
+          ? 'Similar to ${seed.title}'
+          : (parts.isNotEmpty ? 'Based on your ${parts.join(', ')}' : 'Popular picks on D-Zone'),
+      products: scored.take(limit).map((e) => e.$1).toList(),
+    );
+  }
+
+  Future<void> refreshRecommendations({bool notify = true}) async {
+    final local = computeSimilarProducts(limit: 8);
+    recommendedProducts = local.products;
+    recommendationReason = local.reason;
+    if (isSignedIn) {
+      try {
+        final remote = await api.fetchRecommendations(limit: 8);
+        if (remote.products.isNotEmpty) {
+          recommendedProducts = remote.products;
+          recommendationReason = remote.reason.isNotEmpty ? remote.reason : local.reason;
+        }
+      } catch (_) {}
+    }
+    if (notify) notifyListeners();
   }
 }

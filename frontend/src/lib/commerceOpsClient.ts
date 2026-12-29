@@ -221,6 +221,10 @@ export interface RealtimeOrderTrackData {
   stage: string;
   statusHeadline?: string;
   currentLocationLabel?: string;
+  pendingWithRole?: string;
+  pendingWithName?: string;
+  pendingWithContact?: string;
+  pendingWithAction?: string;
   deliverySpeedMode?: string;
   deliveryBoyName?: string;
   deliveryBoyEmail?: string;

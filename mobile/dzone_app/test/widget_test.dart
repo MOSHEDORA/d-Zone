@@ -406,4 +406,134 @@ void main() {
     expect(track.waypoints.length, 3);
     expect(track.remainingWaypoints.length, 2);
   });
+
+  test('SavedAddress, SavedCard masking, and OrderTrackingInfo pendingWith fields parse accurately', () {
+    final addr = SavedAddress.fromJson({
+      'addressId': 'addr_1',
+      'label': 'Home',
+      'recipientName': 'Moshe',
+      'phone': '9876543210',
+      'addressLine': '12 Main Road',
+      'city': 'Kakinada',
+      'postalCode': '533406',
+      'isDefault': true,
+    });
+    expect(addr.isDefault, isTrue);
+    expect(addr.formattedSummary, '12 Main Road, Kakinada, 533406');
+
+    expect(detectCardBrand('4111 1111 1111 4242'), 'Visa');
+    expect(detectCardBrand('5500 0000 0000 0004'), 'Mastercard');
+    expect(detectCardBrand('6070 0000 0000 1234'), 'RuPay');
+    expect(extractCardLast4('4111 1111 1111 4242'), '4242');
+
+    final card = SavedCard.fromJson({
+      'cardId': 'card_1',
+      'brand': 'Visa',
+      'last4': '4242',
+      'expiryMonth': 8,
+      'expiryYear': 2029,
+      'isDefault': true,
+    });
+    expect(card.maskedNumber, '•••• •••• •••• 4242');
+    expect(card.expiryFormatted, '08/2029');
+
+    final track = OrderTrackingInfo.fromJson({
+      'orderId': 'ord_9',
+      'orderNumber': 'DZ-999',
+      'stage': 'ready_for_pickup',
+      'pendingWithRole': 'Delivery Agent',
+      'pendingWithName': 'Unassigned · Nearby Rider Pool (Kakinada)',
+      'pendingWithAction': 'Picking up packed parcel from Kakinada Store',
+    });
+    expect(track.pendingWithRole, 'Delivery Agent');
+    expect(track.pendingWithName, contains('Kakinada'));
+    expect(track.pendingWithAction, contains('Picking up'));
+
+    final ord = OrderRecord.fromJson({
+      'orderId': 'ord_10',
+      'orderNumber': 'DZ-1010',
+      'productId': 'p_1',
+      'productTitle': 'Winter Coat',
+      'storeName': 'Demo Store',
+      'size': 'L',
+      'quantity': 2,
+      'unitPrice': 1000,
+      'couponCode': 'SAVE100',
+      'couponDiscount': 100,
+      'loyaltyPointsRedeemed': 50,
+      'loyaltyPointsEarned': 37,
+      'totalAmount': 1850,
+      'status': 'placed',
+      'paymentMethod': 'CARD',
+      'shippingCity': 'Kakinada',
+      'shippingPostalCode': '533406',
+      'createdAt': '2026-12-29T10:00:00Z',
+    });
+    expect(ord.unitPrice, 1000);
+    expect(ord.couponCode, 'SAVE100');
+    expect(ord.couponDiscount, 100);
+    expect(ord.loyaltyPointsRedeemed, 50);
+    expect(ord.loyaltyPointsEarned, 37);
+  });
+
+  test('computeSimilarProducts recommends similar products from views, orders, and cart', () {
+    final store = AppStore();
+    final coat = Product.fromJson({
+      'productId': 'p_coat',
+      'title': 'Men Wool Winter Coat',
+      'brand': 'NordicWear',
+      'category': 'Apparel & Fashion',
+      'subCategory': 'Winter Wear',
+      'price': 2500,
+      'stock': 5,
+      'status': 'active',
+    });
+    final jacket = Product.fromJson({
+      'productId': 'p_jacket',
+      'title': 'Men Winter Puffer Jacket',
+      'brand': 'NordicWear',
+      'category': 'Apparel & Fashion',
+      'subCategory': 'Winter Wear',
+      'price': 2300,
+      'stock': 5,
+      'status': 'active',
+    });
+    final blender = Product.fromJson({
+      'productId': 'p_blender',
+      'title': 'Kitchen Mixer Blender',
+      'brand': 'ChefPro',
+      'category': 'Home & Kitchen',
+      'subCategory': 'Appliances',
+      'price': 3500,
+      'stock': 5,
+      'status': 'active',
+    });
+    store.products = [coat, jacket, blender];
+    store.recentlyViewedIds = ['p_coat'];
+
+    final recs = store.computeSimilarProducts(seed: coat, limit: 2);
+    expect(recs.products.first.productId, 'p_jacket');
+    expect(recs.products.any((p) => p.productId == 'p_coat'), isFalse);
+
+    store.orders = [
+      OrderRecord.fromJson({
+        'orderId': 'o1',
+        'orderNumber': 'DZ-1',
+        'productId': 'p_coat',
+        'productTitle': 'Men Wool Winter Coat',
+        'storeName': 'Store',
+        'size': 'L',
+        'quantity': 1,
+        'totalAmount': 2500,
+        'status': 'delivered',
+        'paymentMethod': 'COD',
+        'shippingCity': 'Kakinada',
+        'shippingPostalCode': '533406',
+        'createdAt': '2026-12-29T10:00:00Z',
+      }),
+    ];
+    final personal = store.computeSimilarProducts(limit: 2);
+    expect(personal.products.first.productId, 'p_jacket');
+    expect(personal.reason, contains('orders'));
+  });
 }
