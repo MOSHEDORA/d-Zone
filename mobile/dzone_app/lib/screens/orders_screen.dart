@@ -21,6 +21,22 @@ class OrdersScreen extends StatefulWidget {
 
 class _OrdersScreenState extends State<OrdersScreen> {
   int _mode = 0; // 0 = Products, 1 = Services, 2 = Returns
+  final Map<String, OrderTrackingInfo> _trackCache = {};
+  final Set<String> _fetchingTrack = {};
+
+  void _ensureLiveStatus(OrderRecord o) {
+    final s = o.status.toLowerCase();
+    if (s == 'delivered' || s == 'cancelled') return;
+    final ref = o.orderNumber.isNotEmpty ? o.orderNumber : o.orderId;
+    if (_trackCache.containsKey(ref) || _fetchingTrack.contains(ref)) return;
+    _fetchingTrack.add(ref);
+    widget.store.api.trackOrder(ref).then((info) {
+      if (!mounted) return;
+      setState(() => _trackCache[ref] = info);
+    }).catchError((_) {}).whenComplete(() {
+      _fetchingTrack.remove(ref);
+    });
+  }
 
   void _toast(String msg) {
     if (!mounted) return;
@@ -82,7 +98,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 Expanded(
                   child: RefreshIndicator(
                     color: DZoneTheme.crimson,
-                    onRefresh: () => s.refreshAll(),
+                    onRefresh: () async {
+                      _trackCache.clear();
+                      await s.refreshAll();
+                    },
                     child: _mode == 0
                         ? _buildProductOrdersList(s)
                         : _mode == 1
@@ -110,16 +129,30 @@ class _OrdersScreenState extends State<OrdersScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, idx) {
         final o = s.orders[idx];
+        final ref = o.orderNumber.isNotEmpty ? o.orderNumber : o.orderId;
+        _ensureLiveStatus(o);
+        final live = _trackCache[ref];
+        final stageInfo = describeOrderStage(
+          live != null && live.stage.isNotEmpty ? live.stage : o.status,
+          storeName: o.storeName,
+          pickupCity: live?.pickupCity ?? '',
+          shippingCity: o.shippingCity,
+          deliveryBoyName: live?.deliveryBoyName ?? '',
+          hubName: live?.hubName ?? '',
+          courierPartner: live?.courierPartner ?? '',
+        );
         final isQuickOrder = o.sameDayDelivery || o.deliverySpeedMode == 'quick';
         final canCancel = o.status == 'placed' || o.status == 'confirmed';
         final canReturn = o.status == 'delivered';
         final canReview = o.status == 'delivered' || o.status == 'cancelled';
+        final bannerColors = _toneColors(stageInfo.tone);
         void openDetails() {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => OrderDetailScreen(
                 store: s,
                 order: o,
+                initialTracking: live,
                 onCancel: canCancel ? () => _openCancelDialog(o) : null,
                 onReturn: canReturn ? () => _openReturnSheet(o) : null,
                 onReview: canReview ? () => _openReviewDialog(o) : null,
@@ -166,13 +199,60 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           ),
                         ],
                       ),
-                      _StatusPill(status: o.status),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: bannerColors.bg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: bannerColors.border),
+                        ),
+                        child: Text(
+                          stageInfo.badge,
+                          style: TextStyle(fontSize: 9.2, fontWeight: FontWeight.w900, color: bannerColors.fg),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Text(o.productTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 3),
                   Text('${o.size} × ${o.quantity} · ${o.storeName} · ${o.paymentMethod}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                  const SizedBox(height: 8),
+                  // Explicit Order Status & Pending-With bar
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: bannerColors.bg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: bannerColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          live?.statusHeadline.isNotEmpty == true ? live!.statusHeadline : stageInfo.headline,
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: bannerColors.fg),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          live?.currentLocationLabel.isNotEmpty == true
+                              ? live!.currentLocationLabel
+                              : stageInfo.detail,
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF374151), fontWeight: FontWeight.w500),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Pending with: ${live?.pendingWithName.isNotEmpty == true ? "${live!.pendingWithRole} · ${live.pendingWithName}" : stageInfo.pendingWith}',
+                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: bannerColors.fg),
+                        ),
+                        if (stageInfo.stepIndex >= 0) ...[
+                          const SizedBox(height: 6),
+                          _MiniOrderStepper(activeStep: stageInfo.stepIndex, accent: bannerColors.fg),
+                        ],
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -582,6 +662,77 @@ class _StatusPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
       child: Text(status.replaceAll('_', ' ').toUpperCase(), style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: fg)),
+    );
+  }
+}
+
+({Color bg, Color fg, Color border}) _toneColors(String tone) {
+  switch (tone) {
+    case 'emerald':
+      return (bg: const Color(0xFFECFDF5), fg: DZoneTheme.emerald, border: const Color(0xFFA7F3D0));
+    case 'crimson':
+      return (bg: const Color(0xFFFFF1F2), fg: DZoneTheme.crimson, border: const Color(0xFFFECDD3));
+    case 'blue':
+      return (bg: const Color(0xFFEFF6FF), fg: DZoneTheme.sapphire, border: const Color(0xFFBFDBFE));
+    default:
+      return (bg: const Color(0xFFFFFBEB), fg: const Color(0xFFB45309), border: const Color(0xFFFDE68A));
+  }
+}
+
+class _MiniOrderStepper extends StatelessWidget {
+  final int activeStep;
+  final Color accent;
+  const _MiniOrderStepper({required this.activeStep, required this.accent});
+
+  static const _labels = ['Seller', 'Packing', 'Pickup', 'On Way', 'Delivered'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: List.generate(_labels.length, (i) {
+        final reached = i <= activeStep;
+        return Expanded(
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 2,
+                      color: i == 0 ? Colors.transparent : (reached ? accent : const Color(0xFFD1D5DB)),
+                    ),
+                  ),
+                  Container(
+                    width: i == activeStep ? 10 : 7,
+                    height: i == activeStep ? 10 : 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: reached ? accent : const Color(0xFFD1D5DB),
+                    ),
+                  ),
+                  Expanded(
+                    child: Container(
+                      height: 2,
+                      color: i == _labels.length - 1 ? Colors.transparent : (i < activeStep ? accent : const Color(0xFFD1D5DB)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _labels[i],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 8.5,
+                  fontWeight: i == activeStep ? FontWeight.w900 : FontWeight.w600,
+                  color: reached ? DZoneTheme.ink : DZoneTheme.muted,
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
     );
   }
 }

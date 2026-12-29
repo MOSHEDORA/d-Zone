@@ -76,6 +76,11 @@ import {
   fetchDeliveryPricingQuote,
   type DeliveryPricingQuote,
 } from '../lib/deliveryPricingClient';
+import {
+  computeLocalSimilarProducts,
+  fetchRecommendations,
+  readRecentViewedProductIds,
+} from '../lib/customerPrefsClient';
 import { haversineKm } from '../lib/serviceEngine';
 import {
   CATEGORY_TILES,
@@ -355,6 +360,29 @@ export function BuyerStorefront({
   const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [sellerScores, setSellerScores] = useState<Record<string, SellerScoreSummary>>({});
   const [onlineSellers, setOnlineSellers] = useState<VendorLocationProfile[]>([]);
+  const [recommendedProducts, setRecommendedProducts] = useState<Product[]>([]);
+  const [recommendedReason, setRecommendedReason] = useState<string>('');
+
+  useEffect(() => {
+    if (products.length === 0) return;
+    let active = true;
+    const local = computeLocalSimilarProducts({
+      products,
+      cartItems,
+      viewedIds: readRecentViewedProductIds(),
+      limit: 8,
+    });
+    setRecommendedProducts(local.products);
+    setRecommendedReason(local.reason);
+    void fetchRecommendations({ limit: 8 }).then((res) => {
+      if (!active || !res || !Array.isArray(res.products) || res.products.length === 0) return;
+      setRecommendedProducts(res.products);
+      if (res.reason) setRecommendedReason(res.reason);
+    });
+    return () => {
+      active = false;
+    };
+  }, [products.length, cartItems?.length, isSignedIn]);
   const [buyerGeo, setBuyerGeo] = useState<{
     lat: number;
     lng: number;
@@ -3225,6 +3253,43 @@ export function BuyerStorefront({
           </div>
         </div>
       </section>
+
+      {/* Personalized Recommendations Rail (matching mobile app) */}
+      {recommendedProducts.length > 0 && (
+        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#E7E3DC]">
+          <div className="mb-4">
+            <h2 className="text-lg sm:text-xl font-semibold text-[#171514]">
+              Recommended for You
+            </h2>
+            {recommendedReason && (
+              <p className="text-xs text-[#6A625A] mt-0.5">{recommendedReason}</p>
+            )}
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-2">
+            {recommendedProducts.map((rec) => (
+              <button
+                key={rec.productId}
+                type="button"
+                onClick={() => onSelectProduct(rec)}
+                className="w-40 sm:w-44 shrink-0 text-left bg-white border border-[#E7E3DC] hover:border-[#171514] transition-colors cursor-pointer"
+              >
+                <div className="aspect-square bg-[#F4F0EA] overflow-hidden">
+                  <SmartImage
+                    src={rec.imageUrl}
+                    alt={rec.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="p-2.5 space-y-0.5">
+                  <p className="text-xs font-semibold text-[#171514] line-clamp-1">{rec.title}</p>
+                  <p className="text-[11px] text-[#6A625A] line-clamp-1">{rec.brand || rec.category}</p>
+                  <p className="text-xs font-mono font-semibold text-[#171514]">{formatINR(rec.price)}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <footer className="border-t border-[#E7E3DC] bg-[#FAF9F7]">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6A625A]">

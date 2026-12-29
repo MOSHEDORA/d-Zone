@@ -906,6 +906,178 @@ class OrderRecord {
       );
 }
 
+class OrderStageSummary {
+  final String badge;
+  final String headline;
+  final String detail;
+  final String pendingWith;
+  final int stepIndex; // 0..4 for local stepper, -1 for cancelled/returning
+  final String tone; // 'amber' | 'blue' | 'emerald' | 'crimson'
+
+  const OrderStageSummary({
+    required this.badge,
+    required this.headline,
+    required this.detail,
+    required this.pendingWith,
+    required this.stepIndex,
+    required this.tone,
+  });
+}
+
+OrderStageSummary describeOrderStage(
+  String rawStage, {
+  String storeName = '',
+  String pickupCity = '',
+  String shippingCity = '',
+  String deliveryBoyName = '',
+  String hubName = '',
+  String courierPartner = '',
+}) {
+  final s = rawStage.trim().toLowerCase();
+  final store = storeName.trim().isNotEmpty ? storeName.trim() : 'Seller';
+  final storeLoc = pickupCity.trim().isNotEmpty ? '$store (${pickupCity.trim()})' : store;
+  final rider = deliveryBoyName.trim().isNotEmpty ? deliveryBoyName.trim() : 'Delivery boy';
+  final hub = hubName.trim().isNotEmpty
+      ? hubName.trim()
+      : (courierPartner.trim().isNotEmpty ? '${courierPartner.trim()} Hub' : 'Courier Hub');
+  final dropCity = shippingCity.trim().isNotEmpty ? shippingCity.trim() : 'your address';
+
+  switch (s) {
+    case 'placed':
+      return OrderStageSummary(
+        badge: 'WITH SELLER',
+        headline: 'Pending with seller',
+        detail: '$storeLoc needs to confirm your order and start packing.',
+        pendingWith: 'Seller · $storeLoc',
+        stepIndex: 0,
+        tone: 'amber',
+      );
+    case 'confirmed':
+      return OrderStageSummary(
+        badge: 'PACKING',
+        headline: 'Seller is packing your order',
+        detail: '$storeLoc is packing your item and getting it ready for pickup.',
+        pendingWith: 'Seller · $storeLoc',
+        stepIndex: 1,
+        tone: 'blue',
+      );
+    case 'packed':
+    case 'ready_for_pickup':
+      return OrderStageSummary(
+        badge: 'NEEDS PICKUP',
+        headline: 'Delivery boy needs to pick up',
+        detail: 'Packed at $storeLoc · Waiting for a delivery boy to pick up the parcel.',
+        pendingWith: deliveryBoyName.trim().isNotEmpty
+            ? 'Delivery boy · $rider'
+            : 'Delivery boy pool (waiting pickup)',
+        stepIndex: 2,
+        tone: 'amber',
+      );
+    case 'picked':
+      return OrderStageSummary(
+        badge: 'PICKED UP',
+        headline: 'Picked up by delivery boy',
+        detail: '$rider picked up your parcel from $storeLoc.',
+        pendingWith: 'Delivery boy · $rider',
+        stepIndex: 3,
+        tone: 'blue',
+      );
+    case 'taken':
+    case 'shipped':
+    case 'out_for_delivery':
+      return OrderStageSummary(
+        badge: 'WITH DELIVERY BOY',
+        headline: 'Ready to deliver · On the way',
+        detail: '$rider is on the way to $dropCity with your package.',
+        pendingWith: 'Delivery boy · $rider',
+        stepIndex: 3,
+        tone: 'emerald',
+      );
+    case 'handed_to_hub':
+      return OrderStageSummary(
+        badge: 'AT ORIGIN HUB',
+        headline: 'At courier origin hub',
+        detail: 'Package handed to $hub${pickupCity.trim().isNotEmpty ? " (${pickupCity.trim()})" : ""}.',
+        pendingWith: 'Hub team · $hub',
+        stepIndex: 2,
+        tone: 'blue',
+      );
+    case 'in_transit_hub':
+      return OrderStageSummary(
+        badge: 'IN TRANSIT',
+        headline: 'In transit between hubs',
+        detail: 'Moving from $hub towards $dropCity hub.',
+        pendingWith: 'Courier transit · $hub',
+        stepIndex: 3,
+        tone: 'blue',
+      );
+    case 'at_dest_hub':
+      return OrderStageSummary(
+        badge: 'AT DEST HUB',
+        headline: 'At destination hub · Needs delivery boy',
+        detail: 'Arrived at $dropCity hub · Waiting for delivery boy assignment.',
+        pendingWith: 'Destination hub · $dropCity',
+        stepIndex: 3,
+        tone: 'amber',
+      );
+    case 'hub_out_for_delivery':
+      return OrderStageSummary(
+        badge: 'OUT FOR DELIVERY',
+        headline: 'With delivery boy · Out for delivery',
+        detail: '$rider is out for final delivery in $dropCity.',
+        pendingWith: 'Delivery boy · $rider',
+        stepIndex: 3,
+        tone: 'emerald',
+      );
+    case 'returning_to_seller':
+      return OrderStageSummary(
+        badge: 'RETURNING',
+        headline: 'Delivery boy returning to seller',
+        detail: 'Cancelled order is being returned to $storeLoc.',
+        pendingWith: 'Delivery boy · $rider',
+        stepIndex: -1,
+        tone: 'crimson',
+      );
+    case 'returned_to_seller':
+      return OrderStageSummary(
+        badge: 'AT SELLER',
+        headline: 'Returned to seller · Closing soon',
+        detail: '$storeLoc is verifying the returned parcel to close this order.',
+        pendingWith: 'Seller · $storeLoc',
+        stepIndex: -1,
+        tone: 'amber',
+      );
+    case 'delivered':
+      return OrderStageSummary(
+        badge: 'DELIVERED',
+        headline: 'Delivered to you',
+        detail: 'Package delivered to $dropCity.',
+        pendingWith: 'Completed',
+        stepIndex: 4,
+        tone: 'emerald',
+      );
+    case 'cancelled':
+    case 'closed_cancelled':
+      return const OrderStageSummary(
+        badge: 'CANCELLED',
+        headline: 'Order cancelled',
+        detail: 'This order has been cancelled and closed.',
+        pendingWith: 'Closed',
+        stepIndex: -1,
+        tone: 'crimson',
+      );
+    default:
+      return OrderStageSummary(
+        badge: s.replaceAll('_', ' ').toUpperCase(),
+        headline: s.replaceAll('_', ' '),
+        detail: 'Order currently with $storeLoc.',
+        pendingWith: storeLoc,
+        stepIndex: 0,
+        tone: 'blue',
+      );
+  }
+}
+
 class Coupon {
   final String code;
   final String title;

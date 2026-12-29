@@ -536,4 +536,30 @@ void main() {
     expect(personal.products.first.productId, 'p_jacket');
     expect(personal.reason, contains('orders'));
   });
+
+  test('describeOrderStage returns unmistakable pending-with status labels for every stage', () {
+    final placed = describeOrderStage('placed', storeName: 'Kakinada Store', pickupCity: 'Kakinada');
+    expect(placed.badge, 'WITH SELLER');
+    expect(placed.headline.toLowerCase(), contains('pending with seller'));
+    expect(placed.stepIndex, 0);
+
+    final packing = describeOrderStage('confirmed', storeName: 'Kakinada Store');
+    expect(packing.badge, 'PACKING');
+    expect(packing.headline.toLowerCase(), contains('packing'));
+    expect(packing.stepIndex, 1);
+
+    final pickup = describeOrderStage('packed', storeName: 'Kakinada Store');
+    expect(pickup.badge, 'NEEDS PICKUP');
+    expect(pickup.headline.toLowerCase(), contains('delivery boy needs to pick up'));
+    expect(pickup.stepIndex, 2);
+
+    final withRider = describeOrderStage('taken', deliveryBoyName: 'Rahul', shippingCity: 'Kakinada');
+    expect(withRider.badge, 'WITH DELIVERY BOY');
+    expect(withRider.pendingWith, contains('Rahul'));
+    expect(withRider.stepIndex, 3);
+
+    final done = describeOrderStage('delivered', shippingCity: 'Kakinada');
+    expect(done.badge, 'DELIVERED');
+    expect(done.stepIndex, 4);
+  });
 }

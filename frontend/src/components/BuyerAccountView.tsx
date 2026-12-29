@@ -91,12 +91,12 @@ interface BuyerAccountViewProps {
 const TIMELINE_STEPS: OrderStatus[] = ['placed', 'confirmed', 'packed', 'shipped', 'delivered'];
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
-  placed: 'Order Placed',
-  confirmed: 'Confirmed by Seller',
-  packed: 'Packed · Ready for Delivery Boy',
-  shipped: 'Taken · Out for Delivery',
-  delivered: 'Delivered & Closed',
-  returning_to_seller: 'Cancelled · Returning to Seller',
+  placed: 'Pending with Seller — Waiting to Confirm',
+  confirmed: 'Seller is Packing Your Order',
+  packed: 'Packed · Delivery Boy Needs to Pick Up',
+  shipped: 'With Delivery Boy · Out for Delivery',
+  delivered: 'Delivered to You',
+  returning_to_seller: 'Cancelled · Delivery Boy Returning to Seller',
   returned_to_seller: 'Returned to Seller · Closing Soon',
   cancelled: 'Cancelled & Closed',
 };
@@ -1091,6 +1091,33 @@ export function BuyerAccountView({
                                   </div>
                                 )}
 
+                                {/* Explicit Status / Pending-With Banner on every order card */}
+                                {!isCancelled && !dispatch && (
+                                  <div
+                                    className={`mt-2 px-3 py-2 text-xs border ${
+                                      effectiveStatus === 'delivered'
+                                        ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                                        : effectiveStatus === 'confirmed'
+                                          ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF]'
+                                          : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                                    }`}
+                                  >
+                                    <p className="font-semibold">
+                                      {effectiveStatus === 'placed'
+                                        ? `Pending with Seller (${order.storeName}) — waiting to confirm`
+                                        : effectiveStatus === 'confirmed'
+                                          ? `Seller (${order.storeName}) is packing your order`
+                                          : effectiveStatus === 'packed'
+                                            ? `Packed at ${order.storeName} · Delivery boy needs to pick up`
+                                            : effectiveStatus === 'shipped'
+                                              ? 'With delivery boy · Out for delivery'
+                                              : effectiveStatus === 'delivered'
+                                                ? 'Delivered to you'
+                                                : STATUS_LABELS[effectiveStatus]}
+                                    </p>
+                                  </div>
+                                )}
+
                                 {/* Live Animated Delivery Boy & Courier Hub Handover Updates */}
                                 {dispatch && (
                                   <AnimatedRiderBanner
@@ -1567,6 +1594,37 @@ export function BuyerAccountView({
               </div>
             </div>
 
+            <div
+              className={`p-3 border text-xs ${
+                detailOrder.status === 'delivered'
+                  ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                  : detailOrder.status === 'cancelled'
+                    ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#9E1B32]'
+                    : detailOrder.status === 'confirmed'
+                      ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF]'
+                      : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+              }`}
+            >
+              <p className="font-semibold uppercase tracking-wider text-[10px]">
+                Current Order Status
+              </p>
+              <p className="font-semibold text-sm mt-0.5">
+                {STATUS_LABELS[detailOrder.status] || detailOrder.status}
+              </p>
+              {detailOrder.status === 'placed' && (
+                <p className="mt-0.5">Pending with Seller ({detailOrder.storeName}) — waiting to confirm.</p>
+              )}
+              {detailOrder.status === 'confirmed' && (
+                <p className="mt-0.5">Pending with Seller ({detailOrder.storeName}) — packing your order.</p>
+              )}
+              {detailOrder.status === 'packed' && (
+                <p className="mt-0.5">Packed at {detailOrder.storeName} — delivery boy needs to pick up.</p>
+              )}
+              {detailOrder.status === 'shipped' && (
+                <p className="mt-0.5">Pending with Delivery Boy — out for delivery to you.</p>
+              )}
+            </div>
+
             <div className="bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-1 text-xs">
               <p className="font-semibold uppercase tracking-wider text-[10px] text-[#6A625A]">Delivery Address</p>
               <p className="font-medium text-[#171514]">
@@ -1588,7 +1646,7 @@ export function BuyerAccountView({
               </div>
               <div className="flex justify-between">
                 <span className="text-[#6A625A]">Order Status</span>
-                <span className="font-semibold text-[#171514] uppercase">{detailOrder.status}</span>
+                <span className="font-semibold text-[#171514]">{STATUS_LABELS[detailOrder.status] || detailOrder.status}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#6A625A]">Placed On</span>
