@@ -1872,7 +1872,7 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
                           labelText: 'Delivery Category',
                           helperText: isQuickOnlyCat
                               ? 'Groceries & Food are always Quick Delivery.'
-                              : 'Defaults to Normal Delivery unless you select Quick.',
+                              : 'Defaults to Normal only. Quick items show in both Quick & Normal tabs.',
                         ),
                         items: isQuickOnlyCat
                             ? const [
@@ -1880,7 +1880,7 @@ class _SellerStudioScreenState extends State<SellerStudioScreen>
                               ]
                             : const [
                                 DropdownMenuItem(value: 'normal', child: Text('Normal Delivery (Default · 2–7 Days)')),
-                                DropdownMenuItem(value: 'quick', child: Text('Quick Delivery (Same-Day / Nearby)')),
+                                DropdownMenuItem(value: 'quick', child: Text('Quick Delivery (Quick & Normal Tabs)')),
                               ],
                         onChanged: isQuickOnlyCat
                             ? null

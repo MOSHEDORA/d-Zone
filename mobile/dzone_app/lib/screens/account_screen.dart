@@ -32,6 +32,7 @@ class _AccountScreenState extends State<AccountScreen> {
   final _newPassCtrl = TextEditingController();
   String _accountMode = 'buyer';
   bool _forgotStepVerify = false;
+  bool _addingAccount = false;
   String _onScreenResetCode = '';
   String _authNotice = '';
 
@@ -61,18 +62,252 @@ class _AccountScreenState extends State<AccountScreen> {
     }
   }
 
+  void _openSwitchAccountSheet(AppStore s) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Switch Account', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                ],
+              ),
+              const Text(
+                'Switch instantly between accounts already signed in on this device — no password or permission prompt required.',
+                style: TextStyle(fontSize: 12, color: DZoneTheme.muted),
+              ),
+              const SizedBox(height: 12),
+              if (s.savedAccounts.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('No saved accounts on this device yet.', textAlign: TextAlign.center, style: TextStyle(color: DZoneTheme.muted)),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: s.savedAccounts.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final acc = s.savedAccounts[idx];
+                      final isActive = s.user?.uid == acc.uid && s.isSignedIn;
+                      final initial = acc.displayName.isNotEmpty
+                          ? acc.displayName.substring(0, 1).toUpperCase()
+                          : (acc.email.isNotEmpty ? acc.email.substring(0, 1).toUpperCase() : 'D');
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: isActive ? const Color(0xFFECFDF5) : const Color(0xFFFAF9F7),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isActive ? DZoneTheme.emerald : DZoneTheme.border,
+                            width: isActive ? 1.4 : 1,
+                          ),
+                        ),
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: isActive ? DZoneTheme.emerald : const Color(0xFFF6D8E0),
+                            foregroundColor: isActive ? Colors.white : DZoneTheme.crimson,
+                            child: Text(initial, style: const TextStyle(fontWeight: FontWeight.w800)),
+                          ),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  acc.displayName.isNotEmpty ? acc.displayName : acc.email,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                                ),
+                              ),
+                              if (isActive) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: DZoneTheme.emerald,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text('ACTIVE', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
+                                ),
+                              ],
+                            ],
+                          ),
+                          subtitle: Text(
+                            '${acc.email} · ${acc.accountMode.toUpperCase()}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Remove from device',
+                            icon: const Icon(Icons.delete_outline, size: 19, color: DZoneTheme.muted),
+                            onPressed: () async {
+                              await s.removeSavedAccount(acc.uid);
+                              if (!ctx.mounted) return;
+                              if (s.savedAccounts.isEmpty) {
+                                Navigator.pop(ctx);
+                              } else {
+                                Navigator.pop(ctx);
+                                _openSwitchAccountSheet(s);
+                              }
+                              _toast('Removed ${acc.email} from this device.');
+                            },
+                          ),
+                          onTap: isActive
+                              ? () => Navigator.pop(ctx)
+                              : () async {
+                                  Navigator.pop(ctx);
+                                  try {
+                                    await s.switchToAccount(acc.uid);
+                                    if (mounted) setState(() => _addingAccount = false);
+                                    _toast('Switched to ${acc.displayName.isNotEmpty ? acc.displayName : acc.email}');
+                                  } catch (e) {
+                                    _toast(e.toString());
+                                  }
+                                },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: DZoneTheme.crimson,
+                  minimumSize: const Size.fromHeight(46),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    _addingAccount = true;
+                    _authTab = _AuthTab.signIn;
+                    _authNotice = '';
+                    _emailCtrl.clear();
+                    _passCtrl.clear();
+                  });
+                },
+                icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                label: const Text('Add Another Account'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSavedAccountsQuickCard(AppStore s) {
+    if (s.savedAccounts.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DZoneTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.switch_account_outlined, size: 18, color: DZoneTheme.emerald),
+              SizedBox(width: 8),
+              Text('Saved Accounts on This Device', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Tap any account to switch instantly without password or permission prompts.',
+            style: TextStyle(fontSize: 11.5, color: DZoneTheme.muted),
+          ),
+          const SizedBox(height: 10),
+          ...s.savedAccounts.map((acc) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color: const Color(0xFFFAF9F7),
+                  borderRadius: BorderRadius.circular(12),
+                  child: ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: const BorderSide(color: DZoneTheme.border),
+                    ),
+                    leading: CircleAvatar(
+                      radius: 16,
+                      backgroundColor: const Color(0xFFF6D8E0),
+                      child: Text(
+                        (acc.displayName.isNotEmpty ? acc.displayName : acc.email).substring(0, 1).toUpperCase(),
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: DZoneTheme.crimson),
+                      ),
+                    ),
+                    title: Text(acc.displayName.isNotEmpty ? acc.displayName : acc.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                    subtitle: Text(acc.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                    trailing: const Text('Switch', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: DZoneTheme.emerald)),
+                    onTap: () async {
+                      try {
+                        await s.switchToAccount(acc.uid);
+                        if (mounted) setState(() => _addingAccount = false);
+                        _toast('Switched to ${acc.displayName.isNotEmpty ? acc.displayName : acc.email}');
+                      } catch (e) {
+                        _toast(e.toString());
+                      }
+                    },
+                  ),
+                ),
+              )),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.store;
+    final showAuth = !s.isSignedIn || _addingAccount;
     return Scaffold(
       appBar: AppBar(
-        title: Text(s.isSignedIn ? 'My D-Zone Account' : 'Sign In to D-Zone', style: const TextStyle(fontWeight: FontWeight.w800)),
+        title: Text(
+          _addingAccount && s.isSignedIn
+              ? 'Add Another Account'
+              : (s.isSignedIn ? 'My D-Zone Account' : 'Sign In to D-Zone'),
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
         backgroundColor: DZoneTheme.topBarDark,
+        actions: [
+          if (_addingAccount && s.isSignedIn)
+            TextButton(
+              onPressed: () => setState(() => _addingAccount = false),
+              child: const Text('Cancel', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            )
+          else if (s.isSignedIn)
+            TextButton.icon(
+              onPressed: () => _openSwitchAccountSheet(s),
+              icon: const Icon(Icons.switch_account_outlined, color: Colors.white, size: 18),
+              label: const Text('Switch', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          if (!s.isSignedIn) _buildAuthCard(s) else _buildSignedInContent(s),
+          if (showAuth) ...[
+            if (!s.isSignedIn) _buildSavedAccountsQuickCard(s),
+            _buildAuthCard(s),
+          ] else
+            _buildSignedInContent(s),
           const SizedBox(height: 14),
           // Dora AI available even before login
           Card(
@@ -164,6 +399,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     });
                     try {
                       await s.signInWithGoogle();
+                      if (mounted) setState(() => _addingAccount = false);
                       _toast('Signed in with Google & synced!');
                     } catch (e) {
                       setState(() => _authNotice = e.toString());
@@ -344,12 +580,14 @@ class _AccountScreenState extends State<AccountScreen> {
     try {
       if (_authTab == _AuthTab.register) {
         await s.register(_emailCtrl.text, _passCtrl.text, _nameCtrl.text, _accountMode);
+        if (mounted) setState(() => _addingAccount = false);
         _toast('Account created & synced!');
         if (_accountMode == 'seller' && mounted) {
-          _push(SellerStudioScreen(store: s));
+          _push(SellerStudioScreen(store: s), refreshOnPop: true);
         }
       } else if (_authTab == _AuthTab.signIn) {
         await s.login(_emailCtrl.text, _passCtrl.text);
+        if (mounted) setState(() => _addingAccount = false);
         _toast('Signed in & synced!');
       } else {
         if (!_forgotStepVerify) {
@@ -574,11 +812,21 @@ class _AccountScreenState extends State<AccountScreen> {
               ),
               const Divider(height: 1),
               ListTile(
+                leading: const Icon(Icons.switch_account_outlined, color: DZoneTheme.sapphire),
+                title: Text('Switch Account (${s.savedAccounts.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Switch instantly without password or permission prompts'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openSwitchAccountSheet(s),
+              ),
+              const Divider(height: 1),
+              ListTile(
                 leading: const Icon(Icons.logout, color: DZoneTheme.crimson),
                 title: const Text('Sign Out', style: TextStyle(fontWeight: FontWeight.w700, color: DZoneTheme.crimson)),
+                subtitle: const Text('Keeps account saved for 1-tap switch back', style: TextStyle(fontSize: 11)),
                 onTap: () async {
                   await s.signOut();
-                  _toast('Signed out');
+                  if (mounted) setState(() => _addingAccount = false);
+                  _toast('Signed out. You can switch back anytime.');
                 },
               ),
             ],

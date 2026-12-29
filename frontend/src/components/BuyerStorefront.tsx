@@ -1038,17 +1038,22 @@ export function BuyerStorefront({
     let quick = 0;
     let normal = 0;
     for (const p of baseFilteredProducts) {
-      if (productDeliveryMap[p.productId]?.tab === 'quick') quick += 1;
-      else normal += 1;
+      const info = productDeliveryMap[p.productId];
+      if (info?.tab === 'quick') quick += 1;
+      if (!info?.isQuickOnlyCategory) normal += 1;
     }
     return { quick, normal };
   }, [baseFilteredProducts, productDeliveryMap]);
 
   const filteredProducts = useMemo(
     () =>
-      baseFilteredProducts.filter(
-        (p) => (productDeliveryMap[p.productId]?.tab || 'normal') === effectiveDeliveryTab
-      ),
+      baseFilteredProducts.filter((p) => {
+        const info = productDeliveryMap[p.productId];
+        if (effectiveDeliveryTab === 'quick') {
+          return (info?.tab || 'normal') === 'quick';
+        }
+        return !info?.isQuickOnlyCategory;
+      }),
     [baseFilteredProducts, productDeliveryMap, effectiveDeliveryTab]
   );
 

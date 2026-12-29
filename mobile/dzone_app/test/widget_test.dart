@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dzone_app/models/dzone_models.dart';
+import 'package:dzone_app/services/app_store.dart';
 import 'package:dzone_app/theme/dzone_theme.dart';
 import 'package:dzone_app/widgets/partner_approval_gate.dart';
 
@@ -245,5 +246,67 @@ void main() {
     expect(uncertainVision.needsProductDetails, isTrue);
     expect(uncertainVision.suggestedTitle, isEmpty);
     expect(uncertainVision.message, contains('product name'));
+  });
+
+  test('Quick-enabled non-perishable product appears in both Quick and Normal tabs', () {
+    final store = AppStore();
+    store.location = const GeoLocation(
+      city: 'Bengaluru',
+      areaName: 'MG Road',
+      postalCode: '560001',
+      formattedAddress: 'MG Road, Bengaluru 560001',
+      lat: 12.9716,
+      lng: 77.5946,
+    );
+    store.activeSection = StorefrontSection.marketplace;
+    store.products = [
+      Product.fromJson({
+        'productId': 'p_quick',
+        'title': 'Quick RO Purifier',
+        'category': 'TVs & Appliances',
+        'price': 12999,
+        'stock': 5,
+        'sellerCity': 'Bengaluru',
+        'stockPincode': '560001',
+        'attributes': {'deliveryType': 'quick'},
+      }),
+      Product.fromJson({
+        'productId': 'p_normal',
+        'title': 'Normal Water Purifier',
+        'category': 'TVs & Appliances',
+        'price': 10999,
+        'stock': 5,
+        'sellerCity': 'Bengaluru',
+        'stockPincode': '560001',
+      }),
+    ];
+
+    expect(store.quickCount, 1);
+    expect(store.normalCount, 2);
+
+    store.isQuickDeliveryTab = true;
+    expect(store.filteredProducts.map((p) => p.productId).toList(), ['p_quick']);
+
+    store.isQuickDeliveryTab = false;
+    expect(store.filteredProducts.map((p) => p.productId).toList(), ['p_quick', 'p_normal']);
+  });
+
+  test('SavedAccountSession round-trips JSON and converts to AuthUser', () {
+    final saved = SavedAccountSession.fromJson({
+      'uid': 'usr_seller_1',
+      'email': 'seller@dzone.in',
+      'displayName': 'Demo Seller',
+      'accountMode': 'seller',
+      'emailVerified': true,
+      'token': 'jwt_sample_token',
+      'lastUsedAt': '2026-12-29T10:35:00Z',
+    });
+    expect(saved.uid, 'usr_seller_1');
+    expect(saved.token, 'jwt_sample_token');
+    final roundTrip = SavedAccountSession.fromJson(saved.toJson());
+    expect(roundTrip.email, 'seller@dzone.in');
+    final authUser = roundTrip.toAuthUser();
+    expect(authUser.accountMode, 'seller');
+    expect(authUser.displayName, 'Demo Seller');
   });
 }

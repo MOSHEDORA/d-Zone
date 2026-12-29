@@ -1375,7 +1375,7 @@ class _ProductTile extends StatelessWidget {
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
-                              isQuick ? 'Quick' : 'Normal',
+                              product.isQuickOnly ? 'Quick' : (isQuick ? 'Quick & Normal' : 'Normal'),
                               style: TextStyle(
                                 fontSize: 9,
                                 fontWeight: FontWeight.w700,

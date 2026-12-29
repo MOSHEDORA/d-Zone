@@ -3329,9 +3329,9 @@ export function SellerDashboard({
                                       : 'border-[#DCD5CA] bg-white text-[#4A453F] hover:border-[#047857]'
                                   }`}
                                 >
-                                  <p className="font-semibold">Quick Delivery (Same-Day)</p>
+                                  <p className="font-semibold">Quick Delivery (Quick &amp; Normal)</p>
                                   <p className="text-[10.5px] opacity-85 mt-0.5">
-                                    Shown in Quick tab for nearby / same-PIN buyers
+                                    Shown in both Quick (nearby / same-PIN) and Normal Delivery tabs
                                   </p>
                                 </button>
                               </div>

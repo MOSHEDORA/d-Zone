@@ -302,6 +302,54 @@ class AuthUser {
       };
 }
 
+class SavedAccountSession {
+  final String uid;
+  final String email;
+  final String displayName;
+  final String accountMode;
+  final bool emailVerified;
+  final String token;
+  final String lastUsedAt;
+
+  const SavedAccountSession({
+    required this.uid,
+    required this.email,
+    required this.displayName,
+    required this.accountMode,
+    required this.token,
+    this.emailVerified = true,
+    this.lastUsedAt = '',
+  });
+
+  AuthUser toAuthUser() => AuthUser(
+        uid: uid,
+        email: email,
+        displayName: displayName,
+        accountMode: accountMode,
+        emailVerified: emailVerified,
+      );
+
+  factory SavedAccountSession.fromJson(Map<String, dynamic> j) => SavedAccountSession(
+        uid: toStrVal(j['uid']),
+        email: toStrVal(j['email']),
+        displayName: toStrVal(j['displayName'], toStrVal(j['email']).split('@').first),
+        accountMode: toStrVal(j['accountMode'], 'buyer'),
+        emailVerified: toBoolVal(j['emailVerified'], true),
+        token: toStrVal(j['token']),
+        lastUsedAt: toStrVal(j['lastUsedAt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'uid': uid,
+        'email': email,
+        'displayName': displayName,
+        'accountMode': accountMode,
+        'emailVerified': emailVerified,
+        'token': token,
+        'lastUsedAt': lastUsedAt,
+      };
+}
+
 class AccessProfile {
   final String email;
   final bool isAdmin;

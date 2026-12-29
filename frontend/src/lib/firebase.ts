@@ -20,6 +20,16 @@ export enum OperationType {
 
 const TOKEN_STORAGE_KEY = 'dzone_jwt_token';
 const USER_STORAGE_KEY = 'dzone_auth_user';
+const SAVED_ACCOUNTS_STORAGE_KEY = 'dzone_saved_accounts_v1';
+
+export interface SavedAccount {
+  uid: string;
+  email: string;
+  displayName: string;
+  emailVerified: boolean;
+  token: string;
+  lastUsedAt: string;
+}
 
 type AuthListener = (user: User | null) => void;
 const authListeners = new Set<AuthListener>();
@@ -35,6 +45,69 @@ let cachedRawUser: Omit<User, 'getIdToken'> | null = (() => {
     return null;
   }
 })();
+
+export function getSavedAccounts(): SavedAccount[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_ACCOUNTS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as SavedAccount[]) : [];
+    const list = Array.isArray(parsed)
+      ? parsed.filter((a) => a && a.uid && a.token)
+      : [];
+    if (cachedToken && cachedRawUser?.uid && !list.some((a) => a.uid === cachedRawUser!.uid)) {
+      const migrated: SavedAccount = {
+        uid: cachedRawUser.uid,
+        email: cachedRawUser.email || '',
+        displayName: cachedRawUser.displayName || (cachedRawUser.email || 'Member').split('@')[0],
+        emailVerified: cachedRawUser.emailVerified ?? true,
+        token: cachedToken,
+        lastUsedAt: new Date().toISOString(),
+      };
+      const next = [migrated, ...list];
+      window.localStorage.setItem(SAVED_ACCOUNTS_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+function upsertSavedAccount(token: string, rawUser: Omit<User, 'getIdToken'>) {
+  if (typeof window === 'undefined' || !rawUser.uid || !token) return;
+  const entry: SavedAccount = {
+    uid: rawUser.uid,
+    email: rawUser.email || '',
+    displayName: rawUser.displayName || (rawUser.email || 'Member').split('@')[0],
+    emailVerified: rawUser.emailVerified ?? true,
+    token,
+    lastUsedAt: new Date().toISOString(),
+  };
+  const next = [entry, ...getSavedAccounts().filter((a) => a.uid !== rawUser.uid)];
+  window.localStorage.setItem(SAVED_ACCOUNTS_STORAGE_KEY, JSON.stringify(next));
+}
+
+export function switchSavedAccount(uid: string): User | null {
+  const match = getSavedAccounts().find((a) => a.uid === uid);
+  if (!match) return null;
+  setSession(match.token, {
+    uid: match.uid,
+    email: match.email,
+    displayName: match.displayName,
+    emailVerified: match.emailVerified,
+  });
+  return auth.currentUser;
+}
+
+export function removeSavedAccount(uid: string): SavedAccount[] {
+  if (typeof window === 'undefined') return [];
+  const next = getSavedAccounts().filter((a) => a.uid !== uid);
+  window.localStorage.setItem(SAVED_ACCOUNTS_STORAGE_KEY, JSON.stringify(next));
+  if (cachedRawUser?.uid === uid) {
+    setSession(null, null);
+  }
+  return next;
+}
 
 function makeUserInstance(raw: Omit<User, 'getIdToken'> | null): User | null {
   if (!raw || !cachedToken) return null;
@@ -53,6 +126,7 @@ function setSession(token: string | null, rawUser: Omit<User, 'getIdToken'> | nu
     if (token && rawUser) {
       window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
       window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(rawUser));
+      upsertSavedAccount(token, rawUser);
     } else {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
       window.localStorage.removeItem(USER_STORAGE_KEY);

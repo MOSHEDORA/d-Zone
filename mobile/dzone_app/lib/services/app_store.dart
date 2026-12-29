@@ -12,6 +12,7 @@ import 'dzone_api.dart';
 class AppStore extends ChangeNotifier {
   static const String _kToken = 'dzone_jwt_token';
   static const String _kUser = 'dzone_auth_user';
+  static const String _kSavedAccounts = 'dzone_saved_accounts_v1';
   static const String _kServerUrl = 'dzone_server_url';
   static const String _kCity = 'dzone_loc_city';
   static const String _kArea = 'dzone_loc_area';
@@ -27,6 +28,7 @@ class AppStore extends ChangeNotifier {
 
   // Auth & Role Access
   AuthUser? user;
+  List<SavedAccountSession> savedAccounts = [];
   UserProfile? profile;
   AccessProfile access = const AccessProfile();
   GoogleAuthConfig googleConfig = const GoogleAuthConfig(configured: false, clientId: '');
@@ -107,6 +109,7 @@ class AppStore extends ChangeNotifier {
         user = AuthUser.fromJson(jsonDecode(savedUserJson) as Map<String, dynamic>);
       } catch (_) {}
     }
+    await _loadSavedAccounts(prefs);
 
     final savedCity = prefs.getString(_kCity) ?? '';
     final savedArea = prefs.getString(_kArea) ?? '';
@@ -180,8 +183,8 @@ class AppStore extends ChangeNotifier {
           profile = await api.fetchProfile();
         } on ApiException catch (e) {
           if (e.statusCode == 401) {
-            await signOut();
-            errorMessage = 'Session expired. Please sign in again.';
+            await signOut(removeCurrent: true);
+            errorMessage = 'Session expired. Please sign in again or switch to another saved account.';
             return;
           }
         } catch (_) {}
@@ -346,7 +349,7 @@ class AppStore extends ChangeNotifier {
   }
 
   int get quickCount => sectionProducts.where(isProductNearBuyer).length;
-  int get normalCount => sectionProducts.where((p) => !isProductNearBuyer(p)).length;
+  int get normalCount => sectionProducts.where((p) => !p.isQuickOnly).length;
 
   List<Product> get filteredProducts {
     final q = searchQuery.trim().toLowerCase();
@@ -354,9 +357,8 @@ class AppStore extends ChangeNotifier {
       if (activeSection == StorefrontSection.food || activeSection == StorefrontSection.groceries) {
         // Locked to Quick delivery only
       } else {
-        final near = isProductNearBuyer(p);
-        if (isQuickDeliveryTab && !near) return false;
-        if (!isQuickDeliveryTab && near) return false;
+        if (isQuickDeliveryTab && !isProductNearBuyer(p)) return false;
+        if (!isQuickDeliveryTab && p.isQuickOnly) return false;
       }
       if (activeCategory != 'All' && p.category.toLowerCase() != activeCategory.toLowerCase()) {
         return false;
@@ -494,21 +496,112 @@ class AppStore extends ChangeNotifier {
     await refreshAll();
   }
 
+  Future<void> _loadSavedAccounts(SharedPreferences prefs) async {
+    final raw = prefs.getString(_kSavedAccounts);
+    final loaded = <SavedAccountSession>[];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map<String, dynamic>) {
+              final acc = SavedAccountSession.fromJson(item);
+              if (acc.uid.isNotEmpty && acc.token.isNotEmpty) {
+                loaded.add(acc);
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    if (user != null && (api.token?.isNotEmpty ?? false) && !loaded.any((a) => a.uid == user!.uid)) {
+      loaded.insert(
+        0,
+        SavedAccountSession(
+          uid: user!.uid,
+          email: user!.email,
+          displayName: user!.displayName,
+          accountMode: user!.accountMode,
+          emailVerified: user!.emailVerified,
+          token: api.token!,
+          lastUsedAt: DateTime.now().toIso8601String(),
+        ),
+      );
+      await prefs.setString(_kSavedAccounts, jsonEncode(loaded.map((e) => e.toJson()).toList()));
+    }
+    savedAccounts = loaded;
+  }
+
+  Future<void> _persistSavedAccounts(SharedPreferences prefs) async {
+    await prefs.setString(
+      _kSavedAccounts,
+      jsonEncode(savedAccounts.map((e) => e.toJson()).toList()),
+    );
+  }
+
   Future<void> _saveAuth(String jwt, AuthUser u) async {
     api.token = jwt;
     user = u;
+    final entry = SavedAccountSession(
+      uid: u.uid,
+      email: u.email,
+      displayName: u.displayName,
+      accountMode: u.accountMode,
+      emailVerified: u.emailVerified,
+      token: jwt,
+      lastUsedAt: DateTime.now().toIso8601String(),
+    );
+    savedAccounts = [entry, ...savedAccounts.where((a) => a.uid != u.uid)];
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kToken, jwt);
     await prefs.setString(_kUser, jsonEncode(u.toJson()));
+    await _persistSavedAccounts(prefs);
     notifyListeners();
   }
 
-  Future<void> signOut() async {
-    try {
-      await GoogleSignIn().signOut();
-    } catch (_) {}
-    api.token = null;
-    user = null;
+  Future<void> switchToAccount(String uid) async {
+    final idx = savedAccounts.indexWhere((a) => a.uid == uid);
+    if (idx < 0) {
+      throw ApiException('Saved account not found on this device.');
+    }
+    final target = savedAccounts[idx];
+    if (target.token.isEmpty) {
+      throw ApiException('Session token missing. Please sign in again.');
+    }
+    _clearWorkspaceState();
+    final updated = SavedAccountSession(
+      uid: target.uid,
+      email: target.email,
+      displayName: target.displayName,
+      accountMode: target.accountMode,
+      emailVerified: target.emailVerified,
+      token: target.token,
+      lastUsedAt: DateTime.now().toIso8601String(),
+    );
+    savedAccounts = [updated, ...savedAccounts.where((a) => a.uid != uid)];
+    api.token = updated.token;
+    user = updated.toAuthUser();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kToken, updated.token);
+    await prefs.setString(_kUser, jsonEncode(user!.toJson()));
+    await _persistSavedAccounts(prefs);
+    notifyListeners();
+    await refreshAll();
+  }
+
+  Future<void> removeSavedAccount(String uid) async {
+    final wasActive = user?.uid == uid;
+    savedAccounts = savedAccounts.where((a) => a.uid != uid).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await _persistSavedAccounts(prefs);
+    if (wasActive) {
+      await signOut(removeCurrent: true);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void _clearWorkspaceState() {
     profile = null;
     access = const AccessProfile();
     cart = [];
@@ -536,9 +629,20 @@ class AppStore extends ChangeNotifier {
     serviceSearchQuery = '';
     activeCategory = 'All';
     sortKey = 'featured';
+  }
+
+  Future<void> signOut({bool removeCurrent = false}) async {
+    final currentUid = user?.uid;
+    api.token = null;
+    user = null;
+    _clearWorkspaceState();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kToken);
     await prefs.remove(_kUser);
+    if (removeCurrent && currentUid != null && currentUid.isNotEmpty) {
+      savedAccounts = savedAccounts.where((a) => a.uid != currentUid).toList();
+      await _persistSavedAccounts(prefs);
+    }
     notifyListeners();
   }
 

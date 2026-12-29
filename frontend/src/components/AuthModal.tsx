@@ -14,12 +14,16 @@ import {
   confirmPasswordReset,
   fetchGoogleSignInConfig,
   formatAuthError,
+  getSavedAccounts,
   quickSignInWithEmail,
   registerWithEmailPassword,
+  removeSavedAccount,
   requestPasswordReset,
   signInWithEmailPassword,
   signInWithGmail,
   signOutAccount,
+  switchSavedAccount,
+  type SavedAccount,
   type User,
 } from '../lib/firebase';
 import { upsertVendorLocation } from '../lib/geoDispatchClient';
@@ -93,6 +97,15 @@ export function AuthModal({
   const appliedStoreIdRef = useRef<string>('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
+  const [showAddAccountForm, setShowAddAccountForm] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSavedAccounts(getSavedAccounts());
+      setShowAddAccountForm(false);
+    }
+  }, [isOpen, firebaseUser?.uid]);
 
   // Buyer profile fields (real user data only)
   const [displayName, setDisplayName] = useState('');
@@ -695,8 +708,111 @@ export function AuthModal({
               </motion.div>
             )}
 
+            {savedAccounts.length > 0 && (
+              <div className="mb-5 bg-[#FAF9F7] border border-[#E7E3DC] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6A625A]">
+                    Saved Accounts on This Device
+                  </p>
+                  {firebaseUser && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddAccountForm((v) => !v)}
+                      className="text-[11px] font-semibold text-[#9E1B32] hover:underline cursor-pointer"
+                    >
+                      {showAddAccountForm ? 'Back to Profile' : '+ Add Another Account'}
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#6A625A]">
+                  Switch instantly without password or permission prompts.
+                </p>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                  {savedAccounts.map((acc) => {
+                    const isActive = firebaseUser?.uid === acc.uid;
+                    return (
+                      <div
+                        key={acc.uid}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 border text-xs ${
+                          isActive
+                            ? 'bg-emerald-50 border-emerald-300'
+                            : 'bg-white border-[#E7E3DC]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={busy || isActive}
+                          onClick={() => {
+                            const nextUser = switchSavedAccount(acc.uid);
+                            if (nextUser) {
+                              setSavedAccounts(getSavedAccounts());
+                              setShowAddAccountForm(false);
+                              onSignedIn(nextUser, defaultMode);
+                              onClose();
+                            }
+                          }}
+                          className="flex-1 min-w-0 text-left flex items-center gap-2.5 cursor-pointer disabled:cursor-default"
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 ${
+                              isActive
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-[#9E1B32]/12 text-[#9E1B32]'
+                            }`}
+                          >
+                            {(acc.displayName || acc.email || 'D').slice(0, 1).toUpperCase()}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-[#171514] truncate">
+                              {acc.displayName || acc.email}
+                            </span>
+                            <span className="block text-[10.5px] text-[#6A625A] truncate">
+                              {acc.email}
+                            </span>
+                          </span>
+                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isActive ? (
+                            <span className="px-2 py-0.5 bg-emerald-600 text-white text-[9.5px] font-bold uppercase tracking-wider">
+                              Active
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextUser = switchSavedAccount(acc.uid);
+                                if (nextUser) {
+                                  setSavedAccounts(getSavedAccounts());
+                                  setShowAddAccountForm(false);
+                                  onSignedIn(nextUser, defaultMode);
+                                  onClose();
+                                }
+                              }}
+                              className="px-2 py-1 text-[10.5px] font-semibold text-emerald-700 border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 cursor-pointer"
+                            >
+                              Switch
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            title="Remove saved account from device"
+                            onClick={() => {
+                              setSavedAccounts(removeSavedAccount(acc.uid));
+                            }}
+                            className="p-1 text-[#8B8278] hover:text-[#9E1B32] cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <AnimatePresence mode="wait">
-              {!firebaseUser ? (
+              {!firebaseUser || showAddAccountForm ? (
                 <motion.div
                   key="auth-signin"
                   initial={{ opacity: 0, x: -10 }}

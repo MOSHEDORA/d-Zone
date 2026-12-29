@@ -1392,12 +1392,8 @@ function DivineFashionsApp() {
 
   const handleGlobalSwitchAccount = async () => {
     try {
-      if (firebaseUser?.uid) writeSessionRole(firebaseUser.uid, null);
-      setSessionRole('buyer');
       setRolePickerOpen(false);
-      await signOutAccount();
       openAuthForMode('buyer');
-      showToast('Signed out. Sign in with another Gmail or password account.');
     } catch (err) {
       showToast(formatAuthError(err));
     }
