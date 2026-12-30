@@ -316,7 +316,7 @@ public class StoreController {
         AppUserEntity u = userRepo.findById(uid)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));
         String mode = body.getOrDefault("accountMode", "buyer");
-        u.setAccountMode("seller".equalsIgnoreCase(mode) ? "seller" : "buyer");
+        u.setAccountMode(com.dzone.app.service.AuthService.normalizeAccountMode(mode));
         AppUserEntity saved = userRepo.save(u);
         sse.publish("admin", null);
         return saved;

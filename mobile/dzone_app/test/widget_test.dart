@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dzone_app/models/dzone_models.dart';
+import 'package:dzone_app/screens/account_screen.dart';
 import 'package:dzone_app/services/app_store.dart';
 import 'package:dzone_app/theme/dzone_theme.dart';
 import 'package:dzone_app/widgets/partner_approval_gate.dart';
@@ -561,5 +562,76 @@ void main() {
     final done = describeOrderStage('delivered', shippingCity: 'Kakinada');
     expect(done.badge, 'DELIVERED');
     expect(done.stepIndex, 4);
+  });
+
+  testWidgets('AccountScreen shows Buyer, Seller, and Service Seller options during login', (tester) async {
+    final store = AppStore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AccountScreen(store: store),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Continue As'), findsOneWidget);
+    expect(find.text('Buyer'), findsOneWidget);
+    expect(find.text('Seller'), findsOneWidget);
+    expect(find.text('Service Seller'), findsOneWidget);
+
+    await tester.tap(find.text('Service Seller'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('KYC approval required'), findsOneWidget);
+  });
+
+  test('ServiceAlert, GeoBroadcast delivery pickup, and DeliveryDispatch pickupCity parse cleanly', () {
+    final alert = ServiceAlert.fromJson({
+      'alertId': 'alt_1',
+      'bookingId': 'sbk_1',
+      'category': 'Delivery Boy & Local Courier',
+      'serviceTitle': 'Express Parcel Pickup',
+      'areaLabel': 'Kakinada · PIN 533406',
+      'matchReason': 'Same PIN Code',
+      'providerNetAmount': 120,
+      'status': 'new',
+    });
+    expect(alert.matchReason, 'Same PIN Code');
+
+    final gb = GeoBroadcast.fromJson({
+      'broadcastId': 'geo_1',
+      'broadcastType': 'delivery',
+      'referenceNumber': 'DZ-9001',
+      'category': 'Delivery Boy & Local Courier',
+      'title': 'Pickup Ready · DZ-9001',
+      'itemSummary': 'Water Purifier · Kakinada 533406 → Kakinada',
+      'deliveryDispatchId': 'dsp_9001',
+      'amount': 4500,
+      'buyerName': 'Aqua Store',
+      'buyerCity': 'Kakinada',
+      'buyerPostalCode': '533406',
+      'status': 'searching',
+      'currentRadiusKm': 5,
+    });
+    expect(gb.broadcastType, 'delivery');
+    expect(gb.deliveryDispatchId, 'dsp_9001');
+    expect(gb.itemSummary, contains('533406'));
+
+    final disp = DeliveryDispatch.fromJson({
+      'dispatchId': 'dsp_9001',
+      'orderId': 'ord_9001',
+      'orderNumber': 'DZ-9001',
+      'storeName': 'Aqua Store',
+      'pickupCity': 'Kakinada',
+      'buyerName': 'Ravi',
+      'buyerPhone': '9999999999',
+      'shippingAddress': 'Main Rd',
+      'shippingCity': 'Kakinada',
+      'shippingPostalCode': '533406',
+      'productTitle': 'Water Purifier',
+      'paymentMethod': 'COD',
+      'totalAmount': 4500,
+      'stage': 'ready_for_pickup',
+    });
+    expect(disp.pickupCity, 'Kakinada');
+    expect(disp.stage, 'ready_for_pickup');
   });
 }

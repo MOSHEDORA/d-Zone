@@ -125,7 +125,7 @@ public class ServiceMarketplaceController {
 
     @GetMapping("/alerts")
     public List<ServiceAlertEntity> listMyAlerts() {
-        return alertRepo.findByProviderIdOrderByCreatedAtDesc(authHelper.requirePrincipal().uid());
+        return service.listAlertsForProvider(authHelper.requirePrincipal().uid());
     }
 
     @PostMapping("/alerts/{alertId}/seen")

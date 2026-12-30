@@ -355,7 +355,7 @@ export function ServiceSupplierDashboard({
   useEffect(() => {
     if (!hasValidSupplierKyc) return;
     void loadDeliveryDispatches();
-    const unsubDelivery = subscribeRealtimeTopic(['delivery', 'orders'], () => {
+    const unsubDelivery = subscribeRealtimeTopic(['delivery', 'orders', 'kyc', 'geo'], () => {
       void loadDeliveryDispatches();
     });
     return () => unsubDelivery();

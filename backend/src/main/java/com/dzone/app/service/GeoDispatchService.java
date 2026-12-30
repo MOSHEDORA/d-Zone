@@ -1,9 +1,13 @@
 package com.dzone.app.service;
 
 import com.dzone.app.config.AppProperties;
+import com.dzone.app.model.DeliveryDispatchEntity;
 import com.dzone.app.model.GeoBroadcastEntity;
+import com.dzone.app.model.SellerStoreEntity;
 import com.dzone.app.model.VendorLocationEntity;
+import com.dzone.app.repository.DeliveryDispatchRepository;
 import com.dzone.app.repository.GeoBroadcastRepository;
+import com.dzone.app.repository.SellerStoreRepository;
 import com.dzone.app.repository.VendorLocationRepository;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
@@ -58,6 +62,8 @@ public class GeoDispatchService {
 
     private final VendorLocationRepository locationRepo;
     private final GeoBroadcastRepository broadcastRepo;
+    private final DeliveryDispatchRepository dispatchRepo;
+    private final SellerStoreRepository sellerRepo;
     private final RealtimeEventService sse;
     private final AppProperties properties;
     private final AuthHelper authHelper;
@@ -65,12 +71,16 @@ public class GeoDispatchService {
     public GeoDispatchService(
             VendorLocationRepository locationRepo,
             GeoBroadcastRepository broadcastRepo,
+            DeliveryDispatchRepository dispatchRepo,
+            SellerStoreRepository sellerRepo,
             RealtimeEventService sse,
             AppProperties properties,
             AuthHelper authHelper
     ) {
         this.locationRepo = locationRepo;
         this.broadcastRepo = broadcastRepo;
+        this.dispatchRepo = dispatchRepo;
+        this.sellerRepo = sellerRepo;
         this.sse = sse;
         this.properties = properties;
         this.authHelper = authHelper;
@@ -707,6 +717,12 @@ public class GeoDispatchService {
             loc.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
         }
         VendorLocationEntity saved = locationRepo.save(loc);
+        if (saved.getIsOnline() && authHelper.isVerifiedVendor(principal.uid(), kycRole)) {
+            if ("service_provider".equals(vendorType)) {
+                ensureDeliveryBroadcastsForPendingDispatches();
+            }
+            backfillOpenBroadcastsForVendor(principal.uid(), vendorType);
+        }
         sse.publish("geo", null);
         return saved;
     }
@@ -732,7 +748,7 @@ public class GeoDispatchService {
         if (isHyperlocalCategoryOrRef(category, refNumber)) {
             return List.of(2, 5, 10, 20);
         }
-        if ("service".equalsIgnoreCase(broadcastType)) {
+        if ("service".equalsIgnoreCase(broadcastType) || "delivery".equalsIgnoreCase(broadcastType)) {
             return List.of(3, 7, 12, 20);
         }
         return properties.getGeo().getRingsList();
@@ -795,7 +811,11 @@ public class GeoDispatchService {
 
         String category = strOr(body.get("category"), "Multi-Category");
         String refNumber = strOr(body.get("referenceNumber"), refId);
-        String broadcastType = "service".equals(str(body.get("broadcastType"))) ? "service" : "order";
+        String broadcastType = switch (str(body.get("broadcastType")).toLowerCase()) {
+            case "service" -> "service";
+            case "delivery" -> "delivery";
+            default -> "order";
+        };
         List<Integer> rings = resolveRingsFor(category, refNumber, broadcastType);
         int firstRadius = rings.isEmpty() ? 3 : rings.get(0);
         int timeoutSecs = Math.max(10, Math.min(600, intVal(body.get("ringTimeoutSeconds"), properties.getGeo().getRingTimeoutSeconds())));
@@ -847,6 +867,13 @@ public class GeoDispatchService {
     }
 
     public List<Map<String, Object>> listBroadcasts(AuthUserPrincipal principal, boolean isStaff, String scope, String typeFilter) {
+        if ("vendor".equalsIgnoreCase(scope) || ("all".equalsIgnoreCase(scope) && isStaff)) {
+            ensureDeliveryBroadcastsForPendingDispatches();
+        }
+        if ("vendor".equalsIgnoreCase(scope)) {
+            backfillOpenBroadcastsForVendor(principal.uid(), "service_provider");
+            backfillOpenBroadcastsForVendor(principal.uid(), "seller");
+        }
         List<GeoBroadcastEntity> all = broadcastRepo.findAllByOrderByCreatedAtDesc();
         Instant now = Instant.now();
         for (GeoBroadcastEntity gb : all) {
@@ -898,10 +925,12 @@ public class GeoDispatchService {
             return toDto(saved);
         }
 
-        if (!"searching".equals(gb.getStatus())) {
+        if (!"searching".equals(gb.getStatus()) && !"escalated_to_app_team".equals(gb.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This broadcast has already been claimed or closed.");
         }
-        if ("service".equalsIgnoreCase(gb.getBroadcastType())) {
+        if ("delivery".equalsIgnoreCase(gb.getBroadcastType())) {
+            authHelper.requireDeliveryAuthorized();
+        } else if ("service".equalsIgnoreCase(gb.getBroadcastType())) {
             authHelper.requireVerifiedServiceSupplier(principal.uid());
         } else {
             authHelper.requireVerifiedSeller(principal.uid());
@@ -922,6 +951,9 @@ public class GeoDispatchService {
         gb.setPings(pings);
         GeoBroadcastEntity saved = broadcastRepo.save(gb);
         sse.publish("geo", null);
+        if ("delivery".equalsIgnoreCase(gb.getBroadcastType())) {
+            sse.publish("delivery", null);
+        }
         return toDto(saved);
     }
 
@@ -976,11 +1008,294 @@ public class GeoDispatchService {
         broadcastRepo.save(gb);
     }
 
+    public void activateSellerLocationAfterApproval(String userId) {
+        String id = userId + ":seller";
+        Optional<VendorLocationEntity> locOpt = locationRepo.findById(id);
+        VendorLocationEntity loc;
+        if (locOpt.isPresent()) {
+            loc = locOpt.get();
+            if (!loc.getIsOnline()) {
+                loc.setIsOnline(true);
+            }
+        } else {
+            Optional<SellerStoreEntity> storeOpt = sellerRepo.findById(userId);
+            if (storeOpt.isEmpty()) return;
+            SellerStoreEntity st = storeOpt.get();
+            loc = new VendorLocationEntity();
+            loc.setId(id);
+            loc.setVendorId(userId);
+            loc.setVendorType("seller");
+            loc.setBusinessName(strOr(st.getStoreName(), "D-Zone Seller"));
+            loc.setOwnerName(strOr(st.getStoreName(), "Seller"));
+            loc.setCity(strOr(st.getCity(), "Bengaluru"));
+            loc.setAreaName(strOr(st.getCity(), "Bengaluru"));
+            loc.setPostalCode(str(st.getPostalCode()));
+            Map<String, Object> resolved = locate(loc.getCity(), loc.getPostalCode(), loc.getAreaName());
+            loc.setLat(((Number) resolved.get("lat")).doubleValue());
+            loc.setLng(((Number) resolved.get("lng")).doubleValue());
+            loc.setHasCoords(true);
+            loc.setCoordsSource("city_lookup");
+            if (st.getRegisteredCategories() != null && !st.getRegisteredCategories().isEmpty()) {
+                loc.setCategories(new ArrayList<>(st.getRegisteredCategories()));
+            }
+            loc.setBaseRadiusKm(15);
+            loc.setIsOnline(true);
+        }
+        locationRepo.save(loc);
+        backfillOpenBroadcastsForVendor(userId, "seller");
+    }
+
+    public void ensureDeliveryBroadcastsForPendingDispatches() {
+        for (DeliveryDispatchEntity d : dispatchRepo.findAllByOrderByCreatedAtDesc()) {
+            if ("ready_for_pickup".equalsIgnoreCase(d.getStage())) {
+                ensureDeliveryBroadcastForDispatch(d);
+            }
+        }
+    }
+
+    public void ensureDeliveryBroadcastForDispatch(DeliveryDispatchEntity dispatch) {
+        if (dispatch == null || !"ready_for_pickup".equalsIgnoreCase(dispatch.getStage())) return;
+        String dispatchId = dispatch.getDispatchId();
+        if (dispatchId == null || dispatchId.isBlank()) return;
+
+        boolean alreadyExists = broadcastRepo.findAllByOrderByCreatedAtDesc().stream()
+                .anyMatch(gb -> "delivery".equalsIgnoreCase(gb.getBroadcastType())
+                        && dispatchId.equals(gb.getReferenceId()));
+        if (alreadyExists) return;
+
+        String sellerPin = "";
+        String pickupCity = str(dispatch.getPickupCity());
+        String sellerAddress = "";
+        if (dispatch.getSellerId() != null && !dispatch.getSellerId().isBlank()) {
+            Optional<SellerStoreEntity> sellerOpt = sellerRepo.findById(dispatch.getSellerId());
+            if (sellerOpt.isPresent()) {
+                SellerStoreEntity st = sellerOpt.get();
+                sellerPin = str(st.getPostalCode());
+                if (pickupCity.isBlank()) pickupCity = str(st.getCity());
+                sellerAddress = str(st.getAddressLine());
+            }
+        }
+        if (pickupCity.isBlank()) pickupCity = strOr(dispatch.getShippingCity(), "Bengaluru");
+        if (sellerPin.isBlank()) sellerPin = str(dispatch.getShippingPostalCode());
+
+        double lat = dispatch.getPickupLat();
+        double lng = dispatch.getPickupLng();
+        boolean hasGps = Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001;
+        if (!hasGps) {
+            Map<String, Object> resolved = locate(pickupCity, sellerPin, "");
+            lat = ((Number) resolved.get("lat")).doubleValue();
+            lng = ((Number) resolved.get("lng")).doubleValue();
+        }
+
+        List<Integer> rings = resolveRingsFor("Delivery Boy & Local Courier", dispatch.getOrderNumber(), "delivery");
+        int firstRadius = rings.isEmpty() ? 3 : rings.get(0);
+        Instant now = Instant.now();
+
+        GeoBroadcastEntity gb = new GeoBroadcastEntity();
+        gb.setBroadcastId("geo_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+        gb.setBroadcastType("delivery");
+        gb.setReferenceId(dispatchId);
+        gb.setReferenceNumber(strOr(dispatch.getOrderNumber(), dispatchId));
+        gb.setCategory("Delivery Boy & Local Courier");
+        gb.setTitle(clamp("Pickup Ready · " + strOr(dispatch.getOrderNumber(), "Order"), 140));
+        String summary = strOr(dispatch.getItemSummary(), dispatch.getProductTitle());
+        String routeNote = strOr(dispatch.getStoreName(), "Seller") + " (" + pickupCity + (sellerPin.isBlank() ? "" : " " + sellerPin) + ") → " + strOr(dispatch.getShippingCity(), pickupCity);
+        gb.setItemSummary(clamp(summary.isBlank() ? routeNote : summary + " · " + routeNote, 300));
+        gb.setAmount(dispatch.getTotalAmount());
+        gb.setPaymentMethod(strOr(dispatch.getPaymentMethod(), "COD"));
+        gb.setPreferredVendorId("");
+        gb.setBuyerId(strOr(dispatch.getSellerId(), strOr(dispatch.getBuyerId(), "platform_dispatch")));
+        gb.setBuyerName(strOr(dispatch.getStoreName(), "Seller Pickup"));
+        gb.setBuyerPhone("");
+        gb.setBuyerAddress(clamp(sellerAddress.isBlank() ? pickupCity : sellerAddress, 200));
+        gb.setBuyerCity(clamp(pickupCity, 80));
+        gb.setBuyerPostalCode(clamp(sellerPin, 16));
+        gb.setBuyerLat(lat);
+        gb.setBuyerLng(lng);
+        gb.setBuyerHasGps(hasGps);
+        gb.setDeliveryDispatchId(dispatchId);
+        gb.setRingsKmRaw(rings.stream().map(String::valueOf).toList());
+        gb.setRingTimeoutSeconds(properties.getGeo().getRingTimeoutSeconds());
+        gb.setCurrentRingIndex(0);
+        gb.setCurrentRadiusKm(firstRadius);
+        gb.setNextEscalateAt(now.plusSeconds(properties.getGeo().getRingTimeoutSeconds()));
+        gb.setAppTeamEscalateAt(now.plusSeconds(properties.getGeo().getAppTeamTimeoutSeconds()));
+        gb.setStatus("searching");
+
+        pingVendorsInRing(gb, 0, firstRadius, now);
+        broadcastRepo.save(gb);
+        sse.publish("geo", null);
+        sse.publish("delivery", null);
+    }
+
+    public void markDeliveryBroadcastClaimed(String dispatchId, String vendorId, String vendorName) {
+        if (dispatchId == null || dispatchId.isBlank()) return;
+        Instant now = Instant.now();
+        boolean changed = false;
+        for (GeoBroadcastEntity gb : broadcastRepo.findAllByOrderByCreatedAtDesc()) {
+            if (!"delivery".equalsIgnoreCase(gb.getBroadcastType())) continue;
+            if (!dispatchId.equals(gb.getReferenceId()) && !dispatchId.equals(gb.getDeliveryDispatchId())) continue;
+            if ("accepted".equalsIgnoreCase(gb.getStatus()) || "cancelled".equalsIgnoreCase(gb.getStatus())) continue;
+            gb.setStatus("accepted");
+            gb.setAcceptedByVendorId(str(vendorId));
+            gb.setAcceptedByName(clamp(strOr(vendorName, "Delivery Partner"), 80));
+            List<Map<String, Object>> pings = new ArrayList<>(gb.getPings());
+            for (Map<String, Object> ping : pings) {
+                if (str(vendorId).equals(String.valueOf(ping.get("vendorId")))) {
+                    ping.put("status", "accepted");
+                    ping.put("respondedAt", now.toString());
+                } else if ("pending".equals(ping.get("status"))) {
+                    ping.put("status", "expired");
+                }
+            }
+            gb.setPings(pings);
+            broadcastRepo.save(gb);
+            changed = true;
+        }
+        if (changed) {
+            sse.publish("geo", null);
+            sse.publish("delivery", null);
+        }
+    }
+
+    public int backfillOpenBroadcastsForVendor(String vendorId, String vendorType) {
+        if (vendorId == null || vendorId.isBlank()) return 0;
+        String kycRole = "seller".equals(vendorType) ? "seller" : "service_supplier";
+        if (!authHelper.isVerifiedVendor(vendorId, kycRole)) return 0;
+
+        Optional<VendorLocationEntity> locOpt = locationRepo.findByVendorIdAndVendorType(vendorId, vendorType);
+        if (locOpt.isEmpty() || !locOpt.get().getIsOnline()) return 0;
+        VendorLocationEntity v = locOpt.get();
+
+        Instant now = Instant.now();
+        int addedCount = 0;
+        boolean touchedDelivery = false;
+        boolean touchedService = false;
+
+        for (GeoBroadcastEntity gb : broadcastRepo.findAllByOrderByCreatedAtDesc()) {
+            if (!"searching".equalsIgnoreCase(gb.getStatus())
+                    && !"escalated_to_app_team".equalsIgnoreCase(gb.getStatus())) {
+                continue;
+            }
+            String bType = gb.getBroadcastType() == null ? "order" : gb.getBroadcastType().toLowerCase();
+            String requiredVendorType = "order".equals(bType) ? "seller" : "service_provider";
+            if (!requiredVendorType.equals(vendorType)) continue;
+            if (vendorId.equals(gb.getBuyerId())) continue;
+            if (!vendorMatchesBroadcastCategory(v.getCategories(), gb.getCategory(), bType)) continue;
+
+            boolean alreadyPinged = gb.getPings().stream()
+                    .anyMatch(p -> vendorId.equals(String.valueOf(p.get("vendorId"))));
+            if (alreadyPinged) continue;
+
+            int effectiveRadiusKm = isHyperlocalCategoryOrRef(gb.getCategory(), gb.getReferenceNumber())
+                    ? Math.min(Math.max(gb.getCurrentRadiusKm(), v.getBaseRadiusKm()), 20)
+                    : Math.max(gb.getCurrentRadiusKm(), v.getBaseRadiusKm());
+
+            MatchResult match = matchVendorToBroadcast(gb, v, effectiveRadiusKm);
+            if (match == null) continue;
+
+            List<Map<String, Object>> pings = new ArrayList<>(gb.getPings());
+            Map<String, Object> ping = new LinkedHashMap<>();
+            ping.put("vendorId", v.getVendorId());
+            ping.put("vendorName", v.getBusinessName());
+            ping.put("vendorCity", v.getCity());
+            ping.put("vendorPostalCode", v.getPostalCode());
+            ping.put("distanceKm", match.distanceKm());
+            ping.put("matchReason", match.reason());
+            ping.put("ringIndex", gb.getCurrentRingIndex());
+            ping.put("radiusKm", effectiveRadiusKm);
+            ping.put("notifiedAt", now.toString());
+            ping.put("respondedAt", null);
+            ping.put("status", "pending");
+            pings.add(ping);
+            gb.setPings(pings);
+            broadcastRepo.save(gb);
+
+            addedCount++;
+            if ("delivery".equals(bType)) touchedDelivery = true;
+            if ("service".equals(bType)) touchedService = true;
+        }
+
+        if (addedCount > 0) {
+            sse.publish("geo", null);
+            if (touchedDelivery) sse.publish("delivery", null);
+            if (touchedService) sse.publish("services", vendorId);
+        }
+        return addedCount;
+    }
+
+    private record MatchResult(double distanceKm, String reason) {}
+
+    private boolean vendorMatchesBroadcastCategory(List<String> vendorCats, String broadcastCategory, String broadcastType) {
+        if (vendorCats == null || vendorCats.isEmpty()) return true;
+        if ("delivery".equalsIgnoreCase(broadcastType)) {
+            for (String c : vendorCats) {
+                if (c == null) continue;
+                String low = c.trim().toLowerCase();
+                if (low.contains("delivery") || low.contains("courier") || low.contains("parcel")
+                        || low.contains("logistics") || low.contains("rider") || low.contains("driver")
+                        || low.contains("kooli") || low.contains("transport")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (broadcastCategory == null || broadcastCategory.isBlank() || "multi-category".equalsIgnoreCase(broadcastCategory.trim())) {
+            return true;
+        }
+        String target = broadcastCategory.trim().toLowerCase();
+        for (String c : vendorCats) {
+            if (c != null && c.trim().equalsIgnoreCase(target)) return true;
+        }
+        return false;
+    }
+
+    private MatchResult matchVendorToBroadcast(GeoBroadcastEntity gb, VendorLocationEntity v, int effectiveRadiusKm) {
+        boolean hyperlocal = isHyperlocalCategoryOrRef(gb.getCategory(), gb.getReferenceNumber());
+        double dist = ServiceMarketplaceService.haversineKm(gb.getBuyerLat(), gb.getBuyerLng(), v.getLat(), v.getLng());
+        boolean hasValidCoords = (Math.abs(gb.getBuyerLat()) > 0.001 || Math.abs(gb.getBuyerLng()) > 0.001)
+                && (Math.abs(v.getLat()) > 0.001 || Math.abs(v.getLng()) > 0.001);
+
+        String targetPin = digitsOnly(gb.getBuyerPostalCode());
+        String vendorPin = digitsOnly(v.getPostalCode());
+        if (targetPin.length() >= 6 && targetPin.equals(vendorPin)) {
+            return new MatchResult(hasValidCoords ? dist : 0.0, "Same PIN Code");
+        }
+        String targetPrefix = targetPin.length() >= 3 ? targetPin.substring(0, 3) : "";
+        String vendorPrefix = vendorPin.length() >= 3 ? vendorPin.substring(0, 3) : "";
+        if (!targetPrefix.isEmpty() && targetPrefix.equals(vendorPrefix)) {
+            return new MatchResult(hasValidCoords ? dist : -1.0, "Same PIN Zone");
+        }
+        if (hasValidCoords && dist <= effectiveRadiusKm) {
+            return new MatchResult(dist, "GPS Nearby");
+        }
+        String targetCity = normalizeCityName(gb.getBuyerCity());
+        String vendorCity = normalizeCityName(v.getCity());
+        if (!targetCity.isEmpty() && !vendorCity.isEmpty()
+                && (targetCity.equals(vendorCity) || targetCity.contains(vendorCity) || vendorCity.contains(targetCity))) {
+            if (!hyperlocal || !hasValidCoords || dist <= 20.0) {
+                return new MatchResult(hasValidCoords ? dist : -1.0, "Same City");
+            }
+        }
+        return null;
+    }
+
+    private String digitsOnly(String raw) {
+        return raw == null ? "" : raw.replaceAll("\\D", "");
+    }
+
+    private String clamp(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+
     private void pingVendorsInRing(GeoBroadcastEntity gb, int ringIdx, int radiusKm, Instant now) {
         int effectiveRadiusKm = isHyperlocalCategoryOrRef(gb.getCategory(), gb.getReferenceNumber())
                 ? Math.min(radiusKm, 20)
                 : radiusKm;
-        String vendorType = "service".equals(gb.getBroadcastType()) ? "service_provider" : "seller";
+        String bType = gb.getBroadcastType() == null ? "order" : gb.getBroadcastType().toLowerCase();
+        String vendorType = "order".equals(bType) ? "seller" : "service_provider";
+        String kycRole = "seller".equals(vendorType) ? "seller" : "service_supplier";
         List<VendorLocationEntity> candidates = new ArrayList<>(locationRepo.findByVendorTypeAndIsOnlineTrue(vendorType));
         candidates.sort(Comparator.comparingDouble(v ->
                 ServiceMarketplaceService.haversineKm(gb.getBuyerLat(), gb.getBuyerLng(), v.getLat(), v.getLng())));
@@ -991,14 +1306,17 @@ public class GeoDispatchService {
         int newPings = 0;
         for (VendorLocationEntity v : candidates) {
             if (alreadyPinged.contains(v.getVendorId()) || v.getVendorId().equals(gb.getBuyerId())) continue;
-            double dist = ServiceMarketplaceService.haversineKm(gb.getBuyerLat(), gb.getBuyerLng(), v.getLat(), v.getLng());
-            if (dist <= effectiveRadiusKm) {
+            if (!authHelper.isVerifiedVendor(v.getVendorId(), kycRole)) continue;
+            if (!vendorMatchesBroadcastCategory(v.getCategories(), gb.getCategory(), bType)) continue;
+            MatchResult match = matchVendorToBroadcast(gb, v, effectiveRadiusKm);
+            if (match != null) {
                 Map<String, Object> ping = new LinkedHashMap<>();
                 ping.put("vendorId", v.getVendorId());
                 ping.put("vendorName", v.getBusinessName());
                 ping.put("vendorCity", v.getCity());
                 ping.put("vendorPostalCode", v.getPostalCode());
-                ping.put("distanceKm", dist);
+                ping.put("distanceKm", match.distanceKm());
+                ping.put("matchReason", match.reason());
                 ping.put("ringIndex", ringIdx);
                 ping.put("radiusKm", effectiveRadiusKm);
                 ping.put("notifiedAt", now.toString());

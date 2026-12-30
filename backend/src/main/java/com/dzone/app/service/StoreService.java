@@ -118,8 +118,7 @@ public class StoreService {
         if (body.containsKey("city")) user.setCity(clamp(str(body.get("city")), 80));
         if (body.containsKey("postalCode")) user.setPostalCode(clamp(str(body.get("postalCode")), 16));
         if (body.containsKey("accountMode")) {
-            String mode = str(body.get("accountMode"));
-            user.setAccountMode("seller".equalsIgnoreCase(mode) ? "seller" : "buyer");
+            user.setAccountMode(AuthService.normalizeAccountMode(str(body.get("accountMode"))));
         }
         AppUserEntity saved = userRepo.save(user);
         sse.publish("profile", saved.getUid());
@@ -1134,7 +1133,10 @@ public class StoreService {
         }
 
         populateDispatchModeAndCoords(d);
-        dispatchRepo.save(d);
+        DeliveryDispatchEntity saved = dispatchRepo.save(d);
+        if ("ready_for_pickup".equalsIgnoreCase(saved.getStage())) {
+            geoDispatchService.ensureDeliveryBroadcastForDispatch(saved);
+        }
         sse.publish("delivery", null);
     }
 

@@ -2459,7 +2459,9 @@ export function AdminDashboard({
                           ? 'Admin'
                           : user.accountMode === 'seller'
                             ? 'Seller'
-                            : 'Buyer';
+                            : user.accountMode === 'service_supplier'
+                              ? 'Service Seller'
+                              : 'Buyer';
 
                         return (
                           <div
@@ -2476,9 +2478,11 @@ export function AdminDashboard({
                                   className={`text-xs font-semibold ${
                                     userIsAdmin
                                       ? 'text-[#9E1B32]'
-                                      : user.accountMode === 'seller'
-                                        ? 'text-[#171514]'
-                                        : 'text-[#57524C]'
+                                      : user.accountMode === 'service_supplier'
+                                        ? 'text-[#047857]'
+                                        : user.accountMode === 'seller'
+                                          ? 'text-[#171514]'
+                                          : 'text-[#57524C]'
                                   }`}
                                 >
                                   {roleLabel}

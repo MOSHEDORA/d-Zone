@@ -147,6 +147,9 @@ public class CommerceOpsController {
         populateDispatchCoordinates(d, false);
 
         DeliveryDispatchEntity saved = dispatchRepo.save(d);
+        if ("ready_for_pickup".equalsIgnoreCase(saved.getStage())) {
+            geoDispatchService.ensureDeliveryBroadcastForDispatch(saved);
+        }
         sse.publish("delivery", null);
         return Map.of("dispatch", saved);
     }
@@ -163,6 +166,7 @@ public class CommerceOpsController {
         }
         authHelper.requireDeliveryAuthorized();
         backfillMissingDispatchesForReadyOrders();
+        geoDispatchService.ensureDeliveryBroadcastsForPendingDispatches();
         return Map.of("dispatches", dispatchRepo.findAllByOrderByCreatedAtDesc());
     }
 
@@ -219,7 +223,10 @@ public class CommerceOpsController {
             });
             d.setPackedAt(ord.getUpdatedAt() != null ? ord.getUpdatedAt() : Instant.now());
             populateDispatchCoordinates(d, false);
-            dispatchRepo.save(d);
+            DeliveryDispatchEntity savedOrdDisp = dispatchRepo.save(d);
+            if ("ready_for_pickup".equalsIgnoreCase(savedOrdDisp.getStage())) {
+                geoDispatchService.ensureDeliveryBroadcastForDispatch(savedOrdDisp);
+            }
         }
         for (AssistedOrderEntity ao : assistedOrderRepo.findAll()) {
             String st = ao.getStatus() == null ? "" : ao.getStatus().trim().toLowerCase();
@@ -252,7 +259,10 @@ public class CommerceOpsController {
             d.setStage("out_for_delivery".equals(st) || "shipped".equals(st) ? "taken" : "ready_for_pickup");
             d.setPackedAt(ao.getUpdatedAt() != null ? ao.getUpdatedAt() : Instant.now());
             populateDispatchCoordinates(d, false);
-            dispatchRepo.save(d);
+            DeliveryDispatchEntity savedAoDisp = dispatchRepo.save(d);
+            if ("ready_for_pickup".equalsIgnoreCase(savedAoDisp.getStage())) {
+                geoDispatchService.ensureDeliveryBroadcastForDispatch(savedAoDisp);
+            }
         }
     }
 
@@ -349,6 +359,7 @@ public class CommerceOpsController {
                     body.get("deliveryNote"),
                     actorName
             );
+            geoDispatchService.markDeliveryBroadcastClaimed(handed.getDispatchId(), p.uid(), actorName);
             return Map.of("dispatch", handed);
         }
 
@@ -500,6 +511,11 @@ public class CommerceOpsController {
         }
 
         DeliveryDispatchEntity saved = dispatchRepo.save(d);
+        if (!"ready_for_pickup".equalsIgnoreCase(stage)) {
+            geoDispatchService.markDeliveryBroadcastClaimed(saved.getDispatchId(), p.uid(), actorName);
+        } else {
+            geoDispatchService.ensureDeliveryBroadcastForDispatch(saved);
+        }
         sse.publish("delivery", null);
         sse.publish("orders", null);
         return Map.of("dispatch", saved);

@@ -189,7 +189,7 @@ export async function registerWithEmailPassword(input: {
   email: string;
   password: string;
   displayName: string;
-  accountMode: 'buyer' | 'seller';
+  accountMode: 'buyer' | 'seller' | 'service_supplier';
 }): Promise<{ user: User }> {
   const res = await fetch('/api/auth/register', {
     method: 'POST',

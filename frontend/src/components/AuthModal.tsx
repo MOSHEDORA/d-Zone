@@ -1054,48 +1054,55 @@ export function AuthModal({
                     )
                   ) : (
                     <form onSubmit={handleEmailAuth} className="space-y-3.5">
+                      <div>
+                        <label className="block text-xs font-medium text-[#171514] mb-1.5">
+                          {authTab === 'signup' ? 'Account Type' : 'Continue As'}
+                        </label>
+                        <div className="grid grid-cols-3 p-1 bg-[#EFECE6] gap-1">
+                          {(['buyer', 'seller', 'service_supplier'] as const).map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => setAccountMode(mode)}
+                              className={`min-h-[38px] px-1.5 text-[11px] sm:text-xs font-medium transition-colors cursor-pointer ${
+                                accountMode === mode
+                                  ? 'bg-white text-[#171514] shadow-sm font-semibold'
+                                  : 'text-[#6A625A] hover:text-[#171514]'
+                              }`}
+                            >
+                              {mode === 'buyer'
+                                ? 'Buyer'
+                                : mode === 'seller'
+                                  ? 'Seller'
+                                  : 'Service Seller'}
+                            </button>
+                          ))}
+                        </div>
+                        {accountMode === 'seller' && authTab === 'signup' && (
+                          <p className="mt-1.5 text-[11px] text-[#9E1B32] font-medium">
+                            Step 1 of 2: Create your SQL login, then enter Storefront &amp; KYC Proof next.
+                          </p>
+                        )}
+                        {accountMode === 'service_supplier' && authTab === 'signup' && (
+                          <p className="mt-1.5 text-[11px] text-[#047857] font-medium">
+                            Step 1 of 2: Create your SQL login, then complete Service Pro Profile &amp; KYC Proof next.
+                          </p>
+                        )}
+                      </div>
                       {authTab === 'signup' && (
-                        <>
-                          <div>
-                            <label className="block text-xs font-medium text-[#171514] mb-1.5">
-                              Account Type
-                            </label>
-                            <div className="grid grid-cols-2 p-1 bg-[#EFECE6] gap-1">
-                              {(['buyer', 'seller'] as const).map((mode) => (
-                                <button
-                                  key={mode}
-                                  type="button"
-                                  onClick={() => setAccountMode(mode)}
-                                  className={`min-h-[38px] text-xs font-medium transition-colors cursor-pointer ${
-                                    accountMode === mode
-                                      ? 'bg-white text-[#171514] shadow-sm font-semibold'
-                                      : 'text-[#6A625A] hover:text-[#171514]'
-                                  }`}
-                                >
-                                  {mode === 'buyer' ? 'Buyer Account' : 'Seller Store Account'}
-                                </button>
-                              ))}
-                            </div>
-                            {accountMode === 'seller' && (
-                              <p className="mt-1.5 text-[11px] text-[#9E1B32] font-medium">
-                                Step 1 of 2: Create your SQL login, then enter Storefront &amp; KYC Proof next.
-                              </p>
-                            )}
-                          </div>
-                          <div>
-                            <label className="block text-xs font-medium text-[#171514] mb-1">
-                              Full Name
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              value={signupName}
-                              onChange={(e) => setSignupName(e.target.value)}
-                              placeholder="e.g. Aarav Sharma"
-                              className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
-                            />
-                          </div>
-                        </>
+                        <div>
+                          <label className="block text-xs font-medium text-[#171514] mb-1">
+                            Full Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={signupName}
+                            onChange={(e) => setSignupName(e.target.value)}
+                            placeholder="e.g. Aarav Sharma"
+                            className="w-full px-3.5 py-2.5 text-sm border border-[#DCD4C8] bg-white focus:outline-none focus:border-[#9E1B32]"
+                          />
+                        </div>
                       )}
                       <div>
                         <label className="block text-xs font-medium text-[#171514] mb-1">
@@ -1150,7 +1157,9 @@ export function AuthModal({
                               ? 'Sign In with Email'
                               : accountMode === 'seller'
                                 ? 'Create Account & Continue to Seller Setup'
-                                : 'Create SQL Account'}
+                                : accountMode === 'service_supplier'
+                                  ? 'Create Account & Continue to Service Seller Setup'
+                                  : 'Create SQL Account'}
                         </span>
                         <ArrowRight className="w-4 h-4" />
                       </motion.button>
@@ -1236,13 +1245,13 @@ export function AuthModal({
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 p-1 bg-[#EFECE6] gap-1">
-                    {(['buyer', 'seller'] as const).map((mode) => (
+                  <div className="grid grid-cols-3 p-1 bg-[#EFECE6] gap-1">
+                    {(['buyer', 'seller', 'service_supplier'] as const).map((mode) => (
                       <button
                         key={mode}
                         type="button"
                         onClick={() => setAccountMode(mode)}
-                        className={`relative min-h-[42px] text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                        className={`relative min-h-[42px] px-1 text-[11px] sm:text-xs font-medium transition-colors cursor-pointer ${
                           accountMode === mode
                             ? 'text-[#171514]'
                             : 'text-[#6A625A] hover:text-[#171514]'
@@ -1256,11 +1265,20 @@ export function AuthModal({
                           />
                         )}
                         <span className="relative z-10">
-                          {mode === 'buyer' ? 'Buyer Profile' : 'Buyer + Seller Store'}
+                          {mode === 'buyer'
+                            ? 'Buyer'
+                            : mode === 'seller'
+                              ? 'Seller Store'
+                              : 'Service Seller'}
                         </span>
                       </button>
                     ))}
                   </div>
+                  {accountMode === 'service_supplier' && (
+                    <p className="text-xs text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-2 font-medium">
+                      Save your basic profile below to open the Service Seller Studio, where you can add your services &amp; submit KYC proof for Admin approval.
+                    </p>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -1718,7 +1736,9 @@ export function AuthModal({
                             ? existingSellerKyc?.status === 'verified'
                               ? 'Save & Open D-Zone Seller Hub'
                               : 'Submit Seller Details for Admin Approval'
-                            : 'Save Buyer Profile'}
+                            : accountMode === 'service_supplier'
+                              ? 'Save & Open Service Seller Studio'
+                              : 'Save Buyer Profile'}
                       </span>
                     </motion.button>
                   </div>

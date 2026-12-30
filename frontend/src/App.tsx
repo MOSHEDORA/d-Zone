@@ -700,7 +700,7 @@ function DivineFashionsApp() {
     };
 
     loadAlerts();
-    const unsub = subscribeRealtimeTopic(['services'], loadAlerts, 8000);
+    const unsub = subscribeRealtimeTopic(['services', 'kyc', 'geo'], loadAlerts, 8000);
     return () => {
       cancelled = true;
       unsub();
@@ -2497,7 +2497,12 @@ function DivineFashionsApp() {
           }
           const pending = pendingRoleAfterAuthRef.current;
           pendingRoleAfterAuthRef.current = null;
-          const nextRole = role === 'seller' ? 'seller' : pending || role;
+          const nextRole =
+            role === 'seller'
+              ? 'seller'
+              : role === 'service_supplier'
+                ? 'service_supplier'
+                : pending || role;
           handleSelectRole(nextRole);
         }}
       />

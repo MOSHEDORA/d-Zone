@@ -1504,6 +1504,7 @@ class DeliveryDispatch {
   final String orderId;
   final String orderNumber;
   final String storeName;
+  final String pickupCity;
   final String buyerName;
   final String buyerPhone;
   final String shippingAddress;
@@ -1523,6 +1524,7 @@ class DeliveryDispatch {
     required this.orderId,
     required this.orderNumber,
     required this.storeName,
+    this.pickupCity = '',
     required this.buyerName,
     required this.buyerPhone,
     required this.shippingAddress,
@@ -1543,6 +1545,7 @@ class DeliveryDispatch {
         orderId: toStrVal(j['orderId']),
         orderNumber: toStrVal(j['orderNumber'], toStrVal(j['orderId'])),
         storeName: toStrVal(j['storeName']),
+        pickupCity: toStrVal(j['pickupCity']),
         buyerName: toStrVal(j['buyerName']),
         buyerPhone: toStrVal(j['buyerPhone']),
         shippingAddress: toStrVal(j['shippingAddress']),
@@ -1889,6 +1892,7 @@ class ServiceAlert {
   final String category;
   final String serviceTitle;
   final String areaLabel;
+  final String matchReason;
   final double providerNetAmount;
   final String status;
 
@@ -1898,6 +1902,7 @@ class ServiceAlert {
     required this.category,
     required this.serviceTitle,
     required this.areaLabel,
+    this.matchReason = '',
     required this.providerNetAmount,
     required this.status,
   });
@@ -1908,6 +1913,7 @@ class ServiceAlert {
         category: toStrVal(j['category']),
         serviceTitle: toStrVal(j['serviceTitle'], 'Service Job'),
         areaLabel: toStrVal(j['areaLabel']),
+        matchReason: toStrVal(j['matchReason']),
         providerNetAmount: toDoubleVal(j['providerNetAmount'], toDoubleVal(j['price'])),
         status: toStrVal(j['status'], 'pending'),
       );
@@ -1921,6 +1927,8 @@ class GeoBroadcast {
   final String referenceNumber;
   final String category;
   final String title;
+  final String itemSummary;
+  final String deliveryDispatchId;
   final double amount;
   final String buyerName;
   final String buyerCity;
@@ -1935,6 +1943,8 @@ class GeoBroadcast {
     required this.referenceNumber,
     required this.category,
     required this.title,
+    this.itemSummary = '',
+    this.deliveryDispatchId = '',
     required this.amount,
     required this.buyerName,
     required this.buyerCity,
@@ -1950,6 +1960,8 @@ class GeoBroadcast {
         referenceNumber: toStrVal(j['referenceNumber'], toStrVal(j['referenceId'])),
         category: toStrVal(j['category']),
         title: toStrVal(j['title']),
+        itemSummary: toStrVal(j['itemSummary']),
+        deliveryDispatchId: toStrVal(j['deliveryDispatchId']),
         amount: toDoubleVal(j['amount']),
         buyerName: toStrVal(j['buyerName']),
         buyerCity: toStrVal(j['buyerCity']),

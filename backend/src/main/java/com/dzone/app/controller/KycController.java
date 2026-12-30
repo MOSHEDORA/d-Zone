@@ -11,7 +11,9 @@ import com.dzone.app.repository.VendorKycRepository;
 import com.dzone.app.repository.VendorLocationRepository;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
+import com.dzone.app.service.ServiceMarketplaceService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -32,6 +34,8 @@ public class KycController {
     private final ServiceProviderRepository spRepo;
     private final SellerPayoutAccountRepository payoutRepo;
     private final VendorLocationRepository vendorLocationRepo;
+    private final ServiceMarketplaceService serviceMarketplaceService;
+    private final GeoDispatchService geoDispatchService;
     private final RealtimeEventService sse;
 
     public KycController(
@@ -41,6 +45,8 @@ public class KycController {
             ServiceProviderRepository spRepo,
             SellerPayoutAccountRepository payoutRepo,
             VendorLocationRepository vendorLocationRepo,
+            ServiceMarketplaceService serviceMarketplaceService,
+            GeoDispatchService geoDispatchService,
             RealtimeEventService sse
     ) {
         this.authHelper = authHelper;
@@ -49,6 +55,8 @@ public class KycController {
         this.spRepo = spRepo;
         this.payoutRepo = payoutRepo;
         this.vendorLocationRepo = vendorLocationRepo;
+        this.serviceMarketplaceService = serviceMarketplaceService;
+        this.geoDispatchService = geoDispatchService;
         this.sse = sse;
     }
 
@@ -179,6 +187,16 @@ public class KycController {
         VendorKycEntity saved = kycRepo.save(rec);
         if ("rejected".equals(decision)) {
             setVendorOffline(rec.getUserId(), rec.getVendorRole());
+        } else if ("verified".equals(decision)) {
+            if ("service_supplier".equals(rec.getVendorRole())) {
+                serviceMarketplaceService.activateProviderAfterApproval(rec.getUserId());
+                geoDispatchService.ensureDeliveryBroadcastsForPendingDispatches();
+                geoDispatchService.backfillOpenBroadcastsForVendor(rec.getUserId(), "service_provider");
+                sse.publish("delivery", null);
+            } else {
+                geoDispatchService.activateSellerLocationAfterApproval(rec.getUserId());
+            }
+            sse.publish("orders", null);
         }
         sse.publish("kyc", rec.getUserId());
         sse.publish("admin", null);

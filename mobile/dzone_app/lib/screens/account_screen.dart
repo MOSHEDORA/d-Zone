@@ -506,19 +506,30 @@ class _AccountScreenState extends State<AccountScreen> {
             ),
           ],
 
-          if (_authTab == _AuthTab.register) ...[
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: _accountMode,
-              decoration: const InputDecoration(labelText: 'Account Role'),
-              items: const [
-                DropdownMenuItem(value: 'buyer', child: Text('Buyer / Customer')),
-                DropdownMenuItem(value: 'seller', child: Text('Seller / Store Owner')),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _accountMode = v);
-              },
+          if (_authTab != _AuthTab.forgot) ...[
+            const SizedBox(height: 12),
+            Text(
+              _authTab == _AuthTab.register ? 'Account Role' : 'Continue As',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DZoneTheme.ink),
             ),
+            const SizedBox(height: 6),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'buyer', label: Text('Buyer', style: TextStyle(fontSize: 11.5))),
+                ButtonSegment(value: 'seller', label: Text('Seller', style: TextStyle(fontSize: 11.5))),
+                ButtonSegment(value: 'service_supplier', label: Text('Service Seller', style: TextStyle(fontSize: 10.5))),
+              ],
+              selected: {_accountMode},
+              onSelectionChanged: (sel) => setState(() => _accountMode = sel.first),
+            ),
+            if (_accountMode == 'service_supplier')
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text(
+                  'Offer repair, cleaning, salon, delivery & home services (KYC approval required).',
+                  style: TextStyle(fontSize: 11, color: DZoneTheme.emerald, fontWeight: FontWeight.w600),
+                ),
+              ),
           ],
 
           if (_authTab == _AuthTab.forgot && _forgotStepVerify) ...[
@@ -563,7 +574,11 @@ class _AccountScreenState extends State<AccountScreen> {
               _busy
                   ? 'Please wait...'
                   : _authTab == _AuthTab.register
-                      ? 'Create Account'
+                      ? (_accountMode == 'service_supplier'
+                          ? 'Create Service Seller Account'
+                          : _accountMode == 'seller'
+                              ? 'Create Seller Account'
+                              : 'Create Account')
                       : _authTab == _AuthTab.forgot
                           ? (_forgotStepVerify ? 'Update Password' : 'Send Reset Code')
                           : 'Sign In',
@@ -586,11 +601,18 @@ class _AccountScreenState extends State<AccountScreen> {
         _toast('Account created & synced!');
         if (_accountMode == 'seller' && mounted) {
           _push(SellerStudioScreen(store: s), refreshOnPop: true);
+        } else if (_accountMode == 'service_supplier' && mounted) {
+          _push(ServiceSupplierScreen(store: s), refreshOnPop: true);
         }
       } else if (_authTab == _AuthTab.signIn) {
         await s.login(_emailCtrl.text, _passCtrl.text);
         if (mounted) setState(() => _addingAccount = false);
         _toast('Signed in & synced!');
+        if (_accountMode == 'seller' && mounted) {
+          _push(SellerStudioScreen(store: s), refreshOnPop: true);
+        } else if (_accountMode == 'service_supplier' && mounted) {
+          _push(ServiceSupplierScreen(store: s), refreshOnPop: true);
+        }
       } else {
         if (!_forgotStepVerify) {
           final res = await s.api.requestPasswordReset(_emailCtrl.text);
@@ -631,9 +653,11 @@ class _AccountScreenState extends State<AccountScreen> {
         ? 'ADMIN'
         : s.isEmployee
             ? 'EMPLOYEE'
-            : s.isSellerMode
-                ? 'SELLER'
-                : 'BUYER';
+            : (s.profile?.accountMode ?? s.user?.accountMode) == 'service_supplier'
+                ? 'SERVICE SELLER'
+                : s.isSellerMode
+                    ? 'SELLER'
+                    : 'BUYER';
     return Column(
       children: [
         // Branded Profile + Wallet Card
@@ -893,11 +917,12 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  initialValue: mode == 'seller' ? 'seller' : 'buyer',
+                  initialValue: (mode == 'seller' || mode == 'service_supplier') ? mode : 'buyer',
                   decoration: const InputDecoration(labelText: 'Account Mode'),
                   items: const [
                     DropdownMenuItem(value: 'buyer', child: Text('Buyer / Customer')),
                     DropdownMenuItem(value: 'seller', child: Text('Seller / Store Owner')),
+                    DropdownMenuItem(value: 'service_supplier', child: Text('Service Seller / Pro')),
                   ],
                   onChanged: (v) {
                     if (v != null) setSheet(() => mode = v);

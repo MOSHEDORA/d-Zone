@@ -1,7 +1,7 @@
 import type { Timestamp } from './lib/timestamp';
 import { appConfig } from './config/appConfig';
 
-export type AccountMode = 'buyer' | 'seller';
+export type AccountMode = 'buyer' | 'seller' | 'service_supplier';
 export type StorefrontSection = 'marketplace' | 'groceries' | 'pharmacy' | 'food';
 export type UserRole =
   | 'buyer'

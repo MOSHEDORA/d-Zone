@@ -74,7 +74,7 @@ public class AuthService {
                 : displayNameRaw.trim();
         if (displayName.length() > 80) displayName = displayName.substring(0, 80);
 
-        String accountMode = "seller".equalsIgnoreCase(accountModeRaw) ? "seller" : "buyer";
+        String accountMode = normalizeAccountMode(accountModeRaw);
 
         AppUserEntity user = new AppUserEntity();
         user.setUid("usr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20));
@@ -345,5 +345,15 @@ public class AuthService {
         out.put("isAdmin", access.isAdmin());
         out.put("isEmployee", access.isEmployee());
         return out;
+    }
+
+    public static String normalizeAccountMode(String raw) {
+        if (raw == null) return "buyer";
+        String m = raw.trim().toLowerCase().replace('-', '_').replace(' ', '_');
+        if (m.equals("seller")) return "seller";
+        if (m.equals("service_supplier") || m.equals("service_seller") || m.equals("service_pro") || m.equals("services_seller")) {
+            return "service_supplier";
+        }
+        return "buyer";
     }
 }

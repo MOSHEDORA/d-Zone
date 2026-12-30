@@ -81,6 +81,7 @@ class AppStore extends ChangeNotifier {
   ServiceProvider? myServiceProvider;
   List<ServiceAlert> serviceAlerts = [];
   List<GeoBroadcast> vendorBroadcasts = [];
+  List<DeliveryDispatch> deliveryDispatches = [];
 
   GeoLocation location = const GeoLocation(
     city: '',
@@ -284,6 +285,7 @@ class AppStore extends ChangeNotifier {
       api.fetchServiceAlerts().catchError((_) => serviceAlerts),
       api.fetchServiceBookings(scope: 'provider').catchError((_) => providerBookings),
       api.fetchMyKyc().catchError((_) => (seller: sellerKyc, serviceSupplier: serviceSupplierKyc)),
+      api.fetchGeoBroadcasts(scope: 'vendor').catchError((_) => vendorBroadcasts),
     ]);
     myServiceProvider = res[0] as ServiceProvider?;
     serviceOfferings = res[1] as List<ServiceOffering>;
@@ -292,6 +294,12 @@ class AppStore extends ChangeNotifier {
     final kycPair = res[4] as ({VendorKycRecord? seller, VendorKycRecord? serviceSupplier});
     sellerKyc = kycPair.seller;
     serviceSupplierKyc = kycPair.serviceSupplier;
+    vendorBroadcasts = res[5] as List<GeoBroadcast>;
+    if (serviceSupplierKyc?.isVerified == true) {
+      try {
+        deliveryDispatches = await api.fetchDispatches(scope: 'all');
+      } catch (_) {}
+    }
     notifyListeners();
   }
 
@@ -752,6 +760,7 @@ class AppStore extends ChangeNotifier {
     myServiceProvider = null;
     serviceAlerts = [];
     vendorBroadcasts = [];
+    deliveryDispatches = [];
     searchQuery = '';
     serviceSearchQuery = '';
     activeCategory = 'All';
@@ -951,6 +960,8 @@ class AppStore extends ChangeNotifier {
     );
     if (accountMode == 'seller' && isSignedIn) {
       unawaited(refreshSellerWorkspace());
+    } else if (accountMode == 'service_supplier' && isSignedIn) {
+      unawaited(refreshServiceSupplierWorkspace());
     }
     notifyListeners();
   }

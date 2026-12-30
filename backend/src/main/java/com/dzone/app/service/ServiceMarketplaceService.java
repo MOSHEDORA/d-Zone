@@ -89,6 +89,9 @@ public class ServiceMarketplaceService {
         }
         ServiceProviderEntity saved = providerRepo.save(sp);
         syncVendorLocationFromProvider(saved);
+        if (saved.getIsOnline() && verified) {
+            backfillSearchingBookingsForProvider(saved);
+        }
         sse.publish("services", null);
         sse.publish("geo", null);
         return saved;
@@ -103,9 +106,136 @@ public class ServiceMarketplaceService {
         sp.setIsOnline(isOnline);
         ServiceProviderEntity saved = providerRepo.save(sp);
         syncVendorLocationFromProvider(saved);
+        if (isOnline) {
+            backfillSearchingBookingsForProvider(saved);
+        }
         sse.publish("services", null);
         sse.publish("geo", null);
         return saved;
+    }
+
+    public Optional<ServiceProviderEntity> activateProviderAfterApproval(String userId) {
+        Optional<ServiceProviderEntity> opt = providerRepo.findById(userId);
+        if (opt.isEmpty()) return Optional.empty();
+        ServiceProviderEntity sp = opt.get();
+        if (!sp.getIsOnline()) {
+            sp.setIsOnline(true);
+            sp = providerRepo.save(sp);
+        }
+        syncVendorLocationFromProvider(sp);
+        backfillSearchingBookingsForProvider(sp);
+        return Optional.of(sp);
+    }
+
+    public List<ServiceAlertEntity> listAlertsForProvider(String providerId) {
+        providerRepo.findById(providerId).ifPresent(sp -> {
+            if (sp.getIsOnline() && authHelper.isVerifiedVendor(providerId, "service_supplier")) {
+                backfillSearchingBookingsForProvider(sp);
+            }
+        });
+        return alertRepo.findByProviderIdOrderByCreatedAtDesc(providerId);
+    }
+
+    public int backfillSearchingBookingsForProvider(ServiceProviderEntity sp) {
+        if (sp == null || !sp.getIsOnline()) return 0;
+        if (!authHelper.isVerifiedVendor(sp.getProviderId(), "service_supplier")) return 0;
+
+        Set<String> existingBookingIds = new HashSet<>();
+        for (ServiceAlertEntity existing : alertRepo.findByProviderIdOrderByCreatedAtDesc(sp.getProviderId())) {
+            existingBookingIds.add(existing.getBookingId());
+        }
+
+        List<ServiceBookingEntity> allBookings = bookingRepo.findAll();
+        int created = 0;
+        for (ServiceBookingEntity booking : allBookings) {
+            if (!"searching".equalsIgnoreCase(booking.getStatus())) continue;
+            if (sp.getProviderId().equals(booking.getBuyerId())) continue;
+            if (existingBookingIds.contains(booking.getBookingId())) continue;
+            if (!providerMatchesCategory(sp.getCategories(), booking.getCategory())) continue;
+
+            MatchOutcome match = evaluateProximityMatch(
+                    booking.isHasCoords(), booking.getLat(), booking.getLng(),
+                    booking.getPostalCode(), booking.getCity(),
+                    sp.isHasCoords(), sp.getLat(), sp.getLng(),
+                    sp.getRadiusKm(), sp.getPostalCode(), sp.getCity()
+            );
+            if (match == null) continue;
+
+            ServiceAlertEntity alert = new ServiceAlertEntity();
+            alert.setAlertId(genId("alt"));
+            alert.setBookingId(booking.getBookingId());
+            alert.setBookingNumber(booking.getBookingNumber());
+            alert.setProviderId(sp.getProviderId());
+            alert.setBuyerId(booking.getBuyerId());
+            alert.setCategory(booking.getCategory());
+            alert.setServiceTitle(booking.getServiceTitle());
+            alert.setAreaLabel(booking.getCity() + (booking.getPostalCode().isBlank() ? "" : " · PIN " + booking.getPostalCode()));
+            alert.setDistanceKm(match.distanceKm());
+            alert.setMatchReason(match.reason());
+            alert.setPrice(booking.getPrice());
+            alert.setProviderNetAmount(booking.getProviderNetAmount());
+            alert.setScheduledDate(booking.getScheduledDate());
+            alert.setScheduledSlot(booking.getScheduledSlot());
+            alert.setStatus("new");
+            alertRepo.save(alert);
+
+            booking.setNotifiedCount(booking.getNotifiedCount() + 1);
+            bookingRepo.save(booking);
+            existingBookingIds.add(booking.getBookingId());
+            created++;
+        }
+        if (created > 0) {
+            sse.publish("services", sp.getProviderId());
+            sse.publish("services", null);
+        }
+        return created;
+    }
+
+    private record MatchOutcome(double distanceKm, String reason) {}
+
+    private boolean providerMatchesCategory(List<String> providerCats, String targetCategory) {
+        if (providerCats == null || providerCats.isEmpty()) return true;
+        if (targetCategory == null || targetCategory.isBlank()) return true;
+        String target = targetCategory.trim().toLowerCase();
+        for (String c : providerCats) {
+            if (c != null && c.trim().equalsIgnoreCase(target)) return true;
+        }
+        return false;
+    }
+
+    private MatchOutcome evaluateProximityMatch(
+            boolean targetHasCoords, double targetLat, double targetLng,
+            String targetPostal, String targetCity,
+            boolean spHasCoords, double spLat, double spLng,
+            int spRadiusKm, String spPostal, String spCity
+    ) {
+        double dist = -1;
+        String reason = null;
+        if (targetHasCoords && spHasCoords
+                && (Math.abs(targetLat) > 0.001 || Math.abs(targetLng) > 0.001)
+                && (Math.abs(spLat) > 0.001 || Math.abs(spLng) > 0.001)) {
+            dist = haversineKm(targetLat, targetLng, spLat, spLng);
+            if (dist <= Math.max(5, Math.min(120, spRadiusKm))) {
+                reason = "GPS Nearby";
+            }
+        }
+        String cleanTargetPin = targetPostal == null ? "" : targetPostal.replaceAll("\\D", "");
+        String cleanSpPin = spPostal == null ? "" : spPostal.replaceAll("\\D", "");
+        if (reason == null && cleanTargetPin.length() >= 6 && cleanTargetPin.equals(cleanSpPin)) {
+            reason = "Same PIN Code";
+        }
+        String targetPinPrefix = extractPinPrefix(targetPostal);
+        String spPinPrefix = extractPinPrefix(spPostal);
+        if (reason == null && !"000".equals(targetPinPrefix) && targetPinPrefix.equals(spPinPrefix)) {
+            reason = "Same PIN Zone";
+        }
+        String targetCityKey = normalizeCityKey(targetCity == null ? "" : targetCity);
+        String spCityKey = normalizeCityKey(spCity == null ? "" : spCity);
+        if (reason == null && !targetCityKey.isBlank() && !spCityKey.isBlank()
+                && (spCityKey.contains(targetCityKey) || targetCityKey.contains(spCityKey))) {
+            reason = "Same City";
+        }
+        return reason == null ? null : new MatchOutcome(dist, reason);
     }
 
     private void syncVendorLocationFromProvider(ServiceProviderEntity sp) {

@@ -20,6 +20,7 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   Timer? _approvalPollTimer;
+  Timer? _liveAlertPollTimer;
   bool _loading = true;
 
   bool get _isApproved =>
@@ -28,13 +29,14 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this);
+    _tabs = TabController(length: 4, vsync: this);
     _load();
   }
 
   @override
   void dispose() {
     _approvalPollTimer?.cancel();
+    _liveAlertPollTimer?.cancel();
     _tabs.dispose();
     super.dispose();
   }
@@ -43,8 +45,15 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
     if (_isApproved) {
       _approvalPollTimer?.cancel();
       _approvalPollTimer = null;
+      _liveAlertPollTimer ??= Timer.periodic(const Duration(seconds: 20), (_) async {
+        if (!mounted || !_isApproved) return;
+        await widget.store.refreshServiceSupplierWorkspace();
+        if (mounted) setState(() {});
+      });
       return;
     }
+    _liveAlertPollTimer?.cancel();
+    _liveAlertPollTimer = null;
     _approvalPollTimer ??= Timer.periodic(const Duration(seconds: 15), (_) async {
       if (!mounted) return;
       final wasApproved = _isApproved;
@@ -54,7 +63,8 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
       if (!wasApproved && _isApproved) {
         _approvalPollTimer?.cancel();
         _approvalPollTimer = null;
-        _toast('Approved by Admin! Your Service Pro Studio is now unlocked.');
+        _syncApprovalPoll();
+        _toast('Approved by Admin! Pending orders & nearby alerts are now synced.');
       }
     });
   }
@@ -88,6 +98,16 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
     final myOfferings = s.serviceOfferings
         .where((o) => o.providerId == (pr?.providerId ?? s.user?.uid))
         .toList();
+    final openServiceAlerts = s.serviceAlerts
+        .where((a) => a.status == 'new' || a.status == 'seen' || a.status == 'pending')
+        .length;
+    final openGeoAlerts = s.vendorBroadcasts
+        .where((b) => b.status == 'searching' || b.status == 'escalated_to_app_team')
+        .length;
+    final openAlertTotal = openServiceAlerts + openGeoAlerts;
+    final readyPickupCount = s.deliveryDispatches
+        .where((d) => d.stage == 'ready_for_pickup')
+        .length;
 
     return Scaffold(
       appBar: AppBar(
@@ -103,13 +123,15 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
         bottom: approved
             ? TabBar(
                 controller: _tabs,
+                isScrollable: true,
                 indicatorColor: const Color(0xFF93C5FD),
                 labelColor: Colors.white,
                 unselectedLabelColor: Colors.white70,
-                tabs: const [
-                  Tab(text: 'Profile & KYC'),
-                  Tab(text: 'Packages'),
-                  Tab(text: 'Jobs & Alerts'),
+                tabs: [
+                  const Tab(text: 'Profile & KYC'),
+                  const Tab(text: 'Packages'),
+                  Tab(text: openAlertTotal > 0 ? 'Alerts ($openAlertTotal)' : 'Jobs & Alerts'),
+                  Tab(text: readyPickupCount > 0 ? 'Delivery ($readyPickupCount)' : 'Delivery'),
                 ],
               )
             : null,
@@ -139,7 +161,7 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                     setState(() {});
                     _syncApprovalPoll();
                     if (!wasApproved && _isApproved) {
-                      _toast('Approved by Admin! Your Service Pro Studio is now unlocked.');
+                      _toast('Approved by Admin! Pending orders & nearby alerts are now synced.');
                     } else if (s.serviceSupplierKyc?.isPending == true) {
                       _toast('Still pending Admin review.');
                     }
@@ -153,6 +175,7 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                     _buildProfileTab(s, pr),
                     _buildPackagesTab(s, myOfferings),
                     _buildJobsTab(s),
+                    _buildDeliveryTab(s, pr),
                   ],
                 ),
     );
@@ -329,12 +352,111 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
 
   Widget _buildJobsTab(AppStore s) {
     final jobs = s.providerBookings;
+    final activeGeoAlerts = s.vendorBroadcasts
+        .where((b) => b.status == 'searching' || b.status == 'escalated_to_app_team')
+        .toList();
     return RefreshIndicator(
       color: DZoneTheme.sapphire,
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
         children: [
+          if (activeGeoAlerts.isNotEmpty) ...[
+            Text('Nearby Pickup & Live Radar Alerts (${activeGeoAlerts.length})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            ...activeGeoAlerts.map((b) => Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: b.broadcastType == 'delivery' ? const Color(0xFFFFFBEB) : const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: b.broadcastType == 'delivery' ? const Color(0xFFFCD34D) : const Color(0xFFA7F3D0),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: b.broadcastType == 'delivery' ? const Color(0xFFD97706) : DZoneTheme.emerald,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              b.broadcastType == 'delivery' ? 'DELIVERY PICKUP' : b.broadcastType.toUpperCase(),
+                              style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${b.buyerCity}${b.buyerPostalCode.isNotEmpty ? " · PIN ${b.buyerPostalCode}" : ""}',
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: DZoneTheme.muted),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(b.title.isNotEmpty ? b.title : b.referenceNumber, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      if (b.itemSummary.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(b.itemSummary, style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                        ),
+                      const SizedBox(height: 4),
+                      Text('${b.buyerName} · ${formatINR(b.amount)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () async {
+                              try {
+                                await s.api.respondGeoBroadcast(b.broadcastId, 'decline');
+                                _toast('Alert dismissed');
+                                await _load();
+                              } catch (e) {
+                                _toast(e.toString());
+                              }
+                            },
+                            child: const Text('Skip'),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: b.broadcastType == 'delivery' ? const Color(0xFFD97706) : DZoneTheme.emerald,
+                            ),
+                            onPressed: () async {
+                              try {
+                                await s.api.respondGeoBroadcast(b.broadcastId, 'accept');
+                                if (b.broadcastType == 'delivery' && b.deliveryDispatchId.isNotEmpty) {
+                                  await s.api.updateDispatchStage(
+                                    dispatchId: b.deliveryDispatchId,
+                                    stage: 'picked',
+                                    deliveryNote: 'Accepted from nearby pickup alert',
+                                  );
+                                  _toast('Pickup claimed! Check the Delivery tab to complete handover.');
+                                  _tabs.animateTo(3);
+                                } else {
+                                  _toast('Request accepted!');
+                                }
+                                await _load();
+                              } catch (e) {
+                                _toast(e.toString());
+                              }
+                            },
+                            child: Text(b.broadcastType == 'delivery' ? 'Claim Pickup' : 'Accept'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                )),
+            const SizedBox(height: 12),
+          ],
           Text('Incoming Job Alerts (${s.serviceAlerts.length})', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           if (s.serviceAlerts.isEmpty)
@@ -354,7 +476,20 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(a.serviceTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Row(
+                        children: [
+                          Expanded(child: Text(a.serviceTitle, style: const TextStyle(fontWeight: FontWeight.w800))),
+                          if (a.matchReason.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: DZoneTheme.sapphire.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(a.matchReason, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
+                            ),
+                        ],
+                      ),
                       Text('${a.category} · ${a.areaLabel} · Earn ${formatINR(a.providerNetAmount)}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
                       const SizedBox(height: 8),
                       Row(
@@ -461,6 +596,156 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                 ),
               )),
         ],
+      ),
+    );
+  }
+
+  Widget _buildDeliveryTab(AppStore s, ServiceProvider? pr) {
+    final myCity = (pr?.city ?? '').trim().toLowerCase();
+    final myPin = (pr?.postalCode ?? '').replaceAll(RegExp(r'\D'), '');
+    final myPinPrefix = myPin.length >= 3 ? myPin.substring(0, 3) : '';
+
+    bool isNearMe(DeliveryDispatch d) {
+      final dPin = d.shippingPostalCode.replaceAll(RegExp(r'\D'), '');
+      if (myPin.isNotEmpty && dPin == myPin) return true;
+      if (myPinPrefix.isNotEmpty && dPin.startsWith(myPinPrefix)) return true;
+      final pCity = d.pickupCity.trim().toLowerCase();
+      final sCity = d.shippingCity.trim().toLowerCase();
+      if (myCity.isNotEmpty &&
+          ((pCity.isNotEmpty && (pCity.contains(myCity) || myCity.contains(pCity))) ||
+              (sCity.isNotEmpty && (sCity.contains(myCity) || myCity.contains(sCity))))) {
+        return true;
+      }
+      return false;
+    }
+
+    final list = [...s.deliveryDispatches];
+    list.sort((a, b) {
+      final aReady = a.stage == 'ready_for_pickup' ? 0 : 1;
+      final bReady = b.stage == 'ready_for_pickup' ? 0 : 1;
+      if (aReady != bReady) return aReady.compareTo(bReady);
+      final aNear = isNearMe(a) ? 0 : 1;
+      final bNear = isNearMe(b) ? 0 : 1;
+      return aNear.compareTo(bNear);
+    });
+
+    if (list.isEmpty) {
+      return RefreshIndicator(
+        color: DZoneTheme.sapphire,
+        onRefresh: _load,
+        child: ListView(
+          children: const [
+            SizedBox(height: 110),
+            Center(
+              child: Text(
+                'No packed orders waiting for pickup yet.\nPending orders near your PIN will appear here automatically.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: DZoneTheme.muted, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: DZoneTheme.sapphire,
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+        itemCount: list.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (_, idx) {
+          final d = list[idx];
+          final near = isNearMe(d);
+          final isReady = d.stage == 'ready_for_pickup';
+          return Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isReady && near ? const Color(0xFFFFFBEB) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: isReady && near ? const Color(0xFFF59E0B) : DZoneTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(d.orderNumber, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: DZoneTheme.sapphire)),
+                    const SizedBox(width: 6),
+                    if (near)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: DZoneTheme.emerald, borderRadius: BorderRadius.circular(6)),
+                        child: const Text('NEAR YOU', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ),
+                    const Spacer(),
+                    Text(d.stage.replaceAll('_', ' ').toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: DZoneTheme.muted)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(d.productTitle, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                const SizedBox(height: 3),
+                Text('Pickup: ${d.storeName}${d.pickupCity.isNotEmpty ? " (${d.pickupCity})" : ""}', style: const TextStyle(fontSize: 12, color: DZoneTheme.ink)),
+                Text('Drop: ${d.shippingAddress}, ${d.shippingCity} ${d.shippingPostalCode}', style: const TextStyle(fontSize: 11.5, color: DZoneTheme.muted)),
+                const SizedBox(height: 4),
+                Text('${d.buyerName} · ${d.paymentMethod.toUpperCase()} · ${formatINR(d.totalAmount)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (d.stage == 'ready_for_pickup')
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFD97706)),
+                        onPressed: () async {
+                          try {
+                            await s.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'picked');
+                            _toast('Parcel picked up from ${d.storeName}!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
+                        },
+                        icon: const Icon(Icons.inventory_2_outlined, size: 16),
+                        label: const Text('Pick Up Parcel', style: TextStyle(fontSize: 12)),
+                      ),
+                    if (d.stage == 'ready_for_pickup' || d.stage == 'picked')
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: DZoneTheme.sapphire),
+                        onPressed: () async {
+                          try {
+                            await s.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'taken');
+                            _toast('Marked Out for Delivery!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
+                        },
+                        icon: const Icon(Icons.delivery_dining_rounded, size: 16),
+                        label: const Text('Out for Delivery', style: TextStyle(fontSize: 12)),
+                      ),
+                    if (d.stage == 'taken' || d.stage == 'hub_out_for_delivery')
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
+                        onPressed: () async {
+                          try {
+                            await s.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'delivered');
+                            _toast('Order marked Delivered!');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          }
+                        },
+                        icon: const Icon(Icons.check_circle_outline, size: 16),
+                        label: const Text('Mark Delivered', style: TextStyle(fontSize: 12)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

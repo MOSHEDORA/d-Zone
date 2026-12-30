@@ -210,16 +210,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   subtitle: Text(u.email),
                   trailing: TextButton(
                     onPressed: () async {
-                      final next = u.accountMode == 'seller' ? 'buyer' : 'seller';
+                      final next = u.accountMode == 'buyer'
+                          ? 'seller'
+                          : u.accountMode == 'seller'
+                              ? 'service_supplier'
+                              : 'buyer';
                       try {
                         await widget.store.api.adminUpdateUserMode(u.uid, next);
-                        _toast('Updated mode to $next');
+                        _toast('Updated mode to ${next == 'service_supplier' ? 'Service Seller' : next}');
                         await _load();
                       } catch (e) {
                         _toast(e.toString());
                       }
                     },
-                    child: Text(u.accountMode.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                    child: Text(
+                      u.accountMode == 'service_supplier' ? 'SERVICE SELLER' : u.accountMode.toUpperCase(),
+                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
               )),
