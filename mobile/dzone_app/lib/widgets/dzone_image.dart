@@ -58,15 +58,20 @@ class DZoneImage extends StatefulWidget {
   }
 
   static bool isProductImageEndpoint(String url) {
-    return url.contains('/api/store/product-images/');
+    return url.contains('/api/store/product-images/') ||
+        url.contains('/api/classifieds/images/');
   }
 
   static String resolveFullUrl(String raw, String base) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return '';
     if (trimmed.startsWith('data:image/')) return trimmed;
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
     final cleanBase = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+    if (trimmed.startsWith('classified-img://')) {
+      final id = trimmed.substring('classified-img://'.length);
+      return '$cleanBase/api/classifieds/images/${Uri.encodeComponent(id)}';
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
     if (trimmed.startsWith('/')) return '$cleanBase$trimmed';
     return '$cleanBase/$trimmed';
   }

@@ -441,7 +441,7 @@ export function ClassifiedsView({
 
   return (
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6 pb-24 md:pb-12">
-      {/* Dedicated OLX Hero Tile */}
+      {/* Dedicated D-Zone ReUse Hero Tile */}
       <section className="rounded-3xl bg-gradient-to-br from-[#0F766E] via-[#115E59] to-[#134E4A] text-white p-5 sm:p-8 shadow-md relative overflow-hidden">
         <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-teal-300/15 blur-2xl pointer-events-none" />
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-5">

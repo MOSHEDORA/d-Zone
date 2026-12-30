@@ -183,7 +183,7 @@ export function ClassifiedPostWizard({
       <div className="px-5 sm:px-7 py-5 bg-gradient-to-r from-[#0F766E] to-[#115E59] text-white flex items-center justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-[0.16em] text-teal-100 font-semibold">
-            OLX-Style Free Listing
+            D-Zone ReUse Free Listing
           </p>
           <h2 className="font-editorial text-2xl sm:text-3xl font-semibold mt-0.5">
             {isEdit ? 'Edit Your Pre-Owned Ad' : 'Post a Free Ad in 60 Seconds'}

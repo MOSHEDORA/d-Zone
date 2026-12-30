@@ -487,7 +487,7 @@ export const RoleSelectorScreen: React.FC<RoleSelectorScreenProps> = ({
                         </span>
                         <div className="min-w-0">
                           <h3 className="text-base font-bold text-[#171514] font-sans">
-                            Pre-Owned Buy &amp; Sell (OLX)
+                            D-Zone ReUse · Old Products
                           </h3>
                           <p className="text-xs text-[#4E4740] mt-0.5 leading-relaxed">
                             Post free ads, chat with local buyers/sellers, negotiate offers &amp; close deals.

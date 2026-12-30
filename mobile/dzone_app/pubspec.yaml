@@ -1,7 +1,7 @@
 name: dzone_app
 description: D-Zone Marketplace native Android and iOS app synced live with the web platform.
 publish_to: 'none'
-version: 2.11.0+14
+version: 2.12.0+15
 
 environment:
   sdk: ^3.5.0

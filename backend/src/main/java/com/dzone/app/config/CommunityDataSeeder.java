@@ -16,7 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
- * Seeds isolated demo records for Pre-Owned Classifieds (OLX) and Volunteer Hub
+ * Seeds isolated demo records for D-Zone ReUse (Pre-Owned Market) and Volunteer Hub
  * strictly when those dedicated tables are empty. Does not touch any e-commerce tables.
  */
 @Component

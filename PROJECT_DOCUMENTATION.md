@@ -35,10 +35,10 @@ Instead of forcing users to install separate apps for shopping, groceries, medic
 | **Food & Dining** | Local restaurants, meals, biryani, pizza, tiffins & quick delivery | Dedicated `food_*` cart/order tables |
 | **Home Services** | On-demand local pros (electrician, plumber, AC, mechanic, laptop/mobile tech, etc.) | Dedicated `service_*` tables with GPS matching |
 | **Logistics & Delivery** | Quick local rider delivery (within 20 km) + Intercity Courier Hub handover & AWB tracking | Dedicated `delivery_dispatches` & courier webhooks |
-| **Pre-Owned Buy & Sell (OLX)** | Peer-to-peer used goods marketplace: free ads, real-time chat, offers, reserve & deal close | **100% isolated** (`classified_*` tables, `/api/classifieds/**`, hidden shopping bag) |
+| **Pre-Owned Buy & Sell (D-Zone ReUse)** | Peer-to-peer used goods marketplace: free ads, real-time chat, offers, reserve & deal close | **100% isolated** (`classified_*` tables, `/api/classifieds/**`, hidden shopping bag) |
 | **Volunteer & Care Hub** | Blood donor registry (with blood-group compatibility), surplus food donation, meal distribution helpers, relief drives & smart notifications | **100% isolated** (`volunteer_*` tables, `/api/volunteer/**`, hidden shopping bag) |
 
-> **Important Architectural Rule:** The **Pre-Owned (OLX)** and **Volunteer & Care Hub** tabs never read from or write to `products`, `cart_items`, `orders`, or `seller_stores`. Users can use them freely without affecting any e-commerce checkout or inventory state.
+> **Important Architectural Rule:** The **Pre-Owned (D-Zone ReUse)** and **Volunteer & Care Hub** tabs never read from or write to `products`, `cart_items`, `orders`, or `seller_stores`. Users can use them freely without affecting any e-commerce checkout or inventory state.
 
 ---
 
@@ -56,7 +56,7 @@ flowchart TD
         CoreAPI["Core E-Commerce & Verticals API"]
         SvcAPI["Home Services & Geo-Dispatch API"]
         LogAPI["Courier / Delivery & Payments API"]
-        ClsAPI["Isolated Classifieds (OLX) API"]
+        ClsAPI["Isolated Classifieds (D-Zone ReUse) API"]
         VolAPI["Isolated Volunteer & Care Hub API"]
         SSE["Real-Time Event Hub (SSE)"]
     end
@@ -257,7 +257,7 @@ Hibernate JPA (`ddl-auto: update`) automatically creates and evolves all tables 
 | `ml_events` | User & catalog training signals (searches, views, wishlist, add-to-bag) |
 | `ml_rules` | Custom classification/routing rules managed by admins |
 
-### 4.6 Pre-Owned Buy & Sell — OLX Module (100% Isolated)
+### 4.6 Pre-Owned Buy & Sell — D-Zone ReUse Module (100% Isolated)
 | Table | Purpose |
 | :--- | :--- |
 | `classified_listings` | Used/giveaway ads: title, category, condition, age, bill/box/warranty, price, negotiable/free flags, location, views, favorites, featured, status (`active`, `reserved`, `sold`, `paused`, `removed`), buyer deal info |
@@ -299,7 +299,7 @@ Hibernate JPA (`ddl-auto: update`) automatically creates and evolves all tables 
 | `/api/reviews`, `/api/sellers/scores` | `CommerceOpsController` | Mixed | Cancellations, returns, reviews, seller scores, admin ops |
 | `/api/catalog/**`, `/api/pymodel/**`, `/api/agent/intake` | `CatalogMlController` | Public / Auth | Smart NLP search, URL/vision extraction, DORA intake agent, ML signals |
 | `/api/events/stream`, `/api/health`, `/api/infra/status` | `RealtimeController`, `InfraController` | Public | SSE stream, Render health check, Kafka/Solr status |
-| **`/api/classifieds/**`** | **`ClassifiedsController`** | **Mixed** | **OLX browse/stats/images (public); post/edit/bump/delete, favorites, chat, offers, reserve/sold, report (auth)** |
+| **`/api/classifieds/**`** | **`ClassifiedsController`** | **Mixed** | **D-Zone ReUse browse/stats/images (public); post/edit/bump/delete, favorites, chat, offers, reserve/sold, report (auth)** |
 | **`/api/volunteer/**`** | **`VolunteerController`** | **Mixed** | **Stats/requests/directory/commitments (public); donor profile, availability, create request, smart alerts, join/withdraw/fulfill (auth)** |
 
 ---
@@ -347,7 +347,7 @@ Hibernate JPA (`ddl-auto: update`) automatically creates and evolves all tables 
 - Manage **Staff/Employee access**, **Service Regions**, **Intercity Orders toggle**, and **Area Delivery Pricing**.
 - Oversee **all users, sellers, products, orders, payouts, finance ledger, and ML rules**.
 
-### 6.7 Pre-Owned Buyers & Sellers (OLX Tab — Separate Community Tile)
+### 6.7 Pre-Owned Buyers & Sellers (D-Zone ReUse Tab — Separate Community Tile)
 - **Zero-commission peer-to-peer trading** (phones, bikes, cars, laptops, furniture, books, rentals, giveaways).
 - **Sellers** post free ads in a 4-step wizard with up to 6 photos, condition grade, age, bill/box/warranty checkboxes, negotiable or **Free Giveaway** mode, hide-phone privacy toggle, **Bump to Top**, Pause/Resume, Edit & Mark Sold.
 - **Buyers** filter by category, city, condition, price range, negotiable & free-only; save favorites; view safety tips; **report suspicious ads**; chat live with quick replies; send/counter price offers.
@@ -401,7 +401,7 @@ flowchart LR
     F --> G["OTP verification -> Service Completed"]
 ```
 
-### 7.3 Pre-Owned Buy & Sell (OLX) Workflow
+### 7.3 Pre-Owned Buy & Sell (D-Zone ReUse) Workflow
 ```mermaid
 flowchart LR
     A["Seller completes 4-step Post Free Ad Wizard\n(Category, Details/Bill/Box, Up to 6 Photos, Price & City)"] --> B["Ad goes live on Browse\n(Separate from E-Commerce Catalog)"]
@@ -448,7 +448,7 @@ d-Zone/
 │   ├── pom.xml
 │   └── src/main/
 │       ├── java/com/dzone/app/
-│       │   ├── classifieds/        # Isolated OLX module (5 entities, 5 repos, controller)
+│       │   ├── classifieds/        # Isolated D-Zone ReUse module (5 entities, 5 repos, controller)
 │       │   ├── volunteer/          # Isolated Volunteer Hub (4 entities, 4 repos, controller)
 │       │   ├── verticals/          # Isolated food, kirana, pharmacy, marketplace controllers/tables
 │       │   ├── config/             # AppProperties, DataSeeder, CommunityDataSeeder, exception handler
@@ -504,7 +504,7 @@ d-Zone/
   - Public `GET`: catalog browsing, service listings, classifieds browse/images/stats, volunteer stats/requests/directory.
   - Strictly Authenticated: carts, orders, KYC, seller studio, support, posting/editing/deleting ads, favorites, chats, offers, volunteer profile, notifications, join/fulfill.
 - **Privacy Protection**:
-  - Sellers on OLX can enable **Hide Phone** (chat-only).
+  - Sellers on D-Zone ReUse can enable **Hide Phone** (chat-only).
   - Volunteer phone numbers are **masked** for signed-out guests in the public directory & request cards.
 - **SSRF-Safe URL Extraction**: `python_ml/url_extractor.py` blocks private/internal IPs before fetching remote product pages.
 - **Module Isolation**: Both `classifieds` and `volunteer` live in separate Java packages, separate SQL tables, separate `/api/*` namespaces, separate SSE topics, and separate UI tiles with the e-commerce Shopping Bag hidden whenever active.

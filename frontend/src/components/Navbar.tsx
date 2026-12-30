@@ -111,7 +111,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isShopView =
     !choosingRole && userRole === 'buyer' && activeView === 'shop';
   const activeHeaderLabel = isClassifiedsHome
-    ? 'Buy & Sell (OLX)'
+    ? 'D-Zone ReUse'
     : isVolunteerHome
       ? 'Volunteer & Care'
       : isServicesHome

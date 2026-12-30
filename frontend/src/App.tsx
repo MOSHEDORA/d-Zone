@@ -1961,7 +1961,7 @@ function DivineFashionsApp() {
           items: [
             {
               id: 'buyer-classifieds',
-              label: 'Buy & Sell Pre-Owned (OLX)',
+              label: 'D-Zone ReUse (Old Products)',
               icon: Tag,
               badge: classifiedsUnreadCount,
               active: activeView === 'classifieds',
