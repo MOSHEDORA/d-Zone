@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Briefcase,
   Check,
+  HeartHandshake,
   LogIn,
   LogOut,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
+  Tag,
   Wrench,
 } from 'lucide-react';
 import type {
@@ -34,6 +36,8 @@ interface RoleSelectorScreenProps {
   currentRole: UserRole | null;
   canDismiss: boolean;
   onSelectRole: (role: UserRole) => void;
+  onOpenClassifieds?: () => void;
+  onOpenVolunteer?: () => void;
   onDismiss: () => void;
   onOpenAuth: () => void;
   onSwitchAccount: () => Promise<void>;
@@ -89,6 +93,8 @@ export const RoleSelectorScreen: React.FC<RoleSelectorScreenProps> = ({
   currentRole,
   canDismiss,
   onSelectRole,
+  onOpenClassifieds,
+  onOpenVolunteer,
   onDismiss,
   onOpenAuth,
   onSwitchAccount,
@@ -462,6 +468,60 @@ export const RoleSelectorScreen: React.FC<RoleSelectorScreenProps> = ({
                 );
               })}
             </div>
+
+            {(onOpenClassifieds || onOpenVolunteer) && (
+              <div className="mt-8 pt-7 border-t border-[#E5DED3]">
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#6A625A] mb-3.5">
+                  Community Tiles · Separate from Main Store Cart
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {onOpenClassifieds && (
+                    <button
+                      type="button"
+                      onClick={onOpenClassifieds}
+                      className="group text-left rounded-2xl border border-[#99F6E4] hover:border-[#0F766E] bg-gradient-to-br from-[#F0FDFA] via-white to-[#ECFDF5] p-5 shadow-xs hover:shadow-md transition-all flex items-center justify-between gap-4 cursor-pointer"
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <span className="w-11 h-11 rounded-xl bg-[#0F766E] text-white inline-flex items-center justify-center shrink-0 shadow-xs">
+                          <Tag className="w-5 h-5" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-[#171514] font-sans">
+                            Pre-Owned Buy &amp; Sell (OLX)
+                          </h3>
+                          <p className="text-xs text-[#4E4740] mt-0.5 leading-relaxed">
+                            Post free ads, chat with local buyers/sellers, negotiate offers &amp; close deals.
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-[#0F766E] shrink-0 transition-transform group-hover:translate-x-1" />
+                    </button>
+                  )}
+                  {onOpenVolunteer && (
+                    <button
+                      type="button"
+                      onClick={onOpenVolunteer}
+                      className="group text-left rounded-2xl border border-[#FECDD3] hover:border-[#BE123C] bg-gradient-to-br from-[#FFF1F2] via-white to-[#FFF7ED] p-5 shadow-xs hover:shadow-md transition-all flex items-center justify-between gap-4 cursor-pointer"
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <span className="w-11 h-11 rounded-xl bg-[#9F1239] text-white inline-flex items-center justify-center shrink-0 shadow-xs">
+                          <HeartHandshake className="w-5 h-5" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-[#171514] font-sans">
+                            Volunteer &amp; Care Hub
+                          </h3>
+                          <p className="text-xs text-[#4E4740] mt-0.5 leading-relaxed">
+                            Blood group donor registration, food donation, distribution helpers &amp; instant alerts.
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-[#9F1239] shrink-0 transition-transform group-hover:translate-x-1" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {firebaseUser?.email && (
               <p className="mt-7 text-xs text-[#6E675F]">

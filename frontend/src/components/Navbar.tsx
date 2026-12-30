@@ -1,12 +1,14 @@
 import React from 'react';
 import {
   ArrowLeftRight,
+  HeartHandshake,
   HeartPulse,
   LayoutGrid,
   LogIn,
   Menu,
   ShoppingBag,
   ShoppingBasket,
+  Tag,
   UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
@@ -18,6 +20,8 @@ interface NavbarProps {
   activeView: AppView;
   storefrontSection: StorefrontSection;
   bagCount: number;
+  classifiedsUnreadCount?: number;
+  volunteerUnreadCount?: number;
   isSignedIn: boolean;
   choosingRole: boolean;
   showSidebarToggle: boolean;
@@ -25,6 +29,8 @@ interface NavbarProps {
   onToggleSidebar: () => void;
   onSelectStorefrontSection: (section: StorefrontSection) => void;
   onSelectServices: () => void;
+  onSelectClassifieds: () => void;
+  onSelectVolunteer: () => void;
   onOpenBag: () => void;
   onOpenAuth: () => void;
   onGoHome: () => void;
@@ -82,6 +88,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeView,
   storefrontSection,
   bagCount,
+  classifiedsUnreadCount = 0,
+  volunteerUnreadCount = 0,
   isSignedIn,
   choosingRole,
   showSidebarToggle,
@@ -89,6 +97,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleSidebar,
   onSelectStorefrontSection,
   onSelectServices,
+  onSelectClassifieds,
+  onSelectVolunteer,
   onOpenBag,
   onOpenAuth,
   onGoHome,
@@ -96,19 +106,25 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const isServicesHome =
     !choosingRole && (userRole === 'service_buyer' || activeView === 'services');
+  const isClassifiedsHome = !choosingRole && activeView === 'classifieds';
+  const isVolunteerHome = !choosingRole && activeView === 'volunteer';
   const isShopView =
     !choosingRole && userRole === 'buyer' && activeView === 'shop';
-  const activeHeaderLabel = isServicesHome
-    ? 'Services'
-    : isShopView || activeView === 'orders'
-    ? storefrontSection === 'groceries'
-      ? 'Groceries & Kirana'
-      : storefrontSection === 'pharmacy'
-        ? 'Health & Pharmacy'
-        : storefrontSection === 'food'
-          ? 'Food & Dining'
-          : 'Marketplace'
-    : ROLE_LABELS[userRole];
+  const activeHeaderLabel = isClassifiedsHome
+    ? 'Buy & Sell (OLX)'
+    : isVolunteerHome
+      ? 'Volunteer & Care'
+      : isServicesHome
+        ? 'Services'
+        : isShopView || activeView === 'orders'
+          ? storefrontSection === 'groceries'
+            ? 'Groceries & Kirana'
+            : storefrontSection === 'pharmacy'
+              ? 'Health & Pharmacy'
+              : storefrontSection === 'food'
+                ? 'Food & Dining'
+                : 'Marketplace'
+          : ROLE_LABELS[userRole];
 
   return (
     <>
@@ -122,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={onToggleSidebar}
               aria-label="Toggle left navigation menu"
               aria-expanded={sidebarOpen}
-              title="Open navigation menu (Buy Products, Services, Sale Products, Sale Services)"
+              title="Open navigation menu (Buy Products, Services, Buy & Sell, Volunteer)"
               className="h-9 w-9 sm:h-10 sm:w-10 rounded-lg border border-[#E5E0D8] bg-[#FAF9F7] text-[#171514] hover:border-[#171514] hover:bg-white active:scale-95 transition-all inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
               <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -140,8 +156,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
             {!choosingRole && (
               <>
-                <span className="text-[#D4CCC0] hidden xl:inline">/</span>
-                <span className="text-xs sm:text-sm font-medium text-[#5C564E] truncate hidden xl:inline">
+                <span className="text-[#D4CCC0] hidden 2xl:inline">/</span>
+                <span className="text-xs sm:text-sm font-medium text-[#5C564E] truncate hidden 2xl:inline">
                   {activeHeaderLabel}
                 </span>
               </>
@@ -153,9 +169,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         {!choosingRole && (
           <nav
             aria-label="Storefront screens"
-            className="hidden lg:flex flex-1 justify-center min-w-0 mx-2"
+            className="hidden lg:flex flex-1 justify-center min-w-0 mx-1.5"
           >
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F5F2EC] border border-[#E6E0D6] max-w-full overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-0.5 xl:gap-1 p-1 rounded-xl bg-[#F5F2EC] border border-[#E6E0D6] max-w-full overflow-x-auto no-scrollbar">
               {STOREFRONT_SECTION_TABS.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = isShopView && storefrontSection === tab.id;
@@ -165,15 +181,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                     type="button"
                     onClick={() => onSelectStorefrontSection(tab.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`h-8 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                    className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
                       isActive
                         ? tab.activeClass
                         : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden xl:inline">{tab.label}</span>
-                    <span className="xl:hidden">{tab.shortLabel}</span>
+                    <span className="hidden 2xl:inline">{tab.label}</span>
+                    <span className="2xl:hidden">{tab.shortLabel}</span>
                   </button>
                 );
               })}
@@ -181,7 +197,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onSelectServices}
                 aria-current={isServicesHome ? 'page' : undefined}
-                className={`h-8 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
+                className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
                   isServicesHome
                     ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
                     : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
@@ -189,6 +205,47 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Wrench className="w-3.5 h-3.5 shrink-0" />
                 <span>Services</span>
+              </button>
+              <span className="w-px h-5 bg-[#DDD6CB] mx-0.5 shrink-0" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={onSelectClassifieds}
+                aria-current={isClassifiedsHome ? 'page' : undefined}
+                className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
+                  isClassifiedsHome
+                    ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                    : 'border-transparent text-[#0F766E] hover:bg-teal-50'
+                }`}
+              >
+                <Tag className="w-3.5 h-3.5 shrink-0" />
+                <span>Buy &amp; Sell</span>
+                {classifiedsUnreadCount > 0 && (
+                  <span className={`min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${
+                    isClassifiedsHome ? 'bg-white text-[#0F766E]' : 'bg-[#0F766E] text-white'
+                  }`}>
+                    {classifiedsUnreadCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={onSelectVolunteer}
+                aria-current={isVolunteerHome ? 'page' : undefined}
+                className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
+                  isVolunteerHome
+                    ? 'bg-[#9F1239] text-white border-[#9F1239] shadow-xs'
+                    : 'border-transparent text-[#9F1239] hover:bg-rose-50'
+                }`}
+              >
+                <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+                <span>Volunteer</span>
+                {volunteerUnreadCount > 0 && (
+                  <span className={`min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${
+                    isVolunteerHome ? 'bg-white text-[#9F1239]' : 'bg-[#BE123C] text-white'
+                  }`}>
+                    {volunteerUnreadCount}
+                  </span>
+                )}
               </button>
             </div>
           </nav>
@@ -207,7 +264,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {!choosingRole && userRole === 'buyer' && (
+          {!choosingRole && userRole === 'buyer' && !isClassifiedsHome && !isVolunteerHome && (
             <button
               type="button"
               onClick={onOpenBag}
@@ -273,6 +330,42 @@ export const Navbar: React.FC<NavbarProps> = ({
         >
           <Wrench className="w-3.5 h-3.5 shrink-0" />
           <span>Services</span>
+        </button>
+        <button
+          type="button"
+          onClick={onSelectClassifieds}
+          aria-current={isClassifiedsHome ? 'page' : undefined}
+          className={`min-h-[34px] px-3 rounded-full border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap active:scale-95 transition-all cursor-pointer ${
+            isClassifiedsHome
+              ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+              : 'bg-teal-50/70 border-teal-200 text-[#0F766E]'
+          }`}
+        >
+          <Tag className="w-3.5 h-3.5 shrink-0" />
+          <span>Buy &amp; Sell</span>
+          {classifiedsUnreadCount > 0 && (
+            <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-amber-400 text-[#171514] text-[9px] font-bold inline-flex items-center justify-center">
+              {classifiedsUnreadCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onSelectVolunteer}
+          aria-current={isVolunteerHome ? 'page' : undefined}
+          className={`min-h-[34px] px-3 rounded-full border text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap active:scale-95 transition-all cursor-pointer ${
+            isVolunteerHome
+              ? 'bg-[#9F1239] text-white border-[#9F1239] shadow-xs'
+              : 'bg-rose-50/70 border-rose-200 text-[#9F1239]'
+          }`}
+        >
+          <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+          <span>Volunteer</span>
+          {volunteerUnreadCount > 0 && (
+            <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#BE123C] text-white text-[9px] font-bold inline-flex items-center justify-center">
+              {volunteerUnreadCount}
+            </span>
+          )}
         </button>
       </div>
     )}

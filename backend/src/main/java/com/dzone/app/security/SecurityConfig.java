@@ -63,6 +63,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/delivery-pricing/quote", "/api/delivery-pricing/areas").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/payments/config", "/api/events/stream").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/logistics/partners", "/api/service-regions/public", "/api/service-regions/check").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/classifieds/listings", "/api/classifieds/listings/**", "/api/classifieds/images/**", "/api/classifieds/stats").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/volunteer/stats", "/api/volunteer/requests", "/api/volunteer/requests/*/commitments", "/api/volunteer/directory").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook", "/api/logistics/webhook/**").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/**").permitAll()

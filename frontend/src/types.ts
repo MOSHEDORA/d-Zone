@@ -2541,6 +2541,8 @@ export type AppView =
   | 'shop'
   | 'services'
   | 'service_supplier'
+  | 'classifieds'
+  | 'volunteer'
   | 'orders'
   | 'support'
   | 'seller'

@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Clock,
   Heart,
+  HeartHandshake,
   HeartPulse,
   LifeBuoy,
   Package,
@@ -14,6 +15,7 @@ import {
   ShoppingBasket,
   Sparkles,
   Store,
+  Tag,
   User as UserIcon,
   UtensilsCrossed,
   Wrench,
@@ -26,6 +28,7 @@ import { AuthModal } from './components/AuthModal';
 import { BuyerAccountView } from './components/BuyerAccountView';
 import { BuyerStorefront } from './components/BuyerStorefront';
 import { CartDrawer } from './components/CartDrawer';
+import { ClassifiedsView } from './components/ClassifiedsView';
 import { CustomerSupportView } from './components/CustomerSupportView';
 import { DoraAgentWidget } from './components/DoraAgentWidget';
 import {
@@ -37,6 +40,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlossyViewTransition } from './components/GlossySurface';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Navbar } from './components/Navbar';
+import { VolunteerView } from './components/VolunteerView';
 import { OrderByAttachmentModal } from './components/OrderByAttachmentModal';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { RoleSelectorScreen } from './components/RoleSelectorScreen';
@@ -236,6 +240,8 @@ function DivineFashionsApp() {
   const [liveAlertBanner, setLiveAlertBanner] = useState<ServiceAlert | null>(null);
   const [sellerApproved, setSellerApproved] = useState(false);
   const [serviceSupplierApproved, setServiceSupplierApproved] = useState(false);
+  const [classifiedsUnreadCount, setClassifiedsUnreadCount] = useState(0);
+  const [volunteerUnreadCount, setVolunteerUnreadCount] = useState(0);
 
   // Admin-only live Firestore state
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
@@ -1381,6 +1387,34 @@ function DivineFashionsApp() {
     handleSelectRole('service_buyer');
   };
 
+  const handleOpenClassifieds = () => {
+    setMobileSidebarOpen(false);
+    setRolePickerOpen(false);
+    setCartOpen(false);
+    setWishlistOpen(false);
+    setSelectedProduct(null);
+    if (userRole !== 'buyer') {
+      if (firebaseUser) writeSessionRole(firebaseUser.uid, 'buyer');
+      setSessionRole('buyer');
+    }
+    setActiveView('classifieds');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenVolunteer = () => {
+    setMobileSidebarOpen(false);
+    setRolePickerOpen(false);
+    setCartOpen(false);
+    setWishlistOpen(false);
+    setSelectedProduct(null);
+    if (userRole !== 'buyer') {
+      if (firebaseUser) writeSessionRole(firebaseUser.uid, 'buyer');
+      setSessionRole('buyer');
+    }
+    setActiveView('volunteer');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleOpenRolePicker = () => {
     setMobileSidebarOpen(false);
     setCartOpen(false);
@@ -1922,6 +1956,27 @@ function DivineFashionsApp() {
             },
           ],
         },
+        {
+          title: 'Community Hub (Separate)',
+          items: [
+            {
+              id: 'buyer-classifieds',
+              label: 'Buy & Sell Pre-Owned (OLX)',
+              icon: Tag,
+              badge: classifiedsUnreadCount,
+              active: activeView === 'classifieds',
+              onClick: handleOpenClassifieds,
+            },
+            {
+              id: 'buyer-volunteer',
+              label: 'Volunteer & Care Hub',
+              icon: HeartHandshake,
+              badge: volunteerUnreadCount,
+              active: activeView === 'volunteer',
+              onClick: handleOpenVolunteer,
+            },
+          ],
+        },
         ...staffSections,
       ],
     };
@@ -1943,6 +1998,8 @@ function DivineFashionsApp() {
     serviceProvider,
     isAdmin,
     isEmployee,
+    classifiedsUnreadCount,
+    volunteerUnreadCount,
   ]);
 
   return (
@@ -1970,6 +2027,8 @@ function DivineFashionsApp() {
         activeView={activeView}
         storefrontSection={storefrontSection}
         bagCount={bagCount}
+        classifiedsUnreadCount={classifiedsUnreadCount}
+        volunteerUnreadCount={volunteerUnreadCount}
         isSignedIn={Boolean(firebaseUser)}
         choosingRole={showRoleChooser}
         showSidebarToggle={hasLeftNavigationPane}
@@ -1977,6 +2036,8 @@ function DivineFashionsApp() {
         onToggleSidebar={() => setMobileSidebarOpen((v) => !v)}
         onSelectStorefrontSection={handleSelectStorefrontSection}
         onSelectServices={handleOpenServicesHome}
+        onSelectClassifieds={handleOpenClassifieds}
+        onSelectVolunteer={handleOpenVolunteer}
         onOpenBag={() => setCartOpen(true)}
         onOpenAuth={() => openAuthForMode('buyer')}
         onGoHome={() => {
@@ -2001,6 +2062,8 @@ function DivineFashionsApp() {
               currentRole={sessionRole}
               canDismiss={sessionRole !== null}
               onSelectRole={handleSelectRole}
+              onOpenClassifieds={handleOpenClassifieds}
+              onOpenVolunteer={handleOpenVolunteer}
               onDismiss={() => setRolePickerOpen(false)}
               onOpenAuth={() => openAuthForMode('buyer')}
               onSwitchAccount={handleGlobalSwitchAccount}
@@ -2068,7 +2131,10 @@ function DivineFashionsApp() {
                 onSignOut={() => void handleGlobalSignOut()}
               >
                 <AnimatePresence mode="wait">
-                  {userRole === 'seller' && activeView !== 'support' && (
+                  {userRole === 'seller' &&
+                    activeView !== 'support' &&
+                    activeView !== 'classifieds' &&
+                    activeView !== 'volunteer' && (
                     <GlossyViewTransition key="view-seller">
                       <SellerDashboard
                       firebaseUser={firebaseUser}
@@ -2212,6 +2278,30 @@ function DivineFashionsApp() {
                       onOpenRolePicker={handleOpenRolePicker}
                       onSignOut={handleGlobalSignOut}
                       onNotify={showToast}
+                    />
+                  </GlossyViewTransition>
+                )}
+
+                {isMarketplaceUser && activeView === 'classifieds' && (
+                  <GlossyViewTransition key="view-classifieds">
+                    <ClassifiedsView
+                      firebaseUser={firebaseUser}
+                      userProfile={userProfile}
+                      onOpenAuth={() => openAuthForMode('buyer')}
+                      onNotify={showToast}
+                      onUnreadCountChange={setClassifiedsUnreadCount}
+                    />
+                  </GlossyViewTransition>
+                )}
+
+                {isMarketplaceUser && activeView === 'volunteer' && (
+                  <GlossyViewTransition key="view-volunteer">
+                    <VolunteerView
+                      firebaseUser={firebaseUser}
+                      userProfile={userProfile}
+                      onOpenAuth={() => openAuthForMode('buyer')}
+                      onNotify={showToast}
+                      onUnreadCountChange={setVolunteerUnreadCount}
                     />
                   </GlossyViewTransition>
                 )}
