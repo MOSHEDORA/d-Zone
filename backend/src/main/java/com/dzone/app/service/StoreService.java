@@ -754,6 +754,17 @@ public class StoreService {
             if (prod.getStock() < ci.getQuantity() || sizeAvail < ci.getQuantity()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Insufficient stock for " + prod.getTitle() + " (" + ci.getSize() + ").");
             }
+            SellerStoreEntity pStore = sellerRepo.findById(prod.getSellerId()).orElse(null);
+            VendorLocationEntity pLocEntity = vendorLocationRepo.findByVendorIdAndVendorType(prod.getSellerId(), "seller").orElse(null);
+            String sellerPin = !prod.getStockPincode().isBlank()
+                    ? prod.getStockPincode()
+                    : resolveDefaultSellerPostalCode(prod.getSellerId(), pStore);
+            String sellerCity = (pLocEntity != null && pLocEntity.getCity() != null && !pLocEntity.getCity().isBlank())
+                    ? pLocEntity.getCity()
+                    : (pStore != null && pStore.getCity() != null ? pStore.getCity() : "");
+            serviceRegionService.assertOrderRouteAllowed(
+                    prod.getTitle(), sellerCity, sellerPin, shippingCity, shippingPostalCode
+            );
             if ("quick".equals(deliverySpeedMode)) {
                 boolean quickOnlyCat = "Groceries & Essentials".equalsIgnoreCase(prod.getCategory())
                         || "Food & Restaurants".equalsIgnoreCase(prod.getCategory());
@@ -765,14 +776,6 @@ public class StoreService {
                             "Quick Delivery is not enabled for " + prod.getTitle() + ". Please select Normal Delivery."
                     );
                 }
-                SellerStoreEntity pStore = sellerRepo.findById(prod.getSellerId()).orElse(null);
-                VendorLocationEntity pLocEntity = vendorLocationRepo.findByVendorIdAndVendorType(prod.getSellerId(), "seller").orElse(null);
-                String sellerPin = !prod.getStockPincode().isBlank()
-                        ? prod.getStockPincode()
-                        : resolveDefaultSellerPostalCode(prod.getSellerId(), pStore);
-                String sellerCity = (pLocEntity != null && pLocEntity.getCity() != null && !pLocEntity.getCity().isBlank())
-                        ? pLocEntity.getCity()
-                        : (pStore != null && pStore.getCity() != null ? pStore.getCity() : "");
                 double sellerLat = (pLocEntity != null && pLocEntity.isHasCoords()) ? pLocEntity.getLat() : 0.0;
                 double sellerLng = (pLocEntity != null && pLocEntity.isHasCoords()) ? pLocEntity.getLng() : 0.0;
                 double dropLatReq = num(body.get("dropLat"), 0.0);
@@ -925,8 +928,10 @@ public class StoreService {
         cartRepo.deleteAllById(checkedOutIds);
         checkedOutIds.forEach(verticalAppSupportService::removeCartItemFromAllDedicated);
         autoSaveCheckoutAddressAndCard(principal.uid(), buyerName, buyerPhone, shippingAddress, shippingCity, shippingPostalCode, paymentMethod, body);
-        sse.publish("orders", null);
+        String primaryOrderId = createdSummaries.isEmpty() ? "" : str(createdSummaries.get(0).get("orderId"));
+        sse.publishEvent("orders", null, primaryOrderId, "order_created");
         sse.publishEvent("products", null, "", "reindex");
+        sse.publishEvent("general", principal.uid(), primaryOrderId, "cart_cleared");
         sse.publish("cart", principal.uid());
         return createdSummaries;
     }
@@ -1076,7 +1081,7 @@ public class StoreService {
             syncDispatchForMarketplaceOrder(principal, saved, normalizedStatus, effectiveTracking);
         }
 
-        sse.publish("orders", null);
+        sse.publishEvent("orders", null, saved.getOrderId(), "order_" + normalizedStatus);
         return saved;
     }
 
@@ -1137,7 +1142,7 @@ public class StoreService {
         if ("ready_for_pickup".equalsIgnoreCase(saved.getStage())) {
             geoDispatchService.ensureDeliveryBroadcastForDispatch(saved);
         }
-        sse.publish("delivery", null);
+        sse.publishEvent("delivery", null, saved.getDispatchId(), "dispatch_" + saved.getStage());
     }
 
     private OrderEntity initiateReturnToSellerForCancellation(OrderEntity order, String note) {

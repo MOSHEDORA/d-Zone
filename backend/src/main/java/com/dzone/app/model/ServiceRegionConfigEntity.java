@@ -20,6 +20,9 @@ public class ServiceRegionConfigEntity {
     @Column(nullable = false)
     private boolean restrictToConfiguredRegions = true;
 
+    @Column
+    private Boolean allowIntercityOrders = Boolean.FALSE;
+
     @Column(columnDefinition = "TEXT")
     private String activeCitiesCsv = "Bengaluru";
 
@@ -47,6 +50,11 @@ public class ServiceRegionConfigEntity {
     public boolean isRestrictToConfiguredRegions() { return restrictToConfiguredRegions; }
     public void setRestrictToConfiguredRegions(boolean restrictToConfiguredRegions) {
         this.restrictToConfiguredRegions = restrictToConfiguredRegions;
+    }
+
+    public boolean isAllowIntercityOrders() { return Boolean.TRUE.equals(allowIntercityOrders); }
+    public void setAllowIntercityOrders(Boolean allowIntercityOrders) {
+        this.allowIntercityOrders = Boolean.TRUE.equals(allowIntercityOrders);
     }
 
     public String getActiveCitiesCsv() { return activeCitiesCsv == null ? "" : activeCitiesCsv; }

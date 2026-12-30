@@ -836,6 +836,23 @@ class _BagScreenState extends State<BagScreen> {
                                     : 'Delivery is currently unavailable in ${cityCtrl.text.trim()}.');
                                 return;
                               }
+                              s.allowIntercityOrders = region.allowIntercityOrders;
+                              if (!region.allowIntercityOrders) {
+                                for (final prod in cartProducts) {
+                                  if (s.isIntercityBlockedForProduct(
+                                    prod,
+                                    buyerCity: cityCtrl.text.trim(),
+                                    buyerPin: pinCtrl.text.trim(),
+                                  )) {
+                                    final fromCity = prod.sellerCity.isNotEmpty
+                                        ? prod.sellerCity
+                                        : 'PIN ${prod.stockPincode}';
+                                    setSheet(() => formError =
+                                        'Intercity orders are currently paused by Admin (in-city only). "${prod.title}" ships from $fromCity and cannot be delivered to ${cityCtrl.text.trim()} right now.');
+                                    return;
+                                  }
+                                }
+                              }
                               final useGpsDrop = s.location.fromGps &&
                                   (s.location.lat != 0 || s.location.lng != 0) &&
                                   (pinCtrl.text.trim().isEmpty || pinCtrl.text.trim() == s.location.postalCode.trim());

@@ -708,4 +708,46 @@ void main() {
     expect(find.text('Sync Hub API'), findsOneWidget);
     expect(find.text('Hub: In Transit →'), findsOneWidget);
   });
+
+  test('allowIntercityOrders blocks cross-city orders until Admin enables it, and InfraStatus parses Solr/Kafka', () {
+    final regDefault = ServiceRegionCheck.fromJson({'serviceable': true});
+    expect(regDefault.allowIntercityOrders, isFalse);
+
+    final store = AppStore();
+    store.allowIntercityOrders = false;
+    final kkdItem = Product.fromJson({
+      'productId': 'p_kkd_1',
+      'title': 'Water Purifier',
+      'category': 'Electronics & Appliances',
+      'price': 5999,
+      'stock': 3,
+      'sellerCity': 'Kakinada',
+      'stockPincode': '533406',
+    });
+    expect(store.isIntercityBlockedForProduct(kkdItem, buyerCity: 'Hyderabad', buyerPin: '500001'), isTrue);
+    expect(store.isIntercityBlockedForProduct(kkdItem, buyerCity: 'Kakinada', buyerPin: '533001'), isFalse);
+
+    store.allowIntercityOrders = true;
+    expect(store.isIntercityBlockedForProduct(kkdItem, buyerCity: 'Hyderabad', buyerPin: '500001'), isFalse);
+
+    final infra = InfraStatus.fromJson({
+      'solr': {
+        'enabled': true,
+        'url': 'http://solr:8983/solr',
+        'core': 'dzone_products',
+        'indexedCount': 42,
+      },
+      'kafka': {
+        'enabled': true,
+        'bootstrapServers': 'kafka:9092',
+        'publishedCount': 120,
+        'consumedCount': 119,
+        'fallbackCount': 0,
+      },
+    });
+    expect(infra.solrEnabled, isTrue);
+    expect(infra.solrIndexedCount, 42);
+    expect(infra.kafkaEnabled, isTrue);
+    expect(infra.kafkaPublishedCount, 120);
+  });
 }

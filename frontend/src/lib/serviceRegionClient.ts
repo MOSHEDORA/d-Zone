@@ -8,6 +8,7 @@ export interface DetectedSellerCityZone {
 
 export interface PublicServiceRegionConfig {
   restrictToConfiguredRegions: boolean;
+  allowIntercityOrders: boolean;
   activeCities: string[];
   activePincodePrefixes: string[];
   detectedSellerCities?: DetectedSellerCityZone[];
@@ -62,10 +63,36 @@ export function evaluateCatalogRegionAvailability(
         ? `PIN ${buyerPinClean}`
         : buyerCityClean;
 
+  const intercityBlocked = (() => {
+    if (!cfg || cfg.allowIntercityOrders !== false || !hasBuyerLocation) return false;
+    const sCity = normalizeCityToken(opts.sellerCity);
+    const bCity = normalizeCityToken(buyerCityClean);
+    const sPin = (opts.sellerPostalCode || '').replace(/\D/g, '');
+    const bPin = buyerPinClean.replace(/\D/g, '');
+    if (sPin.length >= 6 && sPin === bPin) return false;
+    if (sCity && bCity) {
+      return !(sCity === bCity || sCity.includes(bCity) || bCity.includes(sCity));
+    }
+    if (sPin.length >= 3 && bPin.length >= 3) {
+      return sPin.slice(0, 3) !== bPin.slice(0, 3);
+    }
+    return false;
+  })();
+
   if (!cfg || !cfg.restrictToConfiguredRegions) {
     const sellerHint = opts.sellerCity
       ? `${opts.sellerCity}${opts.sellerPostalCode ? ` · ${opts.sellerPostalCode}` : ''}`
       : 'All India';
+    if (intercityBlocked) {
+      return {
+        deliverable: false,
+        restricted: true,
+        hasBuyerLocation,
+        buyerPlaceLabel,
+        allowedPlaceLabel: sellerHint,
+        badgeText: `In-city only right now · Ships from ${sellerHint}`,
+      };
+    }
     return {
       deliverable: true,
       restricted: false,
@@ -126,16 +153,18 @@ export function evaluateCatalogRegionAvailability(
     pinMatches = buyerPinClean.slice(0, 3) === sellerPinClean.slice(0, 3);
   }
 
-  const deliverable = cityMatches && pinMatches;
+  const deliverable = cityMatches && pinMatches && !intercityBlocked;
   return {
     deliverable,
     restricted: true,
     hasBuyerLocation: true,
     buyerPlaceLabel,
     allowedPlaceLabel,
-    badgeText: deliverable
-      ? `Deliverable in ${buyerPlaceLabel} · Region: ${allowedPlaceLabel}`
-      : `Available only in ${allowedPlaceLabel} · Not in ${buyerPlaceLabel} yet`,
+    badgeText: intercityBlocked
+      ? `In-city only right now · Ships from ${opts.sellerCity || allowedPlaceLabel}`
+      : deliverable
+        ? `Deliverable in ${buyerPlaceLabel} · Region: ${allowedPlaceLabel}`
+        : `Available only in ${allowedPlaceLabel} · Not in ${buyerPlaceLabel} yet`,
   };
 }
 
@@ -147,6 +176,7 @@ export interface AdminServiceRegionConfig extends PublicServiceRegionConfig {
 export interface RegionAvailabilityCheck {
   serviceable: boolean;
   restrictToConfiguredRegions: boolean;
+  allowIntercityOrders: boolean;
   requestedCity: string;
   requestedPostalCode: string;
   activeCities: string[];
@@ -169,6 +199,7 @@ export async function fetchPublicServiceRegions(): Promise<PublicServiceRegionCo
   const data = (await res.json().catch(() => ({}))) as Partial<PublicServiceRegionConfig>;
   return {
     restrictToConfiguredRegions: data.restrictToConfiguredRegions ?? true,
+    allowIntercityOrders: data.allowIntercityOrders ?? false,
     activeCities: Array.isArray(data.activeCities) ? data.activeCities : ['Bengaluru'],
     activePincodePrefixes: Array.isArray(data.activePincodePrefixes) ? data.activePincodePrefixes : [],
     detectedSellerCities: Array.isArray(data.detectedSellerCities) ? data.detectedSellerCities : [],
@@ -190,6 +221,7 @@ export async function checkServiceRegionAvailability(
   return {
     serviceable: data.serviceable ?? true,
     restrictToConfiguredRegions: data.restrictToConfiguredRegions ?? true,
+    allowIntercityOrders: data.allowIntercityOrders ?? false,
     requestedCity: data.requestedCity || city.trim(),
     requestedPostalCode: data.requestedPostalCode || (postalCode || '').trim(),
     activeCities: Array.isArray(data.activeCities) ? data.activeCities : ['Bengaluru'],
@@ -209,6 +241,7 @@ export async function fetchAdminServiceRegions(): Promise<AdminServiceRegionConf
   }
   return {
     restrictToConfiguredRegions: data.restrictToConfiguredRegions ?? true,
+    allowIntercityOrders: data.allowIntercityOrders ?? false,
     activeCities: Array.isArray(data.activeCities) ? data.activeCities : ['Bengaluru'],
     activePincodePrefixes: Array.isArray(data.activePincodePrefixes) ? data.activePincodePrefixes : [],
     detectedSellerCities: Array.isArray(data.detectedSellerCities) ? data.detectedSellerCities : [],
@@ -222,6 +255,7 @@ export async function fetchAdminServiceRegions(): Promise<AdminServiceRegionConf
 
 export async function updateAdminServiceRegions(payload: {
   restrictToConfiguredRegions?: boolean;
+  allowIntercityOrders?: boolean;
   activeCities?: string[];
   activePincodePrefixes?: string[];
   outOfAreaMessage?: string;
@@ -240,6 +274,7 @@ export async function updateAdminServiceRegions(payload: {
   }
   return {
     restrictToConfiguredRegions: data.restrictToConfiguredRegions ?? true,
+    allowIntercityOrders: data.allowIntercityOrders ?? false,
     activeCities: Array.isArray(data.activeCities) ? data.activeCities : ['Bengaluru'],
     activePincodePrefixes: Array.isArray(data.activePincodePrefixes) ? data.activePincodePrefixes : [],
     outOfAreaMessage: data.outOfAreaMessage || '',

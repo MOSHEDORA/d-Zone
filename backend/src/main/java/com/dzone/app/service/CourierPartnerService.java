@@ -170,8 +170,8 @@ public class CourierPartnerService {
 
         DeliveryDispatchEntity saved = dispatchRepo.save(d);
         syncMarketplaceOrderWithHub(saved, "shipped", trackingId);
-        sse.publish("delivery", null);
-        sse.publish("orders", null);
+        sse.publishEvent("delivery", null, saved.getDispatchId(), "hub_handover");
+        sse.publishEvent("orders", null, saved.getOrderId(), "order_shipped_hub");
         return saved;
     }
 
@@ -260,8 +260,8 @@ public class CourierPartnerService {
         appendPartnerEvent(d, partnerName, d.getCourierTrackingId(), normStatus, hubLabel, scanCity, finalNote, source);
 
         DeliveryDispatchEntity saved = dispatchRepo.save(d);
-        sse.publish("delivery", null);
-        sse.publish("orders", null);
+        sse.publishEvent("delivery", null, saved.getDispatchId(), "hub_" + normStatus.toLowerCase());
+        sse.publishEvent("orders", null, saved.getOrderId(), "hub_" + normStatus.toLowerCase());
         return saved;
     }
 

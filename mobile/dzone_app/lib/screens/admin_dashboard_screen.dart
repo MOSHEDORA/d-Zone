@@ -18,11 +18,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   bool _loading = true;
   AdminOverview _overview = const AdminOverview();
   List<VendorKycRecord> _kycList = [];
+  bool _allowIntercityOrders = false;
+  bool _restrictToConfiguredRegions = true;
+  List<String> _activeCities = [];
+  InfraStatus _infra = const InfraStatus();
+  bool _savingFlags = false;
+  bool _reindexingSolr = false;
 
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this);
+    _tabs = TabController(length: 5, vsync: this);
     _load();
   }
 
@@ -39,6 +45,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       final res = await Future.wait([
         api.fetchAdminOverview().catchError((_) => const AdminOverview()),
         api.fetchAllKycSubmissions().catchError((_) => <VendorKycRecord>[]),
+        api.fetchAdminServiceRegions().catchError((_) => <String, dynamic>{}),
+        api.fetchInfraStatus().catchError((_) => const InfraStatus()),
       ]);
       _overview = res[0] as AdminOverview;
       final kycRaw = res[1] as List<VendorKycRecord>;
@@ -48,8 +56,43 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         return b.updatedAt.compareTo(a.updatedAt);
       });
       _kycList = kycRaw;
+      final reg = res[2] as Map<String, dynamic>;
+      if (reg.isNotEmpty) {
+        _allowIntercityOrders = reg['allowIntercityOrders'] == true;
+        _restrictToConfiguredRegions = reg['restrictToConfiguredRegions'] != false;
+        _activeCities = (reg['activeCities'] is List)
+            ? (reg['activeCities'] as List).map((e) => '$e').where((e) => e.trim().isNotEmpty).toList()
+            : <String>[];
+        widget.store.allowIntercityOrders = _allowIntercityOrders;
+      }
+      _infra = res[3] as InfraStatus;
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _saveRegionFlags({bool? allowIntercity, bool? restrictRegions}) async {
+    setState(() => _savingFlags = true);
+    try {
+      final nextIntercity = allowIntercity ?? _allowIntercityOrders;
+      final nextRestrict = restrictRegions ?? _restrictToConfiguredRegions;
+      final saved = await widget.store.api.updateAdminServiceRegions({
+        'allowIntercityOrders': nextIntercity,
+        'restrictToConfiguredRegions': nextRestrict,
+      });
+      setState(() {
+        _allowIntercityOrders = saved['allowIntercityOrders'] == true;
+        _restrictToConfiguredRegions = saved['restrictToConfiguredRegions'] != false;
+        widget.store.allowIntercityOrders = _allowIntercityOrders;
+        widget.store.restrictToConfiguredRegions = _restrictToConfiguredRegions;
+      });
+      _toast(_allowIntercityOrders
+          ? 'Intercity orders ENABLED (Courier Hub delivery active).'
+          : 'Intercity orders BLOCKED (in-city orders only).');
+    } catch (e) {
+      _toast(e.toString());
+    } finally {
+      if (mounted) setState(() => _savingFlags = false);
     }
   }
 
@@ -78,6 +121,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ],
         bottom: TabBar(
           controller: _tabs,
+          isScrollable: true,
           indicatorColor: DZoneTheme.gold,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white70,
@@ -87,6 +131,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             Tab(text: 'KYC ($pendingKyc)'),
             const Tab(text: 'Catalog'),
             const Tab(text: 'Payouts'),
+            const Tab(text: 'Flags & Infra'),
           ],
         ),
       ),
@@ -99,6 +144,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 _buildKycTab(),
                 _buildCatalogTab(),
                 _buildPayoutsTab(),
+                _buildFlagsAndInfraTab(),
               ],
             ),
     );
@@ -537,6 +583,187 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildFlagsAndInfraTab() {
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(14),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _allowIntercityOrders ? const Color(0xFFEFF6FF) : const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _allowIntercityOrders ? const Color(0xFF93C5FD) : const Color(0xFFFCD34D),
+              ),
+            ),
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                _allowIntercityOrders ? 'Intercity Orders: ENABLED' : 'Intercity Orders: BLOCKED (In-City Only)',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: _allowIntercityOrders ? const Color(0xFF1D4ED8) : const Color(0xFFB45309),
+                ),
+              ),
+              subtitle: Text(
+                _allowIntercityOrders
+                    ? 'Buyers can order across cities via Courier Hub handover & tracking ID.'
+                    : 'Orders are allowed only within the same city/PIN zone until you enable this flag.',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+              value: _allowIntercityOrders,
+              onChanged: _savingFlags ? null : (v) => _saveRegionFlags(allowIntercity: v),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: DZoneTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Restrict Checkout to Active Cities', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  subtitle: Text(
+                    _restrictToConfiguredRegions
+                        ? 'Active cities: ${_activeCities.isEmpty ? "Default" : _activeCities.join(", ")}'
+                        : 'Open Pan-India for buyer cities',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  value: _restrictToConfiguredRegions,
+                  onChanged: _savingFlags ? null : (v) => _saveRegionFlags(restrictRegions: v),
+                ),
+                const Text(
+                  'Use the web Admin Service Regions panel to edit the city list or PIN prefixes.',
+                  style: TextStyle(fontSize: 11, color: DZoneTheme.muted),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Search & Data Transfer Infrastructure', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: DZoneTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: Text('Apache Solr Search', style: TextStyle(fontWeight: FontWeight.w800))),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _infra.solrEnabled ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _infra.solrEnabled ? 'ENABLED' : 'SQL FALLBACK',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: _infra.solrEnabled ? DZoneTheme.emerald : const Color(0xFFB45309),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text('Core: ${_infra.solrCore} · Indexed: ${_infra.solrIndexedCount} products', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                if (_infra.solrUrl.isNotEmpty)
+                  Text(_infra.solrUrl, style: const TextStyle(fontSize: 11, color: DZoneTheme.muted)),
+                if (_infra.solrLastError.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Error: ${_infra.solrLastError}', style: const TextStyle(fontSize: 11, color: DZoneTheme.crimson)),
+                  ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF1D4ED8)),
+                  onPressed: _reindexingSolr
+                      ? null
+                      : () async {
+                          setState(() => _reindexingSolr = true);
+                          try {
+                            final res = await widget.store.api.reindexSolr();
+                            _toast('Solr reindexed ${res.indexedDocs} product(s).');
+                            await _load();
+                          } catch (e) {
+                            _toast(e.toString());
+                          } finally {
+                            if (mounted) setState(() => _reindexingSolr = false);
+                          }
+                        },
+                  icon: const Icon(Icons.search_rounded, size: 16),
+                  label: Text(_reindexingSolr ? 'Reindexing...' : 'Reindex Solr'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: DZoneTheme.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(child: Text('Apache Kafka Data Bus', style: TextStyle(fontWeight: FontWeight.w800))),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _infra.kafkaEnabled ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _infra.kafkaEnabled ? 'ENABLED' : 'LOCAL FALLBACK',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: _infra.kafkaEnabled ? DZoneTheme.emerald : const Color(0xFFB45309),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Published: ${_infra.kafkaPublishedCount} · Consumed: ${_infra.kafkaConsumedCount} · Fallback: ${_infra.kafkaFallbackCount}',
+                  style: const TextStyle(fontSize: 12, color: DZoneTheme.muted),
+                ),
+                if (_infra.kafkaBroker.isNotEmpty)
+                  Text('Broker: ${_infra.kafkaBroker}', style: const TextStyle(fontSize: 11, color: DZoneTheme.muted)),
+                if (_infra.kafkaLastError.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Error: ${_infra.kafkaLastError}', style: const TextStyle(fontSize: 11, color: DZoneTheme.crimson)),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

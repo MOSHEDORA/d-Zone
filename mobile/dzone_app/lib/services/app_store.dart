@@ -46,6 +46,10 @@ class AppStore extends ChangeNotifier {
   String searchQuery = '';
   String serviceSearchQuery = '';
   String sortKey = 'featured';
+  bool allowIntercityOrders = false;
+  bool restrictToConfiguredRegions = true;
+  List<String> activeServiceCities = const [];
+  String searchEngine = '';
 
   // Buyer Catalog & Orders
   List<Product> products = [];
@@ -180,6 +184,12 @@ class AppStore extends ChangeNotifier {
         api.fetchGoogleConfig().catchError((_) => googleConfig),
         api.fetchPaymentConfig().catchError((_) => paymentConfig),
         api.fetchSellerScores().catchError((_) => sellerScores),
+        api.fetchPublicServiceRegions().catchError((_) => ServiceRegionCheck(
+              serviceable: true,
+              restrictToConfiguredRegions: restrictToConfiguredRegions,
+              allowIntercityOrders: allowIntercityOrders,
+              activeCities: activeServiceCities,
+            )),
       ]);
       products = results[0] as List<Product>;
       coupons = results[1] as List<Coupon>;
@@ -188,6 +198,10 @@ class AppStore extends ChangeNotifier {
       googleConfig = results[4] as GoogleAuthConfig;
       paymentConfig = results[5] as PaymentConfig;
       sellerScores = results[6] as Map<String, SellerScore>;
+      final regionCfg = results[7] as ServiceRegionCheck;
+      allowIntercityOrders = regionCfg.allowIntercityOrders;
+      restrictToConfiguredRegions = regionCfg.restrictToConfiguredRegions;
+      activeServiceCities = regionCfg.activeCities;
 
       if (isSignedIn) {
         try {
@@ -333,6 +347,65 @@ class AppStore extends ChangeNotifier {
   void setSearchQuery(String q) {
     searchQuery = q;
     notifyListeners();
+    if (q.trim().length >= 2) {
+      unawaited(runSolrSearch(q.trim()));
+    } else if (searchEngine.isNotEmpty) {
+      searchEngine = '';
+    }
+  }
+
+  Future<List<Product>> runSolrSearch(String query, {String? category}) async {
+    try {
+      final res = await api.searchProductsViaSolr(
+        q: query,
+        category: category ?? activeCategory,
+      );
+      searchEngine = res.engine;
+      notifyListeners();
+      return res.products;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  bool isIntercityBlockedForProduct(Product p, {String buyerCity = '', String buyerPin = ''}) {
+    if (allowIntercityOrders) return false;
+    final bCity = _normCityToken(buyerCity.isNotEmpty ? buyerCity : location.city);
+    final bPin = (buyerPin.isNotEmpty ? buyerPin : location.postalCode).replaceAll(RegExp(r'\D'), '');
+    final sCity = _normCityToken(p.sellerCity);
+    final sPin = p.stockPincode.replaceAll(RegExp(r'\D'), '');
+    if (sPin.length >= 6 && bPin.length >= 6 && sPin == bPin) return false;
+    if (sCity.isNotEmpty && bCity.isNotEmpty) {
+      return !(sCity == bCity || sCity.contains(bCity) || bCity.contains(sCity));
+    }
+    if (sPin.length >= 3 && bPin.length >= 3) {
+      return sPin.substring(0, 3) != bPin.substring(0, 3);
+    }
+    return false;
+  }
+
+  String _normCityToken(String raw) {
+    final c = raw.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9 ]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    switch (c) {
+      case 'bangalore':
+        return 'bengaluru';
+      case 'vizag':
+        return 'visakhapatnam';
+      case 'mysore':
+        return 'mysuru';
+      case 'new delhi':
+        return 'delhi';
+      case 'gurgaon':
+        return 'gurugram';
+      case 'bombay':
+        return 'mumbai';
+      case 'madras':
+        return 'chennai';
+      case 'calcutta':
+        return 'kolkata';
+      default:
+        return c;
+    }
   }
 
   void setServiceSearchQuery(String q) {

@@ -2332,12 +2332,14 @@ class DeliveryPricingQuote {
 class ServiceRegionCheck {
   final bool serviceable;
   final bool restrictToConfiguredRegions;
+  final bool allowIntercityOrders;
   final List<String> activeCities;
   final String message;
 
   const ServiceRegionCheck({
     this.serviceable = true,
     this.restrictToConfiguredRegions = false,
+    this.allowIntercityOrders = false,
     this.activeCities = const [],
     this.message = '',
   });
@@ -2345,9 +2347,56 @@ class ServiceRegionCheck {
   factory ServiceRegionCheck.fromJson(Map<String, dynamic> j) => ServiceRegionCheck(
         serviceable: toBoolVal(j['serviceable'], true),
         restrictToConfiguredRegions: toBoolVal(j['restrictToConfiguredRegions']),
+        allowIntercityOrders: toBoolVal(j['allowIntercityOrders'], false),
         activeCities: toStrList(j['activeCities']),
         message: toStrVal(j['message']),
       );
+}
+
+class InfraStatus {
+  final bool solrEnabled;
+  final String solrUrl;
+  final String solrCore;
+  final int solrIndexedCount;
+  final String solrLastError;
+  final bool kafkaEnabled;
+  final String kafkaBroker;
+  final int kafkaPublishedCount;
+  final int kafkaConsumedCount;
+  final int kafkaFallbackCount;
+  final String kafkaLastError;
+
+  const InfraStatus({
+    this.solrEnabled = false,
+    this.solrUrl = '',
+    this.solrCore = 'dzone_products',
+    this.solrIndexedCount = 0,
+    this.solrLastError = '',
+    this.kafkaEnabled = false,
+    this.kafkaBroker = '',
+    this.kafkaPublishedCount = 0,
+    this.kafkaConsumedCount = 0,
+    this.kafkaFallbackCount = 0,
+    this.kafkaLastError = '',
+  });
+
+  factory InfraStatus.fromJson(Map<String, dynamic> j) {
+    final solr = j['solr'] is Map ? Map<String, dynamic>.from(j['solr'] as Map) : <String, dynamic>{};
+    final kafka = j['kafka'] is Map ? Map<String, dynamic>.from(j['kafka'] as Map) : <String, dynamic>{};
+    return InfraStatus(
+      solrEnabled: toBoolVal(solr['enabled']),
+      solrUrl: toStrVal(solr['url']),
+      solrCore: toStrVal(solr['core'], 'dzone_products'),
+      solrIndexedCount: toIntVal(solr['indexedCount']),
+      solrLastError: toStrVal(solr['lastError']),
+      kafkaEnabled: toBoolVal(kafka['enabled']),
+      kafkaBroker: toStrVal(kafka['bootstrapServers']),
+      kafkaPublishedCount: toIntVal(kafka['publishedCount']),
+      kafkaConsumedCount: toIntVal(kafka['consumedCount']),
+      kafkaFallbackCount: toIntVal(kafka['fallbackCount']),
+      kafkaLastError: toStrVal(kafka['lastError']),
+    );
+  }
 }
 
 // ==================== ADMIN OVERVIEW ====================

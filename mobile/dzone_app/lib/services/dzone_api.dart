@@ -533,6 +533,53 @@ class DZoneApi {
     return ServiceRegionCheck.fromJson(data);
   }
 
+  Future<ServiceRegionCheck> fetchPublicServiceRegions() async {
+    final data = _asMap(await _get('/api/service-regions/public'));
+    return ServiceRegionCheck.fromJson(data);
+  }
+
+  Future<Map<String, dynamic>> fetchAdminServiceRegions() async {
+    return _asMap(await _get('/api/service-regions/admin'));
+  }
+
+  Future<Map<String, dynamic>> updateAdminServiceRegions(Map<String, dynamic> payload) async {
+    return _asMap(await _put('/api/service-regions/admin', payload));
+  }
+
+  Future<InfraStatus> fetchInfraStatus() async {
+    final data = _asMap(await _get('/api/infra/status'));
+    return InfraStatus.fromJson(data);
+  }
+
+  Future<({int indexedDocs, InfraStatus status})> reindexSolr() async {
+    final data = _asMap(await _post('/api/search/reindex', {}));
+    final solrMap = _asMap(data['solr']);
+    return (
+      indexedDocs: toIntVal(data['indexedDocs']),
+      status: InfraStatus.fromJson({'solr': solrMap}),
+    );
+  }
+
+  Future<({String engine, List<Product> products})> searchProductsViaSolr({
+    String q = '',
+    String category = '',
+    String city = '',
+    String stockPincode = '',
+    int limit = 80,
+  }) async {
+    final data = _asMap(await _get('/api/search/products', query: {
+      if (q.trim().isNotEmpty) 'q': q.trim(),
+      if (category.trim().isNotEmpty && category != 'All') 'category': category.trim(),
+      if (city.trim().isNotEmpty) 'city': city.trim(),
+      if (stockPincode.trim().isNotEmpty) 'stockPincode': stockPincode.trim(),
+      'limit': limit.toString(),
+    }));
+    return (
+      engine: toStrVal(data['engine'], 'sql-fallback'),
+      products: _asList(data['products'], Product.fromJson),
+    );
+  }
+
   Future<QuickRangeResult> checkQuickRange({
     String sellerCity = '',
     String sellerPin = '',

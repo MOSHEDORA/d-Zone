@@ -128,15 +128,16 @@ public class ServiceRegionService {
         List<Map<String, Object>> sellerCityZones = detectSellerCityZones();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("restrictToConfiguredRegions", cfg.isRestrictToConfiguredRegions());
+        out.put("allowIntercityOrders", cfg.isAllowIntercityOrders());
         out.put("activeCities", cities);
         out.put("activePincodePrefixes", pinPrefixes);
         out.put("detectedSellerCities", sellerCityZones);
         out.put("outOfAreaMessage", cfg.getOutOfAreaMessage());
         out.put("summaryLabel", !cfg.isRestrictToConfiguredRegions()
-                ? "All Cities Open (Pan-India)"
+                ? (cfg.isAllowIntercityOrders() ? "All Cities Open (Pan-India)" : "All Cities Open (In-City Only)")
                 : cities.isEmpty()
                     ? "Paused (No active city configured)"
-                    : String.join(", ", cities));
+                    : String.join(", ", cities) + (cfg.isAllowIntercityOrders() ? "" : " · In-City Only"));
         out.put("updatedAt", cfg.getUpdatedAt() != null ? cfg.getUpdatedAt().toString() : null);
         return out;
     }
@@ -188,6 +189,9 @@ public class ServiceRegionService {
         if (body.containsKey("restrictToConfiguredRegions")) {
             cfg.setRestrictToConfiguredRegions(Boolean.TRUE.equals(body.get("restrictToConfiguredRegions")));
         }
+        if (body.containsKey("allowIntercityOrders")) {
+            cfg.setAllowIntercityOrders(Boolean.TRUE.equals(body.get("allowIntercityOrders")));
+        }
 
         List<String> nextCities = parseCitiesInput(body.get("activeCities"), body.get("activeCitiesCsv"));
         if (body.containsKey("activeCities") || body.containsKey("activeCitiesCsv")) {
@@ -212,8 +216,8 @@ public class ServiceRegionService {
 
         cfg.setUpdatedByEmail(admin.email());
         configRepo.save(cfg);
-        sse.publish("admin", null);
-        sse.publish("regions", null);
+        sse.publishEvent("admin", null, DEFAULT_CONFIG_ID, "regions_updated");
+        sse.publishEvent("regions", null, DEFAULT_CONFIG_ID, cfg.isAllowIntercityOrders() ? "intercity_enabled" : "intercity_blocked");
         return getAdminRegionConfig();
     }
 
@@ -230,6 +234,7 @@ public class ServiceRegionService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("serviceable", allowed);
         out.put("restrictToConfiguredRegions", cfg.isRestrictToConfiguredRegions());
+        out.put("allowIntercityOrders", cfg.isAllowIntercityOrders());
         out.put("requestedCity", cleanCity);
         out.put("requestedPostalCode", cleanPin);
         out.put("activeCities", cities);
@@ -244,6 +249,42 @@ public class ServiceRegionService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     String.valueOf(check.get("message"))
+            );
+        }
+    }
+
+    public boolean isIntercityRoute(String sellerCity, String sellerPin, String buyerCity, String buyerPin) {
+        String sCity = GeoDispatchService.normalizeCityName(sellerCity);
+        String bCity = GeoDispatchService.normalizeCityName(buyerCity);
+        String sPin = sellerPin == null ? "" : sellerPin.replaceAll("\\D", "");
+        String bPin = buyerPin == null ? "" : buyerPin.replaceAll("\\D", "");
+
+        if (!sPin.isEmpty() && !bPin.isEmpty() && sPin.length() >= 6 && sPin.equals(bPin)) {
+            return false;
+        }
+        if (!sCity.isEmpty() && !bCity.isEmpty()) {
+            return !(sCity.equals(bCity) || sCity.contains(bCity) || bCity.contains(sCity));
+        }
+        if (sPin.length() >= 3 && bPin.length() >= 3) {
+            return !sPin.substring(0, 3).equals(bPin.substring(0, 3));
+        }
+        return false;
+    }
+
+    public void assertOrderRouteAllowed(String productTitle, String sellerCity, String sellerPin, String buyerCity, String buyerPin) {
+        ServiceRegionConfigEntity cfg = getOrCreateConfig();
+        if (cfg.isAllowIntercityOrders()) {
+            return;
+        }
+        if (isIntercityRoute(sellerCity, sellerPin, buyerCity, buyerPin)) {
+            String fromLabel = (sellerCity == null || sellerCity.isBlank()) ? (sellerPin == null ? "Seller location" : "PIN " + sellerPin) : sellerCity.trim();
+            String toLabel = (buyerCity == null || buyerCity.isBlank()) ? (buyerPin == null ? "your location" : "PIN " + buyerPin) : buyerCity.trim();
+            String itemLabel = (productTitle == null || productTitle.isBlank()) ? "This item" : productTitle.trim();
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Intercity orders are currently paused by Admin (in-city delivery only). "
+                            + itemLabel + " ships from " + fromLabel + " and cannot be ordered to " + toLabel
+                            + " right now. Please order from sellers in your city."
             );
         }
     }
