@@ -14,11 +14,16 @@ class ApiException implements Exception {
 }
 
 class DZoneApi {
+  static const String envBaseUrl = String.fromEnvironment(
+    'DZONE_API_BASE_URL',
+    defaultValue: 'https://dzone-marketplace.onrender.com',
+  );
+
   String baseUrl;
   String? token;
 
   DZoneApi({
-    this.baseUrl = 'https://dzone-marketplace.onrender.com',
+    this.baseUrl = envBaseUrl,
     this.token,
   });
 

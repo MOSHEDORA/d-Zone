@@ -63,6 +63,24 @@ public class PaymentLedgerEntity {
 
     private Instant verifiedAt;
 
+    @Column(length = 128)
+    private String refundId = "";
+
+    @Column(length = 32)
+    private String refundStatus = "none";
+
+    private Double refundAmountInr = 0.0;
+
+    @Column(length = 240)
+    private String refundReason = "";
+
+    private Instant refundedAt;
+
+    @Column(length = 128)
+    private String idempotencyKey = "";
+
+    private Boolean gatewaySignatureVerified = false;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -115,6 +133,20 @@ public class PaymentLedgerEntity {
     public void setOrderReferences(List<String> orderReferences) { this.orderReferences = orderReferences; }
     public Instant getVerifiedAt() { return verifiedAt; }
     public void setVerifiedAt(Instant verifiedAt) { this.verifiedAt = verifiedAt; }
+    public String getRefundId() { return refundId == null ? "" : refundId; }
+    public void setRefundId(String refundId) { this.refundId = refundId == null ? "" : refundId; }
+    public String getRefundStatus() { return refundStatus == null ? "none" : refundStatus; }
+    public void setRefundStatus(String refundStatus) { this.refundStatus = refundStatus == null ? "none" : refundStatus; }
+    public double getRefundAmountInr() { return refundAmountInr == null ? 0.0 : refundAmountInr; }
+    public void setRefundAmountInr(Double refundAmountInr) { this.refundAmountInr = refundAmountInr == null ? 0.0 : refundAmountInr; }
+    public String getRefundReason() { return refundReason == null ? "" : refundReason; }
+    public void setRefundReason(String refundReason) { this.refundReason = refundReason == null ? "" : refundReason; }
+    public Instant getRefundedAt() { return refundedAt; }
+    public void setRefundedAt(Instant refundedAt) { this.refundedAt = refundedAt; }
+    public String getIdempotencyKey() { return idempotencyKey == null ? "" : idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey == null ? "" : idempotencyKey; }
+    public boolean isGatewaySignatureVerified() { return Boolean.TRUE.equals(gatewaySignatureVerified); }
+    public void setGatewaySignatureVerified(Boolean gatewaySignatureVerified) { this.gatewaySignatureVerified = Boolean.TRUE.equals(gatewaySignatureVerified); }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

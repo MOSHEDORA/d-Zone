@@ -25,10 +25,12 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final RateLimitFilter rateLimitFilter;
     private final AppProperties properties;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter, AppProperties properties) {
+    public SecurityConfig(JwtAuthFilter jwtAuthFilter, RateLimitFilter rateLimitFilter, AppProperties properties) {
         this.jwtAuthFilter = jwtAuthFilter;
+        this.rateLimitFilter = rateLimitFilter;
         this.properties = properties;
     }
 
@@ -37,7 +39,11 @@ public class SecurityConfig {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.sameOrigin())
+                        .contentTypeOptions(org.springframework.security.config.Customizer.withDefaults())
+                        .referrerPolicy(rp -> rp.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                )
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint((req, res, authEx) -> {
                     res.setStatus(HttpStatus.UNAUTHORIZED.value());
@@ -47,9 +53,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/h2-console/**").permitAll()
                         .requestMatchers("/api/health", "/api/keepalive", "/api/infra/status", "/api/auth/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/search/products").permitAll()
-                        .requestMatchers("/api/catalog/**", "/api/pymodel/smart-search", "/api/pymodel/assistant", "/api/pymodel/signal", "/api/pymodel/service-apply-agent", "/api/pymodel/status", "/api/agent/intake").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/store/products/**", "/api/store/product-images/**", "/api/store/sellers/**", "/api/store/coupons").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/search/products", "/api/catalog/health", "/api/catalog/online").permitAll()
+                        .requestMatchers("/api/pymodel/smart-search", "/api/pymodel/assistant", "/api/pymodel/signal", "/api/agent/intake").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/store/products/**", "/api/store/product-images/**", "/api/store/sellers/**", "/api/store/coupons", "/api/store/recommendations").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/services/providers", "/api/services/offerings").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/reviews", "/api/sellers/scores").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/verticals/**").permitAll()
@@ -65,11 +71,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/logistics/partners", "/api/service-regions/public", "/api/service-regions/check").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/classifieds/listings", "/api/classifieds/listings/**", "/api/classifieds/images/**", "/api/classifieds/stats").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/volunteer/stats", "/api/volunteer/requests", "/api/volunteer/requests/*/commitments", "/api/volunteer/directory").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/features").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/payments/webhook", "/api/logistics/webhook/**").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/**").permitAll()
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

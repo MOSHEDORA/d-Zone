@@ -37,6 +37,8 @@ public class StoreService {
     private final VerticalRegistryService verticalRegistryService;
     private final VerticalAppSupportService verticalAppSupportService;
     private final ServiceRegionService serviceRegionService;
+    private final FeatureAvailabilityService featureAvailabilityService;
+    private final CommissionService commissionService;
     private final AuthHelper authHelper;
     private final SavedAddressRepository savedAddressRepo;
     private final SavedCardRepository savedCardRepo;
@@ -62,6 +64,8 @@ public class StoreService {
             VerticalRegistryService verticalRegistryService,
             VerticalAppSupportService verticalAppSupportService,
             ServiceRegionService serviceRegionService,
+            FeatureAvailabilityService featureAvailabilityService,
+            CommissionService commissionService,
             AuthHelper authHelper,
             SavedAddressRepository savedAddressRepo,
             SavedCardRepository savedCardRepo
@@ -86,6 +90,8 @@ public class StoreService {
         this.verticalRegistryService = verticalRegistryService;
         this.verticalAppSupportService = verticalAppSupportService;
         this.serviceRegionService = serviceRegionService;
+        this.featureAvailabilityService = featureAvailabilityService;
+        this.commissionService = commissionService;
         this.authHelper = authHelper;
         this.savedAddressRepo = savedAddressRepo;
         this.savedCardRepo = savedCardRepo;
@@ -275,6 +281,9 @@ public class StoreService {
         if (p.getTitle() == null || p.getTitle().isBlank()) p.setTitle("Seller Product");
         if (p.getBrand() == null || p.getBrand().isBlank()) p.setBrand(clamp(fallbackStoreName, 60));
         if (p.getCategory() == null || p.getCategory().isBlank()) p.setCategory("Apparel & Fashion");
+        if (!isAdmin) {
+            featureAvailabilityService.assertActive(featureAvailabilityService.featureKeyForProductCategory(p.getCategory()));
+        }
         if (p.getSubCategory() == null || p.getSubCategory().isBlank()) p.setSubCategory("General");
         if (p.getDescription() == null) p.setDescription("");
         if (p.getColor() == null || p.getColor().isBlank()) p.setColor("Standard");
@@ -435,6 +444,7 @@ public class StoreService {
         if (!"active".equalsIgnoreCase(product.getStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, product.getTitle() + " is currently inactive or unavailable.");
         }
+        featureAvailabilityService.assertActive(featureAvailabilityService.featureKeyForProductCategory(product.getCategory()));
 
         String cartItemId = productId + "__" + size.replaceAll("[^a-zA-Z0-9_\\-]", "_");
         CartItemEntity item = cartRepo.findById(principal.uid() + "__" + cartItemId).orElse(null);
@@ -749,6 +759,7 @@ public class StoreService {
             if (!"active".equals(prod.getStatus())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prod.getTitle() + " is currently paused or inactive.");
             }
+            featureAvailabilityService.assertActive(featureAvailabilityService.featureKeyForProductCategory(prod.getCategory()));
             Map<String, Integer> ss = new LinkedHashMap<>(prod.getSizeStock());
             int sizeAvail = ss.getOrDefault(ci.getSize(), prod.getStock());
             if (prod.getStock() < ci.getQuantity() || sizeAvail < ci.getQuantity()) {
@@ -836,7 +847,8 @@ public class StoreService {
             double lineCouponDisc = Math.round((totalCouponDiscount * weight) * 100.0) / 100.0;
             int lineLoyaltyRedeemed = (int) Math.round(totalLoyaltyRedeemed * weight);
             double totalAmount = Math.round(Math.max(0.0, lineGross - lineCouponDisc - lineLoyaltyRedeemed) * 100.0) / 100.0;
-            double platformFee = Math.round(totalAmount * feeRate * 100.0) / 100.0;
+            double effectiveFeeRate = commissionService.resolveCommissionRate(prod.getSellerId(), prod.getCategory());
+            double platformFee = Math.round(totalAmount * effectiveFeeRate * 100.0) / 100.0;
             double sellerNet = Math.round((totalAmount - platformFee) * 100.0) / 100.0;
             int linePointsEarned = totalAmount >= 50 ? Math.max(1, (int) Math.floor(totalAmount * 0.02)) : 0;
             totalPointsEarnedAll += linePointsEarned;
@@ -867,6 +879,9 @@ public class StoreService {
             order.setUnitPrice(unitPrice);
             order.setTotalAmount(totalAmount);
             order.setPlatformFee(platformFee);
+            order.setCommissionRate(effectiveFeeRate);
+            String reqIdempKey = clamp(str(body.get("idempotencyKey")), 120);
+            if (!reqIdempKey.isBlank()) order.setIdempotencyKey(reqIdempKey);
             order.setSellerNetAmount(sellerNet);
             order.setPaymentMethod(paymentMethod);
             order.setStatus("placed");

@@ -24,7 +24,7 @@ public class ServiceRegionConfigEntity {
     private Boolean allowIntercityOrders = Boolean.FALSE;
 
     @Column(columnDefinition = "TEXT")
-    private String activeCitiesCsv = "Bengaluru";
+    private String activeCitiesCsv = "Kakinada";
 
     @Column(columnDefinition = "TEXT")
     private String activePincodePrefixesCsv = "";

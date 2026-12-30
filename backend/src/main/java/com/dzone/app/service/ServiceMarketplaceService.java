@@ -32,6 +32,7 @@ public class ServiceMarketplaceService {
     private final AppProperties properties;
     private final VerticalRegistryService verticalRegistryService;
     private final ServiceRegionService serviceRegionService;
+    private final FeatureAvailabilityService featureAvailabilityService;
     private final AuthHelper authHelper;
 
     public ServiceMarketplaceService(
@@ -44,6 +45,7 @@ public class ServiceMarketplaceService {
             AppProperties properties,
             VerticalRegistryService verticalRegistryService,
             ServiceRegionService serviceRegionService,
+            FeatureAvailabilityService featureAvailabilityService,
             AuthHelper authHelper
     ) {
         this.providerRepo = providerRepo;
@@ -55,6 +57,7 @@ public class ServiceMarketplaceService {
         this.properties = properties;
         this.verticalRegistryService = verticalRegistryService;
         this.serviceRegionService = serviceRegionService;
+        this.featureAvailabilityService = featureAvailabilityService;
         this.authHelper = authHelper;
     }
 
@@ -79,7 +82,11 @@ public class ServiceMarketplaceService {
         sp.setRadiusKm(Math.max(5, Math.min(120, intVal(body.get("radiusKm"), 15))));
         sp.setExperienceYears(Math.max(0, Math.min(60, intVal(body.get("experienceYears"), 1))));
         boolean verified = authHelper.isVerifiedVendor(principal.uid(), "service_supplier");
-        if (!verified) {
+        boolean homeServicesActive = featureAvailabilityService.isActive("home_services");
+        if (!verified || !homeServicesActive) {
+            if (Boolean.TRUE.equals(body.get("isOnline")) && !homeServicesActive) {
+                featureAvailabilityService.assertActive("home_services");
+            }
             sp.setIsOnline(false);
         } else if (body.containsKey("isOnline")) {
             sp.setIsOnline(Boolean.TRUE.equals(body.get("isOnline")));
@@ -101,6 +108,7 @@ public class ServiceMarketplaceService {
         ServiceProviderEntity sp = providerRepo.findById(principal.uid())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Register your service provider profile first."));
         if (isOnline) {
+            featureAvailabilityService.assertActive("home_services");
             authHelper.requireVerifiedServiceSupplier(principal.uid());
         }
         sp.setIsOnline(isOnline);
@@ -263,6 +271,7 @@ public class ServiceMarketplaceService {
     }
 
     public ServiceOfferingEntity createOrUpdateOffering(AuthUserPrincipal principal, String offeringIdOpt, Map<String, Object> body) {
+        featureAvailabilityService.assertActive("home_services");
         authHelper.requireVerifiedServiceSupplier(principal.uid());
         ServiceProviderEntity sp = providerRepo.findById(principal.uid())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Register as a service supplier first."));
@@ -357,6 +366,7 @@ public class ServiceMarketplaceService {
 
     @Transactional
     public Map<String, Object> createBookingWithAlerts(AuthUserPrincipal principal, Map<String, Object> body) {
+        featureAvailabilityService.assertActive("home_services");
         String category = clamp(strOr(body.get("category"), "AC & Appliance Repair"), 80);
         String city = clamp(strOr(body.get("city"), "Bengaluru"), 80);
         String postalCode = clamp(str(body.get("postalCode")), 16);
@@ -508,6 +518,7 @@ public class ServiceMarketplaceService {
 
     @Transactional
     public ServiceBookingEntity acceptAlert(AuthUserPrincipal principal, String alertId) {
+        featureAvailabilityService.assertActive("home_services");
         authHelper.requireVerifiedServiceSupplier(principal.uid());
         ServiceAlertEntity alert = alertRepo.findById(alertId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service alert not found."));

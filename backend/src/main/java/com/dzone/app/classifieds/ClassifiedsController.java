@@ -2,6 +2,7 @@ package com.dzone.app.classifieds;
 
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.service.FeatureAvailabilityService;
 import com.dzone.app.service.RealtimeEventService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -26,6 +27,7 @@ public class ClassifiedsController {
     private final ClassifiedReportRepository reportRepo;
     private final AuthHelper authHelper;
     private final RealtimeEventService sse;
+    private final FeatureAvailabilityService featureAvailabilityService;
     private final ObjectMapper objectMapper;
 
     public ClassifiedsController(
@@ -36,6 +38,7 @@ public class ClassifiedsController {
             ClassifiedReportRepository reportRepo,
             AuthHelper authHelper,
             RealtimeEventService sse,
+            FeatureAvailabilityService featureAvailabilityService,
             ObjectMapper objectMapper
     ) {
         this.listingRepo = listingRepo;
@@ -45,6 +48,7 @@ public class ClassifiedsController {
         this.reportRepo = reportRepo;
         this.authHelper = authHelper;
         this.sse = sse;
+        this.featureAvailabilityService = featureAvailabilityService;
         this.objectMapper = objectMapper;
     }
 
@@ -192,6 +196,7 @@ public class ClassifiedsController {
     @PostMapping("/listings")
     public Map<String, Object> createListing(@RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("reuse");
         String title = str(body.get("title"));
         String category = str(body.get("category"));
         if (title.isBlank() || category.isBlank()) {
@@ -213,6 +218,7 @@ public class ClassifiedsController {
     @PutMapping("/listings/{listingId}")
     public Map<String, Object> updateListing(@PathVariable String listingId, @RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("reuse");
         ClassifiedListingEntity entity = listingRepo.findById(listingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found."));
         if (!entity.getSellerId().equals(principal.uid())) {

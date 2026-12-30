@@ -32,8 +32,36 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:dzone_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:dzone_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
+        "dzone.auth.allow-quick-signin=true",
+        "dzone.auth.allow-dev-reset-code=true",
+        "dzone.rate-limit.enabled=false",
+        "dzone.geo.geoapify-api-key=test-geoapify-key"
+})
 class DzoneApplicationTests {
+
+    @Autowired
+    private com.dzone.app.repository.VerticalFeatureConfigRepository featureConfigRepo;
+
+    @Autowired
+    private com.dzone.app.repository.ServiceRegionConfigRepository serviceRegionConfigRepoForTest;
+
+    @org.junit.jupiter.api.BeforeEach
+    void enableAllVerticalsForLegacyIntegrationSuite() {
+        // Legacy integration tests exercise Food, Pharmacy, and Home Services flows end-to-end.
+        // Kakinada launch defaults (ACTIVE vs COMING_SOON) are explicitly verified in ProductionReadinessTests.
+        featureConfigRepo.findAll().forEach(f -> {
+            f.setStatus("ACTIVE");
+            featureConfigRepo.save(f);
+        });
+        serviceRegionConfigRepoForTest.findById("default").ifPresent(cfg -> {
+            if (!cfg.getActiveCitiesCsv().toLowerCase().contains("bengaluru")) {
+                cfg.setActiveCitiesCsv("Kakinada, Bengaluru");
+                serviceRegionConfigRepoForTest.save(cfg);
+            }
+        });
+    }
 
     @Autowired
     private MockMvc mockMvc;

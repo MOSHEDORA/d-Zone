@@ -43,6 +43,8 @@ import { formatAuthError } from '../lib/firebase';
 import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib/format';
 import { subscribePendingKycCount } from '../lib/kycClient';
 import { VerticalTablesPanel } from './VerticalTablesPanel';
+import { AdminFeatureFlagsPanel } from './AdminFeatureFlagsPanel';
+import { AdminFinanceControlsPanel } from './AdminFinanceControlsPanel';
 import {
   AdminSellerInventoryPanel,
   isProductOverOneMonthOos,
@@ -2327,6 +2329,7 @@ export function AdminDashboard({
                     </div>
                   )}
                 </div>
+                <AdminFinanceControlsPanel onNotify={onNotify} />
               </GlossyViewTransition>
             )}
 
@@ -3045,10 +3048,13 @@ export function AdminDashboard({
               </GlossyViewTransition>
             )}
 
-            {/* ==================== TAB 6: VERTICAL SQL TABLES & PREFIX CODES ==================== */}
+            {/* ==================== TAB 6: VERTICAL LAUNCH AVAILABILITY & SQL TABLES ==================== */}
             {activeTab === 'verticals' && (
               <GlossyViewTransition key="admin-verticals" sweep={false}>
-                <VerticalTablesPanel onNotify={onNotify} />
+                <div className="space-y-5">
+                  <AdminFeatureFlagsPanel onNotify={onNotify} />
+                  <VerticalTablesPanel onNotify={onNotify} />
+                </div>
               </GlossyViewTransition>
             )}
 

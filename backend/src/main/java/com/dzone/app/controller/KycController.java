@@ -68,10 +68,16 @@ public class KycController {
         String docId = "doc_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
 
         String dataUrl = str(body.get("documentDataUrl"));
-        String mimeType = clamp(strOr(body.get("documentMimeType"), "image/jpeg"), 80);
-        String fileName = clamp(strOr(body.get("documentFileName"), "government-proof"), 180);
+        String mimeType = clamp(strOr(body.get("documentMimeType"), "image/jpeg").toLowerCase(Locale.ROOT), 80);
+        String fileName = clamp(sanitizeFileName(strOr(body.get("documentFileName"), "government-proof")), 180);
         if (dataUrl.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Government proof document is required.");
+        }
+        if (!Set.of("image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf").contains(mimeType)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only JPEG, PNG, WebP images or PDF documents are allowed for KYC.");
+        }
+        if (dataUrl.length() > 7_000_000) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "KYC document must be smaller than 5 MB.");
         }
 
         VendorKycDocumentEntity doc = new VendorKycDocumentEntity();
@@ -164,9 +170,11 @@ public class KycController {
         int comma = dataUrl.indexOf(',');
         String b64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
         byte[] bytes = Base64.getDecoder().decode(b64);
+        String safeName = sanitizeFileName(doc.getFileName());
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(doc.getMimeType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + doc.getFileName() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeName + "\"")
+                .header("X-Content-Type-Options", "nosniff")
                 .body(bytes);
     }
 
@@ -227,6 +235,11 @@ public class KycController {
         if (raw == null || raw.isBlank()) return "";
         if (raw.length() <= 4) return raw;
         return "X".repeat(Math.min(10, raw.length() - 4)) + raw.substring(raw.length() - 4);
+    }
+
+    private String sanitizeFileName(String raw) {
+        if (raw == null || raw.isBlank()) return "document";
+        return raw.replaceAll("[^a-zA-Z0-9._\\-]", "_");
     }
 
     private String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }

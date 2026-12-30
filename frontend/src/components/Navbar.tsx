@@ -22,6 +22,7 @@ interface NavbarProps {
   bagCount: number;
   classifiedsUnreadCount?: number;
   volunteerUnreadCount?: number;
+  featureStatusMap?: Record<string, 'ACTIVE' | 'COMING_SOON' | 'HIDDEN'>;
   isSignedIn: boolean;
   choosingRole: boolean;
   showSidebarToggle: boolean;
@@ -90,6 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   bagCount,
   classifiedsUnreadCount = 0,
   volunteerUnreadCount = 0,
+  featureStatusMap,
   isSignedIn,
   choosingRole,
   showSidebarToggle,
@@ -175,6 +177,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               {STOREFRONT_SECTION_TABS.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = isShopView && storefrontSection === tab.id;
+                const featureKey = tab.id === 'groceries' ? 'kirana' : tab.id;
+                const isSoon = featureStatusMap?.[featureKey] === 'COMING_SOON';
+                if (featureStatusMap?.[featureKey] === 'HIDDEN') return null;
                 return (
                   <button
                     key={tab.id}
@@ -190,63 +195,84 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="hidden 2xl:inline">{tab.label}</span>
                     <span className="2xl:hidden">{tab.shortLabel}</span>
+                    {isSoon && (
+                      <span className="text-[8px] font-bold uppercase tracking-wide px-1 py-px rounded bg-amber-100 text-amber-800 border border-amber-200">
+                        Soon
+                      </span>
+                    )}
                   </button>
                 );
               })}
-              <button
-                type="button"
-                onClick={onSelectServices}
-                aria-current={isServicesHome ? 'page' : undefined}
-                className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
-                  isServicesHome
-                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
-                    : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
-                }`}
-              >
-                <Wrench className="w-3.5 h-3.5 shrink-0" />
-                <span>Services</span>
-              </button>
+              {featureStatusMap?.home_services !== 'HIDDEN' && (
+                <button
+                  type="button"
+                  onClick={onSelectServices}
+                  aria-current={isServicesHome ? 'page' : undefined}
+                  className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
+                    isServicesHome
+                      ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                      : 'border-transparent text-[#4A453F] hover:text-[#171514] hover:bg-white/75'
+                  }`}
+                >
+                  <Wrench className="w-3.5 h-3.5 shrink-0" />
+                  <span>Services</span>
+                  {featureStatusMap?.home_services === 'COMING_SOON' && (
+                    <span className="text-[8px] font-bold uppercase tracking-wide px-1 py-px rounded bg-amber-100 text-amber-800 border border-amber-200">
+                      Soon
+                    </span>
+                  )}
+                </button>
+              )}
               <span className="w-px h-5 bg-[#DDD6CB] mx-0.5 shrink-0" aria-hidden="true" />
-              <button
-                type="button"
-                onClick={onSelectClassifieds}
-                aria-current={isClassifiedsHome ? 'page' : undefined}
-                className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
-                  isClassifiedsHome
-                    ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
-                    : 'border-transparent text-[#0F766E] hover:bg-teal-50'
-                }`}
-              >
-                <Tag className="w-3.5 h-3.5 shrink-0" />
-                <span>Buy &amp; Sell</span>
-                {classifiedsUnreadCount > 0 && (
-                  <span className={`min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${
-                    isClassifiedsHome ? 'bg-white text-[#0F766E]' : 'bg-[#0F766E] text-white'
-                  }`}>
-                    {classifiedsUnreadCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={onSelectVolunteer}
-                aria-current={isVolunteerHome ? 'page' : undefined}
-                className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
-                  isVolunteerHome
-                    ? 'bg-[#9F1239] text-white border-[#9F1239] shadow-xs'
-                    : 'border-transparent text-[#9F1239] hover:bg-rose-50'
-                }`}
-              >
-                <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
-                <span>Volunteer</span>
-                {volunteerUnreadCount > 0 && (
-                  <span className={`min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${
-                    isVolunteerHome ? 'bg-white text-[#9F1239]' : 'bg-[#BE123C] text-white'
-                  }`}>
-                    {volunteerUnreadCount}
-                  </span>
-                )}
-              </button>
+              {featureStatusMap?.reuse !== 'HIDDEN' && (
+                <button
+                  type="button"
+                  onClick={onSelectClassifieds}
+                  aria-current={isClassifiedsHome ? 'page' : undefined}
+                  className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
+                    isClassifiedsHome
+                      ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                      : 'border-transparent text-[#0F766E] hover:bg-teal-50'
+                  }`}
+                >
+                  <Tag className="w-3.5 h-3.5 shrink-0" />
+                  <span>ReUse</span>
+                  {classifiedsUnreadCount > 0 && (
+                    <span className={`min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${
+                      isClassifiedsHome ? 'bg-white text-[#0F766E]' : 'bg-[#0F766E] text-white'
+                    }`}>
+                      {classifiedsUnreadCount}
+                    </span>
+                  )}
+                </button>
+              )}
+              {featureStatusMap?.volunteer !== 'HIDDEN' && (
+                <button
+                  type="button"
+                  onClick={onSelectVolunteer}
+                  aria-current={isVolunteerHome ? 'page' : undefined}
+                  className={`h-8 px-2 xl:px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-all whitespace-nowrap cursor-pointer ${
+                    isVolunteerHome
+                      ? 'bg-[#9F1239] text-white border-[#9F1239] shadow-xs'
+                      : 'border-transparent text-[#9F1239] hover:bg-rose-50'
+                  }`}
+                >
+                  <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
+                  <span>Volunteer</span>
+                  {featureStatusMap?.volunteer === 'COMING_SOON' && (
+                    <span className="text-[8px] font-bold uppercase tracking-wide px-1 py-px rounded bg-amber-100 text-amber-800 border border-amber-200">
+                      Soon
+                    </span>
+                  )}
+                  {volunteerUnreadCount > 0 && (
+                    <span className={`min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold inline-flex items-center justify-center ${
+                      isVolunteerHome ? 'bg-white text-[#9F1239]' : 'bg-[#BE123C] text-white'
+                    }`}>
+                      {volunteerUnreadCount}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           </nav>
         )}

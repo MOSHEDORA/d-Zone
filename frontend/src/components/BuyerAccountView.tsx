@@ -1650,7 +1650,7 @@ export function BuyerAccountView({
               </div>
               <div className="flex justify-between">
                 <span className="text-[#6A625A]">Placed On</span>
-                <span className="text-[#171514]">{formatIsoDate(detailOrder.createdAt)}</span>
+                <span className="text-[#171514]">{formatTimestamp(detailOrder.createdAt)}</span>
               </div>
               {detailOrder.deliverySla && (
                 <div className="flex justify-between">

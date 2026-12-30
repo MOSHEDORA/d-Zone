@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/app_store.dart';
+import '../services/feature_availability.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/quick_tile_switcher.dart';
 
@@ -9,6 +10,7 @@ import '../widgets/quick_tile_switcher.dart';
 /// (D-Zone ReUse), and Volunteer & Care in separate visual tiles.
 class HomeHubScreen extends StatelessWidget {
   final AppStore store;
+  final FeatureAvailability features;
   final int reuseBadge;
   final int volunteerBadge;
   final int reuseAdsCount;
@@ -19,6 +21,7 @@ class HomeHubScreen extends StatelessWidget {
     super.key,
     required this.store,
     required this.onSelectDestination,
+    this.features = FeatureAvailability.defaults,
     this.reuseBadge = 0,
     this.volunteerBadge = 0,
     this.reuseAdsCount = 0,
@@ -34,13 +37,16 @@ class HomeHubScreen extends StatelessWidget {
         : 'Welcome';
     final cityText = store.location.city.isNotEmpty
         ? '${store.location.areaName.isNotEmpty ? '${store.location.areaName}, ' : ''}${store.location.city}'
-        : 'Set your delivery city';
+        : features.launchCity;
+
+    String badgeFor(AppDestination dest, String activeLabel) =>
+        features.isDestinationComingSoon(dest) ? 'Coming Soon' : activeLabel;
 
     final primaryTiles = [
       _HubTile(
         title: 'Groceries',
         subtitle: 'Kirana staples, fresh dairy & list upload',
-        badgeText: 'Quick',
+        badgeText: badgeFor(AppDestination.groceries, 'Live · Quick'),
         icon: Icons.shopping_basket_rounded,
         colors: const [Color(0xFF047857), Color(0xFF059669)],
         softBg: const Color(0xFFECFDF5),
@@ -50,7 +56,8 @@ class HomeHubScreen extends StatelessWidget {
       _HubTile(
         title: 'Services',
         subtitle: 'Electrician, AC, mechanic & nearby pros',
-        badgeText: 'GPS Pros',
+        badgeText: badgeFor(AppDestination.services, 'GPS Pros'),
+        highlightBadge: features.isDestinationComingSoon(AppDestination.services),
         icon: Icons.build_rounded,
         colors: const [Color(0xFF1D4ED8), Color(0xFF2563EB)],
         softBg: const Color(0xFFEFF6FF),
@@ -60,10 +67,13 @@ class HomeHubScreen extends StatelessWidget {
       _HubTile(
         title: 'Volunteer',
         subtitle: 'Blood donors, food donation & helpers',
-        badgeText: volunteerBadge > 0
-            ? '$volunteerBadge Alert${volunteerBadge == 1 ? '' : 's'}'
-            : (volunteerOpenCount > 0 ? '$volunteerOpenCount Open' : 'Care Hub'),
-        highlightBadge: volunteerBadge > 0,
+        badgeText: badgeFor(
+          AppDestination.volunteer,
+          volunteerBadge > 0
+              ? '$volunteerBadge Alert${volunteerBadge == 1 ? '' : 's'}'
+              : (volunteerOpenCount > 0 ? '$volunteerOpenCount Open' : 'Care Hub'),
+        ),
+        highlightBadge: features.isDestinationComingSoon(AppDestination.volunteer) || volunteerBadge > 0,
         icon: Icons.volunteer_activism_rounded,
         colors: const [Color(0xFF9F1239), Color(0xFFBE123C)],
         softBg: const Color(0xFFFFF1F2),
@@ -73,9 +83,12 @@ class HomeHubScreen extends StatelessWidget {
       _HubTile(
         title: 'Old Products',
         subtitle: 'Buy & sell pre-owned nearby · D-Zone ReUse',
-        badgeText: reuseBadge > 0
-            ? '$reuseBadge Chat${reuseBadge == 1 ? '' : 's'}'
-            : (reuseAdsCount > 0 ? '$reuseAdsCount Ads' : 'Zero Fee'),
+        badgeText: badgeFor(
+          AppDestination.reuse,
+          reuseBadge > 0
+              ? '$reuseBadge Chat${reuseBadge == 1 ? '' : 's'}'
+              : (reuseAdsCount > 0 ? '$reuseAdsCount Ads' : 'Zero Fee'),
+        ),
         highlightBadge: reuseBadge > 0,
         icon: Icons.sell_rounded,
         colors: const [Color(0xFF0F766E), Color(0xFF0D9488)],
@@ -86,7 +99,7 @@ class HomeHubScreen extends StatelessWidget {
       _HubTile(
         title: 'Marketplace',
         subtitle: 'Mobiles, fashion, home & electronics',
-        badgeText: 'Retail',
+        badgeText: badgeFor(AppDestination.marketplace, 'Live · Retail'),
         icon: Icons.storefront_rounded,
         colors: const [Color(0xFF9E1B32), Color(0xFFC92A49)],
         softBg: const Color(0xFFFFF1F2),
@@ -96,7 +109,8 @@ class HomeHubScreen extends StatelessWidget {
       _HubTile(
         title: 'Food & Dining',
         subtitle: 'Fresh meals, biryani, tiffins & bowls',
-        badgeText: 'Hot Delivery',
+        badgeText: badgeFor(AppDestination.food, 'Hot Delivery'),
+        highlightBadge: features.isDestinationComingSoon(AppDestination.food),
         icon: Icons.restaurant_rounded,
         colors: const [Color(0xFFC2410C), Color(0xFFEA580C)],
         softBg: const Color(0xFFFFF7ED),
@@ -106,7 +120,8 @@ class HomeHubScreen extends StatelessWidget {
       _HubTile(
         title: 'Pharmacy',
         subtitle: 'Medicines, wellness & Rx upload',
-        badgeText: 'Care',
+        badgeText: badgeFor(AppDestination.pharmacy, 'Care'),
+        highlightBadge: features.isDestinationComingSoon(AppDestination.pharmacy),
         icon: Icons.medical_services_rounded,
         colors: const [Color(0xFF881337), Color(0xFF9E1B32)],
         softBg: const Color(0xFFFFF1F2),

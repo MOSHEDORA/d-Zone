@@ -105,6 +105,11 @@ public class CommerceOpsController {
 
         DeliveryDispatchEntity d = new DeliveryDispatchEntity();
         String sellerId = clamp(strOr(body.get("sellerId"), p.uid()), 128);
+        AuthHelper.CallerAccess access = authHelper.resolveAccess(p);
+        boolean isStaff = access.isAdmin() || access.isEmployee();
+        if (!isStaff && !sellerId.equals(p.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the owning seller or D-Zone staff can create a dispatch.");
+        }
         String pickupCity = str(body.get("pickupCity"));
         if (pickupCity.isBlank() && !sellerId.isBlank()) {
             pickupCity = sellerRepo.findById(sellerId).map(SellerStoreEntity::getCity).orElse("");

@@ -4,6 +4,8 @@ import com.dzone.app.config.AppProperties;
 import com.dzone.app.model.*;
 import com.dzone.app.repository.*;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.service.CommissionService;
+import com.dzone.app.service.FeatureAvailabilityService;
 import com.dzone.app.service.GeoDispatchService;
 import com.dzone.app.service.RealtimeEventService;
 import com.dzone.app.service.ServiceMarketplaceService;
@@ -49,6 +51,8 @@ public class VerticalAppSupportService {
     private final GeoDispatchService geoDispatchService;
     private final ServiceRegionService serviceRegionService;
     private final VerticalRegistryService verticalRegistryService;
+    private final FeatureAvailabilityService featureAvailabilityService;
+    private final CommissionService commissionService;
     private final RealtimeEventService sse;
     private final AppProperties properties;
 
@@ -73,6 +77,8 @@ public class VerticalAppSupportService {
             GeoDispatchService geoDispatchService,
             ServiceRegionService serviceRegionService,
             VerticalRegistryService verticalRegistryService,
+            FeatureAvailabilityService featureAvailabilityService,
+            CommissionService commissionService,
             RealtimeEventService sse,
             AppProperties properties
     ) {
@@ -96,6 +102,8 @@ public class VerticalAppSupportService {
         this.geoDispatchService = geoDispatchService;
         this.serviceRegionService = serviceRegionService;
         this.verticalRegistryService = verticalRegistryService;
+        this.featureAvailabilityService = featureAvailabilityService;
+        this.commissionService = commissionService;
         this.sse = sse;
         this.properties = properties;
     }
@@ -248,12 +256,16 @@ public class VerticalAppSupportService {
     @Transactional
     public BaseVerticalCartEntity addToCart(String vertical, AuthUserPrincipal principal, Map<String, Object> body) {
         String norm = normalizeVertical(vertical);
+        featureAvailabilityService.assertActive(norm);
         String productId = str(body.get("productId"));
         String size = clamp(strOr(body.get("size"), "Standard"), 32);
         int qty = Math.max(1, Math.min(20, intVal(body.get("quantity"), 1)));
 
         ProductEntity product = productRepo.findById(productId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found."));
+        if (!"active".equalsIgnoreCase(product.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, product.getTitle() + " is currently inactive or unavailable.");
+        }
         String prodVert = verticalForCategory(product.getCategory());
         if (!norm.equals(prodVert)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -453,6 +465,7 @@ public class VerticalAppSupportService {
     @Transactional
     public Map<String, Object> checkout(String vertical, AuthUserPrincipal principal, Map<String, Object> body) {
         String norm = normalizeVertical(vertical);
+        featureAvailabilityService.assertActive(norm);
         List<? extends BaseVerticalCartEntity> items = getCart(norm, principal);
         if (items.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your " + norm + " shopping bag is empty.");
@@ -501,7 +514,8 @@ public class VerticalAppSupportService {
 
             double unitPrice = prod.getPrice();
             double totalAmount = Math.round(unitPrice * ci.getQuantity() * 100.0) / 100.0;
-            double platformFee = Math.round(totalAmount * feeRate * 100.0) / 100.0;
+            double effectiveFeeRate = commissionService.resolveCommissionRate(prod.getSellerId(), prod.getCategory());
+            double platformFee = Math.round(totalAmount * effectiveFeeRate * 100.0) / 100.0;
             double sellerNet = Math.round((totalAmount - platformFee) * 100.0) / 100.0;
 
             String prefix = switch (norm) {
@@ -536,6 +550,9 @@ public class VerticalAppSupportService {
             unified.setUnitPrice(unitPrice);
             unified.setTotalAmount(totalAmount);
             unified.setPlatformFee(platformFee);
+            unified.setCommissionRate(effectiveFeeRate);
+            String reqIdempKey = clamp(str(body.get("idempotencyKey")), 120);
+            if (!reqIdempKey.isBlank()) unified.setIdempotencyKey(reqIdempKey);
             unified.setSellerNetAmount(sellerNet);
             unified.setPaymentMethod(paymentMethod);
             unified.setStatus("placed");

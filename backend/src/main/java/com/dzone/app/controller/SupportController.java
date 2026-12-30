@@ -99,9 +99,11 @@ public class SupportController {
         int comma = dataUrl.indexOf(',');
         String base64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
         byte[] bytes = Base64.getDecoder().decode(base64);
+        String safeName = att.getFileName() == null ? "attachment" : att.getFileName().replaceAll("[^a-zA-Z0-9._\\-]", "_");
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(att.getMimeType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + att.getFileName() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeName + "\"")
+                .header("X-Content-Type-Options", "nosniff")
                 .body(bytes);
     }
 
@@ -120,7 +122,13 @@ public class SupportController {
         authHelper.requireStaff();
         AssistedOrderEntity ao = assistedOrderRepo.findById(orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Assisted order not found."));
-        if (body.containsKey("status")) ao.setStatus(body.get("status"));
+        if (body.containsKey("status")) {
+            String next = String.valueOf(body.get("status")).trim().toLowerCase();
+            if (!java.util.Set.of("placed", "confirmed", "packed", "out_for_delivery", "shipped", "delivered", "cancelled", "returning_to_seller", "returned_to_seller").contains(next)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid assisted order status: " + next);
+            }
+            ao.setStatus(next);
+        }
         if (body.containsKey("trackingCode")) ao.setTrackingCode(body.get("trackingCode"));
         if (body.containsKey("fulfillmentNotes")) ao.setFulfillmentNotes(body.get("fulfillmentNotes"));
         AssistedOrderEntity saved = assistedOrderRepo.save(ao);

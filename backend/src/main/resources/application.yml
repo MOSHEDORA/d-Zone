@@ -12,8 +12,10 @@ spring:
     password:
   h2:
     console:
-      enabled: true
+      enabled: ${H2_CONSOLE_ENABLED:true}
       path: /h2-console
+  flyway:
+    enabled: ${FLYWAY_ENABLED:false}
   jpa:
     hibernate:
       ddl-auto: update
@@ -41,6 +43,9 @@ dzone:
   jwt:
     secret: ${JWT_SECRET:dzone-super-secret-jwt-key-change-in-production-2026-min-32-bytes}
     expiration-ms: 604800000
+  auth:
+    allow-quick-signin: ${ALLOW_QUICK_SIGNIN:false}
+    allow-dev-reset-code: ${ALLOW_DEV_RESET_CODE:false}
   access:
     primary-admin-email: ${PRIMARY_ADMIN_EMAIL:jpavisualsmedia@gmail.com}
     additional-admin-emails: ${ADDITIONAL_ADMIN_EMAILS:}
@@ -53,7 +58,7 @@ dzone:
     ring-timeout-seconds: ${GEO_DISPATCH_RING_TIMEOUT_SECONDS:45}
     app-team-timeout-seconds: ${GEO_DISPATCH_APP_TEAM_TIMEOUT_SECONDS:120}
     google-maps-api-key: ${GOOGLE_MAPS_API_KEY:}
-    geoapify-api-key: ${GEOAPIFY_API_KEY:a401864d40294d4282b9cdf2346ca397}
+    geoapify-api-key: ${GEOAPIFY_API_KEY:}
   payments:
     razorpay-key-id: ${RAZORPAY_KEY_ID:}
     razorpay-key-secret: ${RAZORPAY_KEY_SECRET:}

@@ -11,6 +11,7 @@ import 'screens/services_screen.dart';
 import 'screens/volunteer_hub_screen.dart';
 import 'services/app_store.dart';
 import 'services/community_api.dart';
+import 'services/feature_availability.dart';
 import 'theme/dzone_theme.dart';
 import 'widgets/quick_tile_switcher.dart';
 
@@ -34,7 +35,9 @@ class DZoneApp extends StatefulWidget {
 
 class _DZoneAppState extends State<DZoneApp> {
   final AppStore _store = AppStore();
+  final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   late final CommunityApi _communityApi = CommunityApi(_store.api);
+  FeatureAvailability _features = FeatureAvailability.defaults;
   // 0=Hub(All Tiles), 1=Shop, 2=ReUse(Old Products), 3=Volunteer, 4=Account, 5=Services, 6=Orders, 7=Bag
   int _screenIndex = 0;
   int _reuseBadge = 0;
@@ -46,7 +49,17 @@ class _DZoneAppState extends State<DZoneApp> {
   void initState() {
     super.initState();
     _store.addListener(_onStoreChange);
-    _store.init().then((_) => _refreshCommunityCounts());
+    _store.init().then((_) async {
+      await _refreshFeatureConfig();
+      await _refreshCommunityCounts();
+    });
+  }
+
+  Future<void> _refreshFeatureConfig() async {
+    final loaded = await FeatureAvailability.fetch(_store.api.baseUrl);
+    if (mounted) {
+      setState(() => _features = loaded);
+    }
   }
 
   @override
@@ -121,6 +134,16 @@ class _DZoneAppState extends State<DZoneApp> {
 
   void _navigate(AppDestination dest) {
     HapticFeedback.selectionClick();
+    final key = FeatureAvailability.featureKeyForDestination(dest);
+    if (key != null && !_features.isDestinationActive(dest)) {
+      final ctx = _navKey.currentContext ?? context;
+      FeatureAvailability.showComingSoonDialog(
+        ctx,
+        _features.metaFor(key),
+        onExploreActive: _navigate,
+      );
+      return;
+    }
     setState(() {
       switch (dest) {
         case AppDestination.hub:
@@ -169,6 +192,7 @@ class _DZoneAppState extends State<DZoneApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navKey,
       title: 'D-Zone',
       debugShowCheckedModeBanner: false,
       theme: DZoneTheme.buildMaterialTheme(),
@@ -181,6 +205,7 @@ class _DZoneAppState extends State<DZoneApp> {
                   children: [
                     HomeHubScreen(
                       store: _store,
+                      features: _features,
                       reuseBadge: _reuseBadge,
                       volunteerBadge: _volunteerBadge,
                       reuseAdsCount: _reuseAdsCount,

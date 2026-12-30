@@ -31,6 +31,7 @@ public class VendorKycEntity {
     @Column(nullable = false, length = 40)
     private String proofType;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(nullable = false, length = 40)
     private String proofNumber = "";
 
@@ -40,6 +41,7 @@ public class VendorKycEntity {
     @Column(nullable = false, length = 40)
     private String secondaryProofType = "";
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(nullable = false, length = 40)
     private String secondaryProofNumber = "";
 

@@ -106,11 +106,32 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please enter a valid email address.");
         }
 
-        AppUserEntity user = userRepo.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ResponseStatusException(
+        AppUserEntity user = userRepo.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null) {
+            if (properties.getAuth().isAllowDevResetCode()) {
+                throw new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "No account found for " + email + ". Please click Create Account first."
-                ));
+                );
+            }
+            // Return neutral response to prevent account enumeration in production
+            return Map.of(
+                    "ok", true,
+                    "email", email,
+                    "expiresInMinutes", 15,
+                    "delivery", "email",
+                    "message", "If an account exists for " + email + ", a verification code has been sent."
+            );
+        }
+
+        // Fail closed before issuing tokens if neither email delivery nor dev mode is enabled
+        String apiKey = System.getenv("RESEND_API_KEY");
+        if ((apiKey == null || apiKey.isBlank()) && !properties.getAuth().isAllowDevResetCode()) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Password reset email delivery is not configured yet. Please contact D-Zone support."
+            );
+        }
 
         // Invalidate previous active codes for this email
         List<PasswordResetTokenEntity> activeTokens = resetTokenRepo.findByEmailIgnoreCaseAndUsedFalse(email);
@@ -140,12 +161,19 @@ public class AuthService {
         if (sentEmail) {
             out.put("delivery", "email");
             out.put("message", "Verification code sent to " + user.getEmail() + ". Check your inbox.");
-        } else {
+        } else if (properties.getAuth().isAllowDevResetCode()) {
             out.put("delivery", "on_screen");
             out.put("verificationCode", code);
             out.put(
                     "message",
-                    "Email delivery is not configured on this server yet — use this 6-digit verification code to reset your password."
+                    "DEV MODE: Email delivery is not configured — use this 6-digit verification code to reset your password."
+            );
+        } else {
+            token.setUsed(true);
+            resetTokenRepo.save(token);
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Unable to send verification email right now. Please try again later."
             );
         }
         return out;
@@ -242,6 +270,12 @@ public class AuthService {
     }
 
     public Map<String, Object> googleOrEmailQuickSignIn(String emailRaw, String displayNameRaw) {
+        if (!properties.getAuth().isAllowQuickSignin()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Quick email sign-in is disabled for security. Please sign in with your password or Google Sign-In."
+            );
+        }
         String email = emailRaw == null ? "" : emailRaw.trim().toLowerCase();
         if (!email.contains("@") || email.length() < 3 || email.length() > 160) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please enter a valid email address.");

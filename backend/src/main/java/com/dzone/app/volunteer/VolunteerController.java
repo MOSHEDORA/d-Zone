@@ -2,6 +2,7 @@ package com.dzone.app.volunteer;
 
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.service.FeatureAvailabilityService;
 import com.dzone.app.service.RealtimeEventService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +35,7 @@ public class VolunteerController {
     private final VolunteerNotificationRepository notifRepo;
     private final AuthHelper authHelper;
     private final RealtimeEventService sse;
+    private final FeatureAvailabilityService featureAvailabilityService;
 
     public VolunteerController(
             VolunteerProfileRepository profileRepo,
@@ -41,7 +43,8 @@ public class VolunteerController {
             VolunteerCommitmentRepository commitmentRepo,
             VolunteerNotificationRepository notifRepo,
             AuthHelper authHelper,
-            RealtimeEventService sse
+            RealtimeEventService sse,
+            FeatureAvailabilityService featureAvailabilityService
     ) {
         this.profileRepo = profileRepo;
         this.requestRepo = requestRepo;
@@ -49,6 +52,7 @@ public class VolunteerController {
         this.notifRepo = notifRepo;
         this.authHelper = authHelper;
         this.sse = sse;
+        this.featureAvailabilityService = featureAvailabilityService;
     }
 
     public static boolean canDonateBlood(String donorGroup, String neededGroup) {
@@ -115,6 +119,7 @@ public class VolunteerController {
     @Transactional
     public Map<String, Object> saveMyProfile(@RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("volunteer");
         VolunteerProfileEntity p = profileRepo.findById(principal.uid()).orElseGet(() -> {
             VolunteerProfileEntity fresh = new VolunteerProfileEntity();
             fresh.setUserId(principal.uid());
@@ -174,6 +179,7 @@ public class VolunteerController {
     @Transactional
     public Map<String, Object> updateAvailability(@RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("volunteer");
         VolunteerProfileEntity p = profileRepo.findById(principal.uid())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Please register your volunteer profile first."));
         String st = str(body.get("availabilityStatus"), "available").toLowerCase();
@@ -263,6 +269,7 @@ public class VolunteerController {
     @Transactional
     public Map<String, Object> createRequest(@RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("volunteer");
         String requestType = str(body.get("requestType"), "food_donation").toLowerCase();
         if (!Set.of("blood", "food_donation", "food_distribution", "clothes", "medical_aid", "shelter_drive").contains(requestType)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request type.");
@@ -322,6 +329,7 @@ public class VolunteerController {
     @Transactional
     public Map<String, Object> updateRequestStatus(@PathVariable String requestId, @RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("volunteer");
         VolunteerRequestEntity req = requestRepo.findById(requestId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Request not found."));
         if (!req.getCreatorId().equals(principal.uid())) {
@@ -366,6 +374,7 @@ public class VolunteerController {
     @Transactional
     public Map<String, Object> joinRequest(@PathVariable String requestId, @RequestBody(required = false) Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("volunteer");
         Map<String, Object> payload = body == null ? Map.of() : body;
         VolunteerRequestEntity req = requestRepo.findById(requestId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Request not found."));
@@ -432,6 +441,7 @@ public class VolunteerController {
     @Transactional
     public Map<String, Object> withdrawFromRequest(@PathVariable String requestId) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        featureAvailabilityService.assertActive("volunteer");
         VolunteerRequestEntity req = requestRepo.findById(requestId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Request not found."));
         commitmentRepo.findByRequestIdAndVolunteerId(requestId, principal.uid()).ifPresent(c -> {

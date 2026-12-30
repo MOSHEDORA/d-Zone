@@ -19,6 +19,7 @@ public class AppUserEntity {
     private String email;
 
     @Column(length = 255)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String passwordHash;
 
     @Column(nullable = false, length = 24)

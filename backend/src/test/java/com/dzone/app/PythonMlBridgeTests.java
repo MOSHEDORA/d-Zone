@@ -21,7 +21,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:dzone_pybridge_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:dzone_pybridge_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
+        "dzone.auth.allow-quick-signin=true",
+        "dzone.rate-limit.enabled=false"
+})
 class PythonMlBridgeTests {
 
     @Autowired

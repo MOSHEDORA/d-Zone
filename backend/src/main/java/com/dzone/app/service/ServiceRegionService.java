@@ -18,14 +18,15 @@ import java.util.*;
 public class ServiceRegionService {
 
     public static final String DEFAULT_CONFIG_ID = "default";
-    public static final String DEFAULT_INITIAL_CITY = "Bengaluru";
+    public static final String DEFAULT_INITIAL_CITY = "Kakinada";
 
     public static final List<String> SUGGESTED_CITIES = List.of(
-            "Bengaluru",
             "Kakinada",
-            "Hyderabad",
+            "Rajahmundry",
             "Vijayawada",
             "Visakhapatnam",
+            "Hyderabad",
+            "Bengaluru",
             "Chennai",
             "Mumbai",
             "Delhi",

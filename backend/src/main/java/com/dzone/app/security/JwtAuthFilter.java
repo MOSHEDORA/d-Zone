@@ -34,8 +34,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String token = null;
         if (header != null && header.startsWith("Bearer ")) {
             token = header.substring(7).trim();
-        } else if (request.getParameter("token") != null && !request.getParameter("token").isBlank()) {
-            // Support SSE EventSource auth token via query parameter
+        } else if ("/api/events/stream".equals(request.getRequestURI())
+                && request.getParameter("token") != null
+                && !request.getParameter("token").isBlank()) {
+            // Restrict query-param JWT strictly to SSE EventSource
             token = request.getParameter("token").trim();
         }
 

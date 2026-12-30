@@ -97,6 +97,11 @@ public class OrderEntity {
     @Column(length = 80)
     private String deliverySlot = "";
 
+    private Double commissionRate;
+
+    @Column(length = 128)
+    private String idempotencyKey;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -175,6 +180,10 @@ public class OrderEntity {
     public void setDeliverySpeedMode(String deliverySpeedMode) { this.deliverySpeedMode = (deliverySpeedMode == null || deliverySpeedMode.isBlank()) ? "normal" : deliverySpeedMode; }
     public String getDeliverySlot() { return deliverySlot == null ? "" : deliverySlot; }
     public void setDeliverySlot(String deliverySlot) { this.deliverySlot = deliverySlot == null ? "" : deliverySlot; }
+    public Double getCommissionRate() { return commissionRate; }
+    public void setCommissionRate(Double commissionRate) { this.commissionRate = commissionRate; }
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

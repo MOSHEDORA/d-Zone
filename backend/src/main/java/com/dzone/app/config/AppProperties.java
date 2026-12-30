@@ -9,6 +9,7 @@ import java.util.List;
 public class AppProperties {
 
     private Jwt jwt = new Jwt();
+    private Auth auth = new Auth();
     private Access access = new Access();
     private Commerce commerce = new Commerce();
     private Geo geo = new Geo();
@@ -21,6 +22,9 @@ public class AppProperties {
     private KeepAlive keepalive = new KeepAlive();
     private Kafka kafka = new Kafka();
     private Solr solr = new Solr();
+
+    public Auth getAuth() { return auth; }
+    public void setAuth(Auth auth) { this.auth = auth; }
 
     public Jwt getJwt() { return jwt; }
     public void setJwt(Jwt jwt) { this.jwt = jwt; }
@@ -175,12 +179,22 @@ public class AppProperties {
         public void setPlatformFeeRate(double platformFeeRate) { this.platformFeeRate = platformFeeRate; }
     }
 
+    public static class Auth {
+        private boolean allowQuickSignin = false;
+        private boolean allowDevResetCode = false;
+
+        public boolean isAllowQuickSignin() { return allowQuickSignin; }
+        public void setAllowQuickSignin(boolean allowQuickSignin) { this.allowQuickSignin = allowQuickSignin; }
+        public boolean isAllowDevResetCode() { return allowDevResetCode; }
+        public void setAllowDevResetCode(boolean allowDevResetCode) { this.allowDevResetCode = allowDevResetCode; }
+    }
+
     public static class Geo {
         private String ringsKm = "5,15,40,100,5000";
         private int ringTimeoutSeconds = 45;
         private int appTeamTimeoutSeconds = 120;
         private String googleMapsApiKey = "";
-        private String geoapifyApiKey = "a401864d40294d4282b9cdf2346ca397";
+        private String geoapifyApiKey = "";
 
         public String getRingsKm() { return ringsKm; }
         public void setRingsKm(String ringsKm) { this.ringsKm = ringsKm; }

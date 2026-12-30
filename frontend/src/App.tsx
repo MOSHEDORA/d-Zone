@@ -29,6 +29,7 @@ import { BuyerAccountView } from './components/BuyerAccountView';
 import { BuyerStorefront } from './components/BuyerStorefront';
 import { CartDrawer } from './components/CartDrawer';
 import { ClassifiedsView } from './components/ClassifiedsView';
+import { ComingSoonModal } from './components/ComingSoonModal';
 import { CustomerSupportView } from './components/CustomerSupportView';
 import { DoraAgentWidget } from './components/DoraAgentWidget';
 import {
@@ -41,6 +42,14 @@ import { GlossyViewTransition } from './components/GlossySurface';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { Navbar } from './components/Navbar';
 import { VolunteerView } from './components/VolunteerView';
+import {
+  DEFAULT_FEATURE_CONFIG,
+  fetchPublicFeatures,
+  findFeatureMeta,
+  isFeatureActive,
+  type FeatureAvailabilityPayload,
+  type VerticalFeatureConfig,
+} from './lib/featureClient';
 import { OrderByAttachmentModal } from './components/OrderByAttachmentModal';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { RoleSelectorScreen } from './components/RoleSelectorScreen';
@@ -177,6 +186,20 @@ function DivineFashionsApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [sessionRole, setSessionRole] = useState<UserRole | null>('buyer');
   const [rolePickerOpen, setRolePickerOpen] = useState(false);
+  const [featureConfig, setFeatureConfig] = useState<FeatureAvailabilityPayload>(DEFAULT_FEATURE_CONFIG);
+  const [comingSoonFeature, setComingSoonFeature] = useState<VerticalFeatureConfig | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchPublicFeatures()
+      .then((cfg) => {
+        if (active) setFeatureConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [startupSplashVisible, setStartupSplashVisible] = useState(() => {
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -1295,6 +1318,10 @@ function DivineFashionsApp() {
 
   const handleSelectRole = (role: UserRole) => {
     setMobileSidebarOpen(false);
+    if (role === 'service_buyer' && !isFeatureActive(featureConfig, 'home_services')) {
+      setComingSoonFeature(findFeatureMeta(featureConfig, 'home_services'));
+      return;
+    }
     // Guests can browse Buy Products, Services, Sale Products, and Sale Services; staff portals require authorized sign-in
     if (!firebaseUser) {
       if (role === 'admin') {
@@ -1362,6 +1389,11 @@ function DivineFashionsApp() {
   };
 
   const handleSelectStorefrontSection = (section: StorefrontSection) => {
+    const featureKey = section === 'groceries' ? 'kirana' : section;
+    if (!isFeatureActive(featureConfig, featureKey)) {
+      setComingSoonFeature(findFeatureMeta(featureConfig, featureKey));
+      return;
+    }
     setMobileSidebarOpen(false);
     setRolePickerOpen(false);
     setCartOpen(false);
@@ -1381,6 +1413,10 @@ function DivineFashionsApp() {
   };
 
   const handleOpenServicesHome = () => {
+    if (!isFeatureActive(featureConfig, 'home_services')) {
+      setComingSoonFeature(findFeatureMeta(featureConfig, 'home_services'));
+      return;
+    }
     setCartOpen(false);
     setWishlistOpen(false);
     setSelectedProduct(null);
@@ -1388,6 +1424,10 @@ function DivineFashionsApp() {
   };
 
   const handleOpenClassifieds = () => {
+    if (!isFeatureActive(featureConfig, 'reuse')) {
+      setComingSoonFeature(findFeatureMeta(featureConfig, 'reuse'));
+      return;
+    }
     setMobileSidebarOpen(false);
     setRolePickerOpen(false);
     setCartOpen(false);
@@ -1402,6 +1442,10 @@ function DivineFashionsApp() {
   };
 
   const handleOpenVolunteer = () => {
+    if (!isFeatureActive(featureConfig, 'volunteer')) {
+      setComingSoonFeature(findFeatureMeta(featureConfig, 'volunteer'));
+      return;
+    }
     setMobileSidebarOpen(false);
     setRolePickerOpen(false);
     setCartOpen(false);
@@ -2029,6 +2073,7 @@ function DivineFashionsApp() {
         bagCount={bagCount}
         classifiedsUnreadCount={classifiedsUnreadCount}
         volunteerUnreadCount={volunteerUnreadCount}
+        featureStatusMap={featureConfig.statusMap}
         isSignedIn={Boolean(firebaseUser)}
         choosingRole={showRoleChooser}
         showSidebarToggle={hasLeftNavigationPane}
@@ -2754,6 +2799,15 @@ function DivineFashionsApp() {
           window.scrollTo({ top: 0 });
         }}
         onOpenMenu={() => setMobileSidebarOpen((v) => !v)}
+      />
+      <ComingSoonModal
+        feature={comingSoonFeature}
+        onClose={() => setComingSoonFeature(null)}
+        onExploreActive={(target) => {
+          if (target === 'reuse') handleOpenClassifieds();
+          else if (target === 'kirana') handleSelectStorefrontSection('groceries');
+          else handleSelectStorefrontSection('marketplace');
+        }}
       />
     </div>
   );

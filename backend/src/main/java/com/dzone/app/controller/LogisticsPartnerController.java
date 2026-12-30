@@ -105,10 +105,13 @@ public class LogisticsPartnerController {
             @RequestBody Map<String, Object> body
     ) {
         String expectedSecret = properties.getLogistics().getWebhookSecret();
-        if (expectedSecret != null && !expectedSecret.isBlank()) {
-            if (headerSecret == null || !expectedSecret.trim().equals(headerSecret.trim())) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid logistics webhook secret.");
-            }
+        if (expectedSecret == null || expectedSecret.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Logistics webhook secret is not configured.");
+        }
+        if (headerSecret == null || !java.security.MessageDigest.isEqual(
+                expectedSecret.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                headerSecret.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid logistics webhook secret.");
         }
 
         String waybill = str(body.get("courierTrackingId"));
