@@ -4,6 +4,7 @@ import 'package:dzone_app/models/dzone_models.dart';
 import 'package:dzone_app/screens/account_screen.dart';
 import 'package:dzone_app/services/app_store.dart';
 import 'package:dzone_app/theme/dzone_theme.dart';
+import 'package:dzone_app/widgets/dispatch_hub_actions.dart';
 import 'package:dzone_app/widgets/partner_approval_gate.dart';
 
 void main() {
@@ -633,5 +634,78 @@ void main() {
     });
     expect(disp.pickupCity, 'Kakinada');
     expect(disp.stage, 'ready_for_pickup');
+  });
+
+  testWidgets('DispatchActionControls enforces Hub Handover flow for intercity orders', (tester) async {
+    final store = AppStore();
+    final intercityPicked = DeliveryDispatch.fromJson({
+      'dispatchId': 'dsp_ic_1',
+      'orderId': 'ord_ic_1',
+      'orderNumber': 'DZ-IC1',
+      'storeName': 'Kakinada Store',
+      'pickupCity': 'Kakinada',
+      'buyerName': 'Anil',
+      'buyerPhone': '9999999999',
+      'shippingAddress': 'Banjara Hills',
+      'shippingCity': 'Hyderabad',
+      'shippingPostalCode': '500034',
+      'productTitle': 'Coat',
+      'paymentMethod': 'UPI',
+      'totalAmount': 2500,
+      'deliveryMode': 'intercity_hub',
+      'stage': 'picked',
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DispatchActionControls(
+            store: store,
+            dispatch: intercityPicked,
+            onRefresh: () async {},
+            onToast: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('2. Hand Over to Hub'), findsOneWidget);
+    expect(find.text('Out for Delivery'), findsNothing);
+
+    final hubConnected = DeliveryDispatch.fromJson({
+      'dispatchId': 'dsp_ic_2',
+      'orderId': 'ord_ic_2',
+      'orderNumber': 'DZ-IC2',
+      'storeName': 'Kakinada Store',
+      'pickupCity': 'Kakinada',
+      'buyerName': 'Anil',
+      'buyerPhone': '9999999999',
+      'shippingAddress': 'Banjara Hills',
+      'shippingCity': 'Hyderabad',
+      'shippingPostalCode': '500034',
+      'productTitle': 'Coat',
+      'paymentMethod': 'UPI',
+      'totalAmount': 2500,
+      'deliveryMode': 'intercity_hub',
+      'courierPartner': 'Delhivery',
+      'courierTrackingId': 'DLV999',
+      'hubName': 'Delhivery Kakinada Origin Hub',
+      'stage': 'handed_to_hub',
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DispatchActionControls(
+            store: store,
+            dispatch: hubConnected,
+            onRefresh: () async {},
+            onToast: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('AWB: DLV999'), findsOneWidget);
+    expect(find.text('Sync Hub API'), findsOneWidget);
+    expect(find.text('Hub: In Transit →'), findsOneWidget);
   });
 }

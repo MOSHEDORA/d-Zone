@@ -1518,6 +1518,10 @@ class DeliveryDispatch {
   final String deliveryNote;
   final String deliveryMode;
   final String courierPartner;
+  final String courierTrackingId;
+  final String hubName;
+  final String hubStatus;
+  final String hubConnectionMode;
 
   const DeliveryDispatch({
     required this.dispatchId,
@@ -1538,7 +1542,25 @@ class DeliveryDispatch {
     this.deliveryNote = '',
     this.deliveryMode = 'local',
     this.courierPartner = '',
+    this.courierTrackingId = '',
+    this.hubName = '',
+    this.hubStatus = '',
+    this.hubConnectionMode = '',
   });
+
+  bool get isIntercityHub {
+    if (deliveryMode == 'intercity_hub') return true;
+    final p = pickupCity.trim().toLowerCase();
+    final s = shippingCity.trim().toLowerCase();
+    if (p.isNotEmpty && s.isNotEmpty && p != s) return true;
+    return isHubStage;
+  }
+
+  bool get isHubStage =>
+      stage == 'handed_to_hub' ||
+      stage == 'in_transit_hub' ||
+      stage == 'at_dest_hub' ||
+      stage == 'hub_out_for_delivery';
 
   factory DeliveryDispatch.fromJson(Map<String, dynamic> j) => DeliveryDispatch(
         dispatchId: toStrVal(j['dispatchId']),
@@ -1559,6 +1581,10 @@ class DeliveryDispatch {
         deliveryNote: toStrVal(j['deliveryNote']),
         deliveryMode: toStrVal(j['deliveryMode'], 'local'),
         courierPartner: toStrVal(j['courierPartner']),
+        courierTrackingId: toStrVal(j['courierTrackingId']),
+        hubName: toStrVal(j['hubName']),
+        hubStatus: toStrVal(j['hubStatus']),
+        hubConnectionMode: toStrVal(j['hubConnectionMode']),
       );
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/dispatch_hub_actions.dart';
 
 class EmployeePortalScreen extends StatefulWidget {
   final AppStore store;
@@ -195,91 +196,29 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(d.orderNumber, style: const TextStyle(fontWeight: FontWeight.w800, color: DZoneTheme.crimson)),
+                    const SizedBox(width: 6),
+                    if (d.isIntercityHub)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: const Color(0xFF1D4ED8), borderRadius: BorderRadius.circular(5)),
+                        child: const Text('INTERCITY HUB', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ),
+                    const Spacer(),
                     Text(d.stage.replaceAll('_', ' ').toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
                   ],
                 ),
                 Text(d.productTitle, style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text('${d.buyerName} · ${d.shippingAddress}, ${d.shippingCity} ${d.shippingPostalCode}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        try {
-                          await widget.store.autoDetectLocation();
-                          final loc = widget.store.location;
-                          if (loc.lat == 0 && loc.lng == 0) {
-                            _toast('Enable GPS to push live rider location.');
-                            return;
-                          }
-                          await widget.store.api.pushRiderLocation(
-                            dispatchId: d.dispatchId,
-                            lat: loc.lat,
-                            lng: loc.lng,
-                            accuracyMeters: loc.accuracyMeters,
-                          );
-                          _toast('Live GPS pushed for ${d.orderNumber}!');
-                        } catch (e) {
-                          _toast(e.toString());
-                        }
-                      },
-                      icon: const Icon(Icons.gps_fixed_rounded, size: 15),
-                      label: const Text('Push GPS', style: TextStyle(fontSize: 11.5)),
-                    ),
-                    if (d.deliveryMode == 'intercity_hub' && d.stage != 'delivered')
-                      OutlinedButton(
-                        onPressed: () => _openHubHandoverDialog(d),
-                        child: const Text('Hub Handover', style: TextStyle(fontSize: 11.5)),
-                      ),
-                    if (d.stage == 'ready_for_pickup')
-                      FilledButton(
-                        onPressed: () async {
-                          try {
-                            await widget.store.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'picked');
-                            _toast('Marked Picked Up');
-                            await _load();
-                          } catch (e) {
-                            _toast(e.toString());
-                          }
-                        },
-                        child: const Text('Picked Up', style: TextStyle(fontSize: 11.5)),
-                      ),
-                    if (d.stage == 'picked' || d.stage == 'at_dest_hub')
-                      FilledButton(
-                        onPressed: () async {
-                          try {
-                            await widget.store.api.updateDispatchStage(
-                              dispatchId: d.dispatchId,
-                              stage: d.stage == 'at_dest_hub' ? 'hub_out_for_delivery' : 'taken',
-                            );
-                            _toast('Out for delivery');
-                            await _load();
-                          } catch (e) {
-                            _toast(e.toString());
-                          }
-                        },
-                        child: const Text('Out for Delivery', style: TextStyle(fontSize: 11.5)),
-                      ),
-                    if (d.stage == 'taken' || d.stage == 'hub_out_for_delivery')
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
-                        onPressed: () async {
-                          try {
-                            await widget.store.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'delivered');
-                            _toast('Marked Delivered!');
-                            await _load();
-                          } catch (e) {
-                            _toast(e.toString());
-                          }
-                        },
-                        child: const Text('Delivered', style: TextStyle(fontSize: 11.5)),
-                      ),
-                  ],
+                Text('Pickup: ${d.storeName}${d.pickupCity.isNotEmpty ? " (${d.pickupCity})" : ""}', style: const TextStyle(fontSize: 12, color: DZoneTheme.ink)),
+                Text('Drop: ${d.buyerName} · ${d.shippingAddress}, ${d.shippingCity} ${d.shippingPostalCode}', style: const TextStyle(fontSize: 12, color: DZoneTheme.muted)),
+                const SizedBox(height: 6),
+                DispatchActionControls(
+                  store: widget.store,
+                  dispatch: d,
+                  onRefresh: _load,
+                  onToast: _toast,
+                  showPushGps: true,
                 ),
               ],
             ),
@@ -287,64 +226,6 @@ class _EmployeePortalScreenState extends State<EmployeePortalScreen>
         },
       ),
     );
-  }
-
-  void _openHubHandoverDialog(DeliveryDispatch d) {
-    String partner = kCourierPartners.first.code;
-    final awbCtrl = TextEditingController();
-    final hubCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text('Hub Handover · ${d.orderNumber}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                key: ValueKey(partner),
-                initialValue: partner,
-                decoration: const InputDecoration(labelText: 'Courier Partner'),
-                items: kCourierPartners.map((c) => DropdownMenuItem(value: c.code, child: Text(c.name))).toList(),
-                onChanged: (v) => setDlg(() => partner = v ?? partner),
-              ),
-              const SizedBox(height: 8),
-              TextField(controller: awbCtrl, decoration: const InputDecoration(labelText: 'AWB / Tracking ID *')),
-              const SizedBox(height: 8),
-              TextField(controller: hubCtrl, decoration: const InputDecoration(labelText: 'Origin Hub Name')),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                if (awbCtrl.text.trim().isEmpty) {
-                  _toast('Enter AWB / Tracking ID.');
-                  return;
-                }
-                try {
-                  await widget.store.api.handoverToHub(
-                    dispatchId: d.dispatchId,
-                    courierPartner: partner,
-                    courierTrackingId: awbCtrl.text.trim(),
-                    hubName: hubCtrl.text.trim(),
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  _toast('Handed over to courier hub!');
-                  await _load();
-                } catch (e) {
-                  _toast(e.toString());
-                }
-              },
-              child: const Text('Confirm Handover'),
-            ),
-          ],
-        ),
-      ),
-    ).then((_) {
-      awbCtrl.dispose();
-      hubCtrl.dispose();
-    });
   }
 
   Widget _buildBroadcastTab() {

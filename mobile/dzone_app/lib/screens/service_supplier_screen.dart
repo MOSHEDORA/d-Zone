@@ -4,6 +4,7 @@ import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../services/media_helper.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/dispatch_hub_actions.dart';
 import '../widgets/dzone_image.dart';
 import '../widgets/partner_approval_gate.dart';
 
@@ -673,6 +674,13 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                   children: [
                     Text(d.orderNumber, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: DZoneTheme.sapphire)),
                     const SizedBox(width: 6),
+                    if (d.isIntercityHub)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: const Color(0xFF1D4ED8), borderRadius: BorderRadius.circular(6)),
+                        child: const Text('INTERCITY HUB', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ),
                     if (near)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -690,57 +698,12 @@ class _ServiceSupplierScreenState extends State<ServiceSupplierScreen>
                 Text('Drop: ${d.shippingAddress}, ${d.shippingCity} ${d.shippingPostalCode}', style: const TextStyle(fontSize: 11.5, color: DZoneTheme.muted)),
                 const SizedBox(height: 4),
                 Text('${d.buyerName} · ${d.paymentMethod.toUpperCase()} · ${formatINR(d.totalAmount)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    if (d.stage == 'ready_for_pickup')
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFD97706)),
-                        onPressed: () async {
-                          try {
-                            await s.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'picked');
-                            _toast('Parcel picked up from ${d.storeName}!');
-                            await _load();
-                          } catch (e) {
-                            _toast(e.toString());
-                          }
-                        },
-                        icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                        label: const Text('Pick Up Parcel', style: TextStyle(fontSize: 12)),
-                      ),
-                    if (d.stage == 'ready_for_pickup' || d.stage == 'picked')
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: DZoneTheme.sapphire),
-                        onPressed: () async {
-                          try {
-                            await s.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'taken');
-                            _toast('Marked Out for Delivery!');
-                            await _load();
-                          } catch (e) {
-                            _toast(e.toString());
-                          }
-                        },
-                        icon: const Icon(Icons.delivery_dining_rounded, size: 16),
-                        label: const Text('Out for Delivery', style: TextStyle(fontSize: 12)),
-                      ),
-                    if (d.stage == 'taken' || d.stage == 'hub_out_for_delivery')
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
-                        onPressed: () async {
-                          try {
-                            await s.api.updateDispatchStage(dispatchId: d.dispatchId, stage: 'delivered');
-                            _toast('Order marked Delivered!');
-                            await _load();
-                          } catch (e) {
-                            _toast(e.toString());
-                          }
-                        },
-                        icon: const Icon(Icons.check_circle_outline, size: 16),
-                        label: const Text('Mark Delivered', style: TextStyle(fontSize: 12)),
-                      ),
-                  ],
+                const SizedBox(height: 4),
+                DispatchActionControls(
+                  store: s,
+                  dispatch: d,
+                  onRefresh: _load,
+                  onToast: _toast,
                 ),
               ],
             ),
