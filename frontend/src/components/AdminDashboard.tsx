@@ -11,6 +11,7 @@ import {
   Edit3,
   Fuel,
   Globe,
+  KeyRound,
   Landmark,
   Layers,
   LogOut,
@@ -44,6 +45,7 @@ import { downloadCsv, formatINR, formatShortDate, formatTimestamp } from '../lib
 import { subscribePendingKycCount } from '../lib/kycClient';
 import { VerticalTablesPanel } from './VerticalTablesPanel';
 import { AdminFeatureFlagsPanel } from './AdminFeatureFlagsPanel';
+import { AdminEnvSettingsPanel } from './AdminEnvSettingsPanel';
 import { AdminFinanceControlsPanel } from './AdminFinanceControlsPanel';
 import {
   AdminSellerInventoryPanel,
@@ -99,7 +101,7 @@ import {
   writePersistedWorkspaceTab,
 } from '../lib/sessionState';
 
-type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'regions' | 'delivery_pricing' | 'verticals' | 'pymodel';
+type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'regions' | 'delivery_pricing' | 'verticals' | 'env_settings' | 'pymodel';
 
 const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'overview',
@@ -112,6 +114,7 @@ const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'regions',
   'delivery_pricing',
   'verticals',
+  'env_settings',
   'pymodel',
 ];
 
@@ -1079,6 +1082,11 @@ export function AdminDashboard({
       id: 'verticals',
       label: 'Vertical Tables & Codes',
       icon: Layers,
+    },
+    {
+      id: 'env_settings',
+      label: 'API Keys & Env',
+      icon: KeyRound,
     },
     {
       id: 'pymodel',
@@ -3055,6 +3063,13 @@ export function AdminDashboard({
                   <AdminFeatureFlagsPanel onNotify={onNotify} />
                   <VerticalTablesPanel onNotify={onNotify} />
                 </div>
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== TAB 6B: ENCRYPTED API KEYS & ENV VARIABLES ==================== */}
+            {activeTab === 'env_settings' && (
+              <GlossyViewTransition key="admin-env-settings" sweep={false}>
+                <AdminEnvSettingsPanel onNotify={onNotify} />
               </GlossyViewTransition>
             )}
 

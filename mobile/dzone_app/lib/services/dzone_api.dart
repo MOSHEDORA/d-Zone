@@ -551,6 +551,26 @@ class DZoneApi {
     return _asMap(await _put('/api/service-regions/admin', payload));
   }
 
+  Future<Map<String, dynamic>> fetchAdminFeatures() async {
+    return _asMap(await _get('/api/features/admin'));
+  }
+
+  Future<Map<String, dynamic>> updateAdminFeature(String featureKey, Map<String, dynamic> patch) async {
+    return _asMap(await _put('/api/features/admin/${Uri.encodeComponent(featureKey)}', patch));
+  }
+
+  Future<Map<String, dynamic>> fetchAdminEnvSettings() async {
+    return _asMap(await _get('/api/admin/settings/env'));
+  }
+
+  Future<Map<String, dynamic>> saveAdminEnvSettings(List<Map<String, dynamic>> entries) async {
+    return _asMap(await _put('/api/admin/settings/env', {'entries': entries}));
+  }
+
+  Future<Map<String, dynamic>> resetAdminEnvSetting(String envKey) async {
+    return _asMap(await _delete('/api/admin/settings/env/${Uri.encodeComponent(envKey)}'));
+  }
+
   Future<InfraStatus> fetchInfraStatus() async {
     final data = _asMap(await _get('/api/infra/status'));
     return InfraStatus.fromJson(data);

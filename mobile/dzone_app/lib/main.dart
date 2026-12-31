@@ -286,6 +286,7 @@ class _DZoneAppState extends State<DZoneApp> {
                               ctx,
                               current: _currentDestination,
                               onSelect: _navigate,
+                              features: _features,
                               bagCount: _store.bagCount,
                               reuseBadge: _reuseBadge,
                               volunteerBadge: _volunteerBadge,

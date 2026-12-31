@@ -37,6 +37,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final AuthHelper authHelper;
     private final AppProperties properties;
+    private final RuntimeSettingsService runtimeSettings;
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private final SecureRandom secureRandom = new SecureRandom();
@@ -47,7 +48,8 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             AuthHelper authHelper,
-            AppProperties properties
+            AppProperties properties,
+            RuntimeSettingsService runtimeSettings
     ) {
         this.userRepo = userRepo;
         this.resetTokenRepo = resetTokenRepo;
@@ -55,6 +57,7 @@ public class AuthService {
         this.jwtService = jwtService;
         this.authHelper = authHelper;
         this.properties = properties;
+        this.runtimeSettings = runtimeSettings;
     }
 
     public Map<String, Object> register(String emailRaw, String password, String displayNameRaw, String accountModeRaw) {
@@ -125,7 +128,7 @@ public class AuthService {
         }
 
         // Fail closed before issuing tokens if neither email delivery nor dev mode is enabled
-        String apiKey = System.getenv("RESEND_API_KEY");
+        String apiKey = runtimeSettings.getEffectiveValue("RESEND_API_KEY");
         if ((apiKey == null || apiKey.isBlank()) && !properties.getAuth().isAllowDevResetCode()) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -240,11 +243,11 @@ public class AuthService {
     }
 
     private boolean trySendResetEmailViaResend(String toEmail, String displayName, String code) {
-        String apiKey = System.getenv("RESEND_API_KEY");
+        String apiKey = runtimeSettings.getEffectiveValue("RESEND_API_KEY");
         if (apiKey == null || apiKey.isBlank()) {
             return false;
         }
-        String fromEmail = System.getenv("MAIL_FROM");
+        String fromEmail = runtimeSettings.getEffectiveValue("MAIL_FROM");
         if (fromEmail == null || fromEmail.isBlank()) {
             fromEmail = "D-Zone <onboarding@resend.dev>";
         }

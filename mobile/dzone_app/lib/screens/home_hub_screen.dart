@@ -70,7 +70,8 @@ class HomeHubScreen extends StatelessWidget {
         indexCode: '03',
         title: 'Pharmacy',
         subtitle: 'Medicines, wellness & Rx upload',
-        badgeText: badgeFor(AppDestination.pharmacy, 'Care'),
+        badgeText: badgeFor(AppDestination.pharmacy, 'Live'),
+        isLocked: features.isDestinationComingSoon(AppDestination.pharmacy),
         highlightBadge: features.isDestinationComingSoon(AppDestination.pharmacy),
         icon: Icons.medical_services_rounded,
         colors: const [Color(0xFFB81D4E), DZoneTheme.wine],
@@ -83,6 +84,7 @@ class HomeHubScreen extends StatelessWidget {
         title: 'Food & Dining',
         subtitle: 'Fresh meals, biryani, tiffins & bowls',
         badgeText: badgeFor(AppDestination.food, 'Hot Delivery'),
+        isLocked: features.isDestinationComingSoon(AppDestination.food),
         highlightBadge: features.isDestinationComingSoon(AppDestination.food),
         icon: Icons.restaurant_rounded,
         colors: const [DZoneTheme.orange, Color(0xFF8A2C0A)],
@@ -95,6 +97,7 @@ class HomeHubScreen extends StatelessWidget {
         title: 'Services',
         subtitle: 'Electrician, AC, mechanic & nearby pros',
         badgeText: badgeFor(AppDestination.services, 'GPS Pros'),
+        isLocked: features.isDestinationComingSoon(AppDestination.services),
         highlightBadge: features.isDestinationComingSoon(AppDestination.services),
         icon: Icons.handyman_rounded,
         colors: const [DZoneTheme.sapphire, Color(0xFF1E3A8A)],
@@ -127,8 +130,9 @@ class HomeHubScreen extends StatelessWidget {
           AppDestination.volunteer,
           volunteerBadge > 0
               ? '$volunteerBadge Alert${volunteerBadge == 1 ? '' : 's'}'
-              : (volunteerOpenCount > 0 ? '$volunteerOpenCount Open' : 'Volunteer'),
+              : (volunteerOpenCount > 0 ? '$volunteerOpenCount Open' : 'Live · Open'),
         ),
+        isLocked: features.isDestinationComingSoon(AppDestination.volunteer),
         highlightBadge: features.isDestinationComingSoon(AppDestination.volunteer) || volunteerBadge > 0,
         icon: Icons.volunteer_activism_rounded,
         colors: const [DZoneTheme.crimson, DZoneTheme.wine],
@@ -235,6 +239,7 @@ class HomeHubScreen extends StatelessWidget {
                                 context,
                                 current: AppDestination.hub,
                                 onSelect: onSelectDestination,
+                                features: features,
                                 bagCount: store.bagCount,
                                 reuseBadge: reuseBadge,
                                 volunteerBadge: volunteerBadge,
@@ -286,6 +291,7 @@ class HomeHubScreen extends StatelessWidget {
                                 label: 'Services',
                                 icon: Icons.handyman_rounded,
                                 active: false,
+                                locked: features.isDestinationComingSoon(AppDestination.services),
                                 accent: DZoneTheme.sapphire,
                                 darkAccent: const Color(0xFF1E3A8A),
                                 softBg: const Color(0xFFEEF4FF),
@@ -308,6 +314,7 @@ class HomeHubScreen extends StatelessWidget {
                                 label: 'Care',
                                 icon: Icons.volunteer_activism_rounded,
                                 active: false,
+                                locked: features.isDestinationComingSoon(AppDestination.volunteer),
                                 accent: DZoneTheme.crimson,
                                 darkAccent: DZoneTheme.wine,
                                 softBg: const Color(0xFFFCE8EE),
@@ -436,6 +443,7 @@ class HomeHubScreen extends StatelessWidget {
                             context,
                             current: AppDestination.hub,
                             onSelect: onSelectDestination,
+                            features: features,
                             bagCount: store.bagCount,
                             reuseBadge: reuseBadge,
                             volunteerBadge: volunteerBadge,
@@ -561,6 +569,7 @@ class _HubTile {
   final String subtitle;
   final String badgeText;
   final bool highlightBadge;
+  final bool isLocked;
   final IconData icon;
   final List<Color> colors;
   final Color softBg;
@@ -573,6 +582,7 @@ class _HubTile {
     required this.subtitle,
     required this.badgeText,
     this.highlightBadge = false,
+    this.isLocked = false,
     required this.icon,
     required this.colors,
     required this.softBg,
@@ -589,97 +599,198 @@ class _HubTileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final locked = tile.isLocked;
+    final effectiveBorder = locked ? const Color(0xFFD97706) : tile.borderColor;
+    final effectiveBg = locked ? const Color(0xFFFFF8EC) : tile.softBg;
+
     return Material(
-      color: tile.softBg,
+      color: effectiveBg,
       borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(13),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: tile.borderColor, width: 1.1),
-            boxShadow: [
-              BoxShadow(
-                color: tile.colors.first.withValues(alpha: 0.08),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
+        child: Stack(
+          children: [
+            if (locked)
+              const Positioned.fill(
+                child: CustomPaint(
+                  painter: ChainLinksPainter(
+                    color: Color(0x40B45309),
+                    strokeWidth: 2.0,
+                  ),
+                ),
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
+            Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: effectiveBorder,
+                  width: locked ? 1.5 : 1.1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: locked
+                        ? const Color(0xFFD97706).withValues(alpha: 0.16)
+                        : tile.colors.first.withValues(alpha: 0.08),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: tile.colors,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: locked
+                                    ? const [Color(0xFF92400E), Color(0xFF78350F)]
+                                    : tile.colors,
+                              ),
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: locked
+                                    ? const Color(0xFFFCD34D)
+                                    : DZoneTheme.gold.withValues(alpha: 0.5),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (locked ? const Color(0xFFB45309) : tile.colors.first)
+                                      .withValues(alpha: 0.25),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              tile.icon,
+                              color: locked
+                                  ? const Color(0xFFFEF3C7)
+                                  : const Color(0xFFFCE7CA),
+                              size: 21,
+                            ),
+                          ),
+                          if (locked)
+                            Positioned(
+                              right: -5,
+                              bottom: -5,
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF271215),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: const Color(0xFFFCD34D), width: 1.4),
+                                ),
+                                child: const Icon(
+                                  Icons.lock_rounded,
+                                  size: 10,
+                                  color: Color(0xFFFCD34D),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.5)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: tile.colors.first.withValues(alpha: 0.25),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
+                      if (locked)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3.5),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFB45309), Color(0xFFD97706)],
+                            ),
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(color: const Color(0xFFFCD34D), width: 1.0),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFD97706).withValues(alpha: 0.4),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.lock_rounded, size: 9.5, color: Color(0xFFFFFBEB)),
+                              SizedBox(width: 3),
+                              Text(
+                                'SOON',
+                                style: TextStyle(
+                                  fontSize: 8.8,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.5,
+                                  color: Color(0xFFFFFBEB),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: tile.highlightBadge
+                                ? tile.colors.first
+                                : const Color(0xFFFFFBF6),
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(color: tile.borderColor),
+                          ),
+                          child: Text(
+                            tile.badgeText,
+                            style: TextStyle(
+                              fontSize: 9.2,
+                              fontWeight: FontWeight.w800,
+                              color: tile.highlightBadge ? Colors.white : tile.colors.first,
+                            ),
+                          ),
                         ),
-                      ],
-                    ),
-                    child: Icon(tile.icon, color: const Color(0xFFFCE7CA), size: 21),
+                    ],
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: tile.highlightBadge ? tile.colors.first : const Color(0xFFFFFBF6),
-                      borderRadius: BorderRadius.circular(99),
-                      border: Border.all(color: tile.borderColor),
-                    ),
-                    child: Text(
-                      tile.badgeText,
-                      style: TextStyle(
-                        fontSize: 9.2,
-                        fontWeight: FontWeight.w800,
-                        color: tile.highlightBadge ? Colors.white : tile.colors.first,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${tile.indexCode} · ${tile.title}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'serif',
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: locked ? const Color(0xFF78350F) : DZoneTheme.ink,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 2),
+                      Text(
+                        locked ? 'Locked · Launching soon' : tile.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.8,
+                          color: locked ? const Color(0xFF92400E) : DZoneTheme.muted,
+                          fontWeight: locked ? FontWeight.w600 : FontWeight.w400,
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${tile.indexCode} · ${tile.title}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'serif',
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                      color: DZoneTheme.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    tile.subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 10.8, color: DZoneTheme.muted, height: 1.25),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

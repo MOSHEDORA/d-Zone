@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/feature_availability.dart';
 import '../theme/dzone_theme.dart';
+import 'atelier_widgets.dart';
 
 enum AppDestination {
   hub,
@@ -22,6 +24,7 @@ class QuickTileSwitcher {
     BuildContext context, {
     required AppDestination current,
     required void Function(AppDestination dest) onSelect,
+    FeatureAvailability features = FeatureAvailability.defaults,
     int bagCount = 0,
     int reuseBadge = 0,
     int volunteerBadge = 0,
@@ -190,9 +193,11 @@ class QuickTileSwitcher {
                     itemBuilder: (_, i) {
                       final t = items[i];
                       final isActive = current == t.dest;
+                      final isLocked = features.isDestinationComingSoon(t.dest);
                       return Material(
-                        color: isActive ? t.color : t.soft,
+                        color: isActive ? t.color : (isLocked ? const Color(0xFFFFF8EC) : t.soft),
                         borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),
                           onTap: () {
@@ -200,82 +205,141 @@ class QuickTileSwitcher {
                             Navigator.pop(ctx);
                             onSelect(t.dest);
                           },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: isActive ? t.color : t.color.withValues(alpha: 0.22),
-                                width: isActive ? 1.5 : 1,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        color: isActive ? Colors.white.withValues(alpha: 0.2) : t.color,
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Icon(t.icon, color: Colors.white, size: 18),
+                          child: Stack(
+                            children: [
+                              if (isLocked && !isActive)
+                                const Positioned.fill(
+                                  child: CustomPaint(
+                                    painter: ChainLinksPainter(
+                                      color: Color(0x3DB45309),
+                                      strokeWidth: 1.5,
                                     ),
-                                    if (t.badge > 0)
-                                      Positioned(
-                                        top: -4,
-                                        right: -4,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: isActive ? Colors.amber : t.color,
-                                            borderRadius: BorderRadius.circular(99),
-                                            border: Border.all(color: Colors.white, width: 1.5),
-                                          ),
-                                          child: Text(
-                                            '${t.badge > 99 ? '99+' : t.badge}',
-                                            style: TextStyle(
-                                              color: isActive ? DZoneTheme.ink : Colors.white,
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(width: 9),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        t.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: isActive ? Colors.white : DZoneTheme.ink,
-                                        ),
-                                      ),
-                                      Text(
-                                        t.subtitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: isActive ? Colors.white70 : DZoneTheme.muted,
-                                        ),
-                                      ),
-                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: isLocked
+                                        ? const Color(0xFFD97706)
+                                        : (isActive ? t.color : t.color.withValues(alpha: 0.22)),
+                                    width: (isActive || isLocked) ? 1.4 : 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          decoration: BoxDecoration(
+                                            color: isActive
+                                                ? Colors.white.withValues(alpha: 0.2)
+                                                : (isLocked ? const Color(0xFFB45309) : t.color),
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          child: Icon(t.icon, color: Colors.white, size: 18),
+                                        ),
+                                        if (isLocked)
+                                          Positioned(
+                                            top: -4,
+                                            right: -4,
+                                            child: Container(
+                                              padding: const EdgeInsets.all(2.5),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFF92400E),
+                                                shape: BoxShape.circle,
+                                                border: Border.all(color: const Color(0xFFFCD34D), width: 1.2),
+                                              ),
+                                              child: const Icon(Icons.lock_rounded, size: 8.5, color: Color(0xFFFFFBEB)),
+                                            ),
+                                          )
+                                        else if (t.badge > 0)
+                                          Positioned(
+                                            top: -4,
+                                            right: -4,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                              decoration: BoxDecoration(
+                                                color: isActive ? Colors.amber : t.color,
+                                                borderRadius: BorderRadius.circular(99),
+                                                border: Border.all(color: Colors.white, width: 1.5),
+                                              ),
+                                              child: Text(
+                                                '${t.badge > 99 ? '99+' : t.badge}',
+                                                style: TextStyle(
+                                                  color: isActive ? DZoneTheme.ink : Colors.white,
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  t.title,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: isActive ? Colors.white : DZoneTheme.ink,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (isLocked)
+                                                Container(
+                                                  margin: const EdgeInsets.only(left: 3),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                                                  decoration: BoxDecoration(
+                                                    gradient: const LinearGradient(
+                                                      colors: [Color(0xFFB45309), Color(0xFFD97706)],
+                                                    ),
+                                                    borderRadius: BorderRadius.circular(99),
+                                                    border: Border.all(color: const Color(0xFFFCD34D), width: 0.7),
+                                                  ),
+                                                  child: const Text(
+                                                    'SOON',
+                                                    style: TextStyle(
+                                                      fontSize: 7.2,
+                                                      fontWeight: FontWeight.w900,
+                                                      color: Color(0xFFFFFBEB),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          Text(
+                                            isLocked ? 'Locked · Coming soon' : t.subtitle,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: isActive
+                                                  ? Colors.white70
+                                                  : (isLocked ? const Color(0xFF92400E) : DZoneTheme.muted),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       );

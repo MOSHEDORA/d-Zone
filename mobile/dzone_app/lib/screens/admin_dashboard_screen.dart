@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/admin_env_settings_tab.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final AppStore store;
@@ -21,6 +22,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   bool _allowIntercityOrders = false;
   bool _restrictToConfiguredRegions = true;
   List<String> _activeCities = [];
+  List<Map<String, dynamic>> _features = [];
+  String? _savingFeatureKey;
   InfraStatus _infra = const InfraStatus();
   bool _savingFlags = false;
   bool _reindexingSolr = false;
@@ -28,7 +31,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 5, vsync: this);
+    _tabs = TabController(length: 6, vsync: this);
     _load();
   }
 
@@ -47,6 +50,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         api.fetchAllKycSubmissions().catchError((_) => <VendorKycRecord>[]),
         api.fetchAdminServiceRegions().catchError((_) => <String, dynamic>{}),
         api.fetchInfraStatus().catchError((_) => const InfraStatus()),
+        api.fetchAdminFeatures().catchError((_) => <String, dynamic>{}),
       ]);
       _overview = res[0] as AdminOverview;
       final kycRaw = res[1] as List<VendorKycRecord>;
@@ -66,6 +70,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         widget.store.allowIntercityOrders = _allowIntercityOrders;
       }
       _infra = res[3] as InfraStatus;
+      final featRes = res[4] as Map<String, dynamic>;
+      final fList = featRes['features'];
+      if (fList is List) {
+        _features = fList.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -93,6 +102,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       _toast(e.toString());
     } finally {
       if (mounted) setState(() => _savingFlags = false);
+    }
+  }
+
+  Future<void> _updateFeatureStatus(String featureKey, String status) async {
+    setState(() => _savingFeatureKey = featureKey);
+    try {
+      final res = await widget.store.api.updateAdminFeature(featureKey, {'status': status});
+      final payload = res['payload'];
+      if (payload is Map && payload['features'] is List) {
+        setState(() {
+          _features = (payload['features'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        });
+      }
+      _toast('Updated "$featureKey" to $status.');
+    } catch (e) {
+      _toast(e.toString());
+    } finally {
+      if (mounted) setState(() => _savingFeatureKey = null);
     }
   }
 
@@ -132,6 +162,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             const Tab(text: 'Catalog'),
             const Tab(text: 'Payouts'),
             const Tab(text: 'Flags & Infra'),
+            const Tab(text: 'API Keys'),
           ],
         ),
       ),
@@ -145,6 +176,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 _buildCatalogTab(),
                 _buildPayoutsTab(),
                 _buildFlagsAndInfraTab(),
+                AdminEnvSettingsTab(store: widget.store),
               ],
             ),
     );
@@ -652,6 +684,76 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ],
             ),
           ),
+          if (_features.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Text('Vertical Launch Availability', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            ..._features.map((f) {
+              final fk = (f['featureKey'] ?? '').toString();
+              final name = (f['displayName'] ?? fk).toString();
+              final status = (f['status'] ?? 'COMING_SOON').toString().toUpperCase();
+              final busy = _savingFeatureKey == fk;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: status == 'ACTIVE'
+                        ? const Color(0xFF6EE7B7)
+                        : (status == 'COMING_SOON' ? const Color(0xFFFCD34D) : DZoneTheme.border),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          status == 'ACTIVE'
+                              ? Icons.check_circle_rounded
+                              : (status == 'COMING_SOON' ? Icons.lock_rounded : Icons.visibility_off_rounded),
+                          size: 16,
+                          color: status == 'ACTIVE'
+                              ? DZoneTheme.emerald
+                              : (status == 'COMING_SOON' ? const Color(0xFFB45309) : DZoneTheme.muted),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                        ),
+                        Text(
+                          status.replaceAll('_', ' '),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: status == 'ACTIVE'
+                                ? DZoneTheme.emerald
+                                : (status == 'COMING_SOON' ? const Color(0xFFB45309) : DZoneTheme.muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      children: ['ACTIVE', 'COMING_SOON', 'HIDDEN'].map((st) {
+                        final selected = status == st;
+                        final label = st == 'ACTIVE' ? 'Live' : (st == 'COMING_SOON' ? 'Soon (Lock)' : 'Hide');
+                        return ChoiceChip(
+                          label: Text(label, style: const TextStyle(fontSize: 10.5)),
+                          selected: selected,
+                          onSelected: busy || selected ? null : (_) => _updateFeatureStatus(fk, st),
+                          visualDensity: VisualDensity.compact,
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
           const SizedBox(height: 16),
           const Text('Search & Data Transfer Infrastructure', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),

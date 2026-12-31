@@ -40,10 +40,10 @@ export const DEFAULT_FEATURE_CONFIG: FeatureAvailabilityPayload = {
     pharmacy: 'COMING_SOON',
     home_services: 'COMING_SOON',
     logistics: 'COMING_SOON',
-    volunteer: 'COMING_SOON',
+    volunteer: 'ACTIVE',
   },
-  activeVerticals: ['marketplace', 'kirana', 'reuse'],
-  comingSoonVerticals: ['food', 'pharmacy', 'home_services', 'logistics', 'volunteer'],
+  activeVerticals: ['marketplace', 'kirana', 'reuse', 'volunteer'],
+  comingSoonVerticals: ['food', 'pharmacy', 'home_services', 'logistics'],
   features: [
     {
       featureKey: 'marketplace',
@@ -111,9 +111,9 @@ export const DEFAULT_FEATURE_CONFIG: FeatureAvailabilityPayload = {
     {
       featureKey: 'volunteer',
       displayName: 'Volunteer & Care Hub',
-      status: 'COMING_SOON',
+      status: 'ACTIVE',
       launchCity: 'Kakinada',
-      bannerMessage: 'Volunteer & Care Hub is launching soon in Kakinada! Stay tuned for community drives and donor alerts.',
+      bannerMessage: '',
       description: 'Community blood donor registry, food sharing alerts, and local volunteer drives.',
       sortOrder: 8,
     },

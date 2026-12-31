@@ -5,6 +5,7 @@ import {
   HeartHandshake,
   HeartPulse,
   LayoutGrid,
+  Lock,
   LogIn,
   Menu,
   ShoppingBag,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { AppView, StorefrontSection, UserRole } from '../types';
 import { GlossyScrollSheen } from './GlossySurface';
+import { LockedChainOverlay } from './ComingSoonModal';
 
 interface NavbarProps {
   userRole: UserRole;
@@ -283,36 +285,40 @@ export const Navbar: React.FC<NavbarProps> = ({
                     whileTap={{ scale: 0.96 }}
                     onClick={() => onSelectStorefrontSection(tab.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className="nav-bubble-pill h-9 px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-[0.01em] whitespace-nowrap shrink-0 cursor-pointer border"
+                    className={`nav-bubble-pill relative overflow-hidden h-9 px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-[0.01em] whitespace-nowrap shrink-0 cursor-pointer border ${isSoon ? 'border-dashed' : ''}`}
                     style={{
                       background: isActive
                         ? `linear-gradient(135deg, ${tab.gradientFrom} 0%, ${tab.gradientTo} 100%)`
-                        : tab.softBg,
-                      borderColor: isActive ? '#DFB892' : tab.softBorder,
-                      color: isActive ? tab.activeText : '#271215',
+                        : isSoon
+                          ? 'linear-gradient(135deg, #FFF7E6 0%, #FDF2E4 100%)'
+                          : tab.softBg,
+                      borderColor: isSoon ? '#D97706' : isActive ? '#DFB892' : tab.softBorder,
+                      color: isActive ? tab.activeText : isSoon ? '#78350F' : '#271215',
                       fontWeight: isActive ? 700 : 600,
                       boxShadow: isActive
                         ? `${tab.activeShadow}, inset 0 1px 0 rgba(255,255,255,0.38)`
-                        : 'inset 0 1px 0 rgba(255,255,255,0.85), 0 3px 10px -6px rgba(98,15,21,0.22)',
+                        : isSoon
+                          ? 'inset 0 1px 0 rgba(255,255,255,0.85), 0 0 0 1px rgba(245,158,11,0.2)'
+                          : 'inset 0 1px 0 rgba(255,255,255,0.85), 0 3px 10px -6px rgba(98,15,21,0.22)',
                     }}
                   >
                     <BubbleOrbs
                       color={isActive ? 'rgba(252, 231, 202, 0.34)' : tab.bubbleColor}
                     />
+                    {isSoon && (
+                      <LockedChainOverlay className="absolute inset-0 w-full h-full opacity-55" />
+                    )}
                     <Icon
                       className="relative z-10 w-3.5 h-3.5 shrink-0"
-                      style={{ color: isActive ? '#FCE7CA' : tab.dotColor }}
+                      style={{ color: isActive ? '#FCE7CA' : isSoon ? '#B45309' : tab.dotColor }}
                     />
                     <span className="relative z-10 hidden 2xl:inline">{tab.label}</span>
                     <span className="relative z-10 2xl:hidden">{tab.shortLabel}</span>
                     {isSoon && (
                       <span
-                        className="relative z-10 hidden 2xl:inline text-[8.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md font-bold"
-                        style={{
-                          backgroundColor: isActive ? 'rgba(252,231,202,0.24)' : '#F5D6BA',
-                          color: isActive ? '#FCE7CA' : '#620F15',
-                        }}
+                        className="relative z-10 inline-flex items-center gap-0.5 text-[8.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-full font-extrabold border border-[#FCD34D] bg-gradient-to-r from-[#B45309] to-[#D97706] text-[#FFFBEB] shadow-xs"
                       >
+                        <Lock className="w-2.5 h-2.5 shrink-0" />
                         Soon
                       </span>
                     )}
@@ -320,47 +326,54 @@ export const Navbar: React.FC<NavbarProps> = ({
                 );
               })}
 
-              {featureStatusMap?.home_services !== 'HIDDEN' && (
+              {featureStatusMap?.home_services !== 'HIDDEN' && (() => {
+                const servicesSoon = featureStatusMap?.home_services === 'COMING_SOON';
+                return (
                 <motion.button
                   type="button"
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.96 }}
                   onClick={onSelectServices}
                   aria-current={isServicesHome ? 'page' : undefined}
-                  className="nav-bubble-pill h-9 px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-[0.01em] whitespace-nowrap shrink-0 cursor-pointer border"
+                  className={`nav-bubble-pill relative overflow-hidden h-9 px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-[0.01em] whitespace-nowrap shrink-0 cursor-pointer border ${servicesSoon ? 'border-dashed' : ''}`}
                   style={{
                     background: isServicesHome
                       ? 'linear-gradient(135deg, #1D4ED8 0%, #1E3A8A 100%)'
-                      : '#EEF4FF',
-                    borderColor: isServicesHome ? '#DFB892' : '#BDD3FA',
-                    color: isServicesHome ? '#FFFFFF' : '#1E3A8A',
+                      : servicesSoon
+                        ? 'linear-gradient(135deg, #FFF7E6 0%, #EEF4FF 100%)'
+                        : '#EEF4FF',
+                    borderColor: servicesSoon ? '#D97706' : isServicesHome ? '#DFB892' : '#BDD3FA',
+                    color: isServicesHome ? '#FFFFFF' : servicesSoon ? '#78350F' : '#1E3A8A',
                     fontWeight: isServicesHome ? 700 : 600,
                     boxShadow: isServicesHome
                       ? '0 8px 20px -8px rgba(29,78,216,0.5), inset 0 1px 0 rgba(255,255,255,0.38)'
-                      : 'inset 0 1px 0 rgba(255,255,255,0.85)',
+                      : servicesSoon
+                        ? 'inset 0 1px 0 rgba(255,255,255,0.85), 0 0 0 1px rgba(245,158,11,0.2)'
+                        : 'inset 0 1px 0 rgba(255,255,255,0.85)',
                   }}
                 >
                   <BubbleOrbs
                     color={isServicesHome ? 'rgba(252,231,202,0.3)' : 'rgba(29,78,216,0.16)'}
                   />
+                  {servicesSoon && (
+                    <LockedChainOverlay className="absolute inset-0 w-full h-full opacity-55" />
+                  )}
                   <Wrench
                     className="relative z-10 w-3.5 h-3.5 shrink-0"
-                    style={{ color: isServicesHome ? '#FCE7CA' : '#1D4ED8' }}
+                    style={{ color: isServicesHome ? '#FCE7CA' : servicesSoon ? '#B45309' : '#1D4ED8' }}
                   />
                   <span className="relative z-10">Services</span>
-                  {featureStatusMap?.home_services === 'COMING_SOON' && (
+                  {servicesSoon && (
                     <span
-                      className="relative z-10 hidden 2xl:inline text-[8.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md font-bold"
-                      style={{
-                        backgroundColor: isServicesHome ? 'rgba(252,231,202,0.24)' : '#DCE8FF',
-                        color: isServicesHome ? '#FCE7CA' : '#1E3A8A',
-                      }}
+                      className="relative z-10 inline-flex items-center gap-0.5 text-[8.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-full font-extrabold border border-[#FCD34D] bg-gradient-to-r from-[#B45309] to-[#D97706] text-[#FFFBEB] shadow-xs"
                     >
+                      <Lock className="w-2.5 h-2.5 shrink-0" />
                       Soon
                     </span>
                   )}
                 </motion.button>
-              )}
+                );
+              })()}
 
               <span className="w-px h-5 bg-[#DFB892] mx-0.5 shrink-0" aria-hidden="true" />
 
@@ -394,35 +407,48 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </motion.button>
               )}
 
-              {featureStatusMap?.volunteer !== 'HIDDEN' && (
+              {featureStatusMap?.volunteer !== 'HIDDEN' && (() => {
+                const careSoon = featureStatusMap?.volunteer === 'COMING_SOON';
+                return (
                 <motion.button
                   type="button"
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.96 }}
                   onClick={onSelectVolunteer}
                   aria-current={isVolunteerHome ? 'page' : undefined}
-                  className="nav-bubble-pill h-9 px-2 xl:px-2.5 2xl:px-3 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] whitespace-nowrap shrink-0 cursor-pointer border"
+                  className={`nav-bubble-pill relative overflow-hidden h-9 px-2 xl:px-2.5 2xl:px-3 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] whitespace-nowrap shrink-0 cursor-pointer border ${careSoon ? 'border-dashed' : ''}`}
                   style={{
                     background: isVolunteerHome
                       ? 'linear-gradient(135deg, #A6153A 0%, #620F15 100%)'
-                      : '#FCE8EE',
-                    borderColor: isVolunteerHome ? '#DFB892' : '#E5B2C1',
-                    color: isVolunteerHome ? '#FFFFFF' : '#A6153A',
+                      : careSoon
+                        ? 'linear-gradient(135deg, #FFF7E6 0%, #FCE8EE 100%)'
+                        : '#FCE8EE',
+                    borderColor: careSoon ? '#D97706' : isVolunteerHome ? '#DFB892' : '#E5B2C1',
+                    color: isVolunteerHome ? '#FFFFFF' : careSoon ? '#78350F' : '#A6153A',
                     fontWeight: isVolunteerHome ? 700 : 600,
                   }}
                 >
                   <BubbleOrbs
                     color={isVolunteerHome ? 'rgba(252,231,202,0.3)' : 'rgba(166,21,58,0.18)'}
                   />
+                  {careSoon && (
+                    <LockedChainOverlay className="absolute inset-0 w-full h-full opacity-55" />
+                  )}
                   <HeartHandshake className="relative z-10 w-3.5 h-3.5 shrink-0" />
-                  <span className="relative z-10">Volunteer</span>
-                  {volunteerUnreadCount > 0 && (
+                  <span className="relative z-10">Care</span>
+                  {careSoon ? (
+                    <span className="relative z-10 inline-flex items-center gap-0.5 text-[8.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-full font-extrabold border border-[#FCD34D] bg-gradient-to-r from-[#B45309] to-[#D97706] text-[#FFFBEB]">
+                      <Lock className="w-2.5 h-2.5 shrink-0" />
+                      Soon
+                    </span>
+                  ) : volunteerUnreadCount > 0 && (
                     <span className="relative z-10 min-w-[16px] h-[16px] px-1 rounded-full bg-[#A6153A] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
                       {volunteerUnreadCount}
                     </span>
                   )}
                 </motion.button>
-              )}
+                );
+              })()}
             </nav>
           )}
 
@@ -480,19 +506,24 @@ export const Navbar: React.FC<NavbarProps> = ({
           {STOREFRONT_SECTION_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = isShopView && storefrontSection === tab.id;
+            const featureKey = tab.id === 'groceries' ? 'kirana' : tab.id;
+            const isSoon = featureStatusMap?.[featureKey] === 'COMING_SOON';
+            if (featureStatusMap?.[featureKey] === 'HIDDEN') return null;
             return (
               <motion.button
                 key={`mob-${tab.id}`}
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 onClick={() => onSelectStorefrontSection(tab.id)}
-                className="nav-bubble-pill px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer"
+                className={`nav-bubble-pill relative overflow-hidden px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer ${isSoon ? 'border-dashed' : ''}`}
                 style={{
                   background: isActive
                     ? `linear-gradient(135deg, ${tab.gradientFrom} 0%, ${tab.gradientTo} 100%)`
-                    : tab.softBg,
-                  borderColor: isActive ? '#DFB892' : tab.softBorder,
-                  color: isActive ? '#FFFFFF' : '#271215',
+                    : isSoon
+                      ? 'linear-gradient(135deg, #FFF7E6 0%, #FDF2E4 100%)'
+                      : tab.softBg,
+                  borderColor: isSoon ? '#D97706' : isActive ? '#DFB892' : tab.softBorder,
+                  color: isActive ? '#FFFFFF' : isSoon ? '#78350F' : '#271215',
                   fontWeight: isActive ? 700 : 600,
                   boxShadow: isActive ? tab.activeShadow : 'inset 0 1px 0 rgba(255,255,255,0.85)',
                 }}
@@ -500,35 +531,60 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <BubbleOrbs
                   color={isActive ? 'rgba(252,231,202,0.34)' : tab.bubbleColor}
                 />
+                {isSoon && (
+                  <LockedChainOverlay className="absolute inset-0 w-full h-full opacity-55" />
+                )}
                 <Icon
                   className="relative z-10 w-3.5 h-3.5 shrink-0"
-                  style={{ color: isActive ? '#FCE7CA' : tab.dotColor }}
+                  style={{ color: isActive ? '#FCE7CA' : isSoon ? '#B45309' : tab.dotColor }}
                 />
                 <span className="relative z-10">{tab.shortLabel}</span>
+                {isSoon && (
+                  <span className="relative z-10 inline-flex items-center gap-0.5 text-[8px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-full font-extrabold border border-[#FCD34D] bg-gradient-to-r from-[#B45309] to-[#D97706] text-[#FFFBEB]">
+                    <Lock className="w-2.5 h-2.5 shrink-0" />
+                    Soon
+                  </span>
+                )}
               </motion.button>
             );
           })}
+          {featureStatusMap?.home_services !== 'HIDDEN' && (() => {
+            const servicesSoon = featureStatusMap?.home_services === 'COMING_SOON';
+            return (
           <motion.button
             type="button"
             whileTap={{ scale: 0.94 }}
             onClick={onSelectServices}
             aria-current={isServicesHome ? 'page' : undefined}
-            className="nav-bubble-pill px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer"
+            className={`nav-bubble-pill relative overflow-hidden px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer ${servicesSoon ? 'border-dashed' : ''}`}
             style={{
               background: isServicesHome
                 ? 'linear-gradient(135deg, #1D4ED8 0%, #1E3A8A 100%)'
-                : '#EEF4FF',
-              borderColor: isServicesHome ? '#DFB892' : '#BDD3FA',
-              color: isServicesHome ? '#FFFFFF' : '#1E3A8A',
+                : servicesSoon
+                  ? 'linear-gradient(135deg, #FFF7E6 0%, #EEF4FF 100%)'
+                  : '#EEF4FF',
+              borderColor: servicesSoon ? '#D97706' : isServicesHome ? '#DFB892' : '#BDD3FA',
+              color: isServicesHome ? '#FFFFFF' : servicesSoon ? '#78350F' : '#1E3A8A',
               fontWeight: isServicesHome ? 700 : 600,
             }}
           >
             <BubbleOrbs
               color={isServicesHome ? 'rgba(252,231,202,0.3)' : 'rgba(29,78,216,0.16)'}
             />
-            <Wrench className="relative z-10 w-3.5 h-3.5 shrink-0" />
+            {servicesSoon && (
+              <LockedChainOverlay className="absolute inset-0 w-full h-full opacity-55" />
+            )}
+            <Wrench className="relative z-10 w-3.5 h-3.5 shrink-0" style={{ color: isServicesHome ? '#FCE7CA' : servicesSoon ? '#B45309' : '#1D4ED8' }} />
             <span className="relative z-10">Services</span>
+            {servicesSoon && (
+              <span className="relative z-10 inline-flex items-center gap-0.5 text-[8px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-full font-extrabold border border-[#FCD34D] bg-gradient-to-r from-[#B45309] to-[#D97706] text-[#FFFBEB]">
+                <Lock className="w-2.5 h-2.5 shrink-0" />
+                Soon
+              </span>
+            )}
           </motion.button>
+            );
+          })()}
           <motion.button
             type="button"
             whileTap={{ scale: 0.94 }}
@@ -555,32 +611,47 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             )}
           </motion.button>
+          {featureStatusMap?.volunteer !== 'HIDDEN' && (() => {
+            const careSoon = featureStatusMap?.volunteer === 'COMING_SOON';
+            return (
           <motion.button
             type="button"
             whileTap={{ scale: 0.94 }}
             onClick={onSelectVolunteer}
             aria-current={isVolunteerHome ? 'page' : undefined}
-            className="nav-bubble-pill px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer"
+            className={`nav-bubble-pill relative overflow-hidden px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer ${careSoon ? 'border-dashed' : ''}`}
             style={{
               background: isVolunteerHome
                 ? 'linear-gradient(135deg, #A6153A 0%, #620F15 100%)'
-                : '#FCE8EE',
-              borderColor: isVolunteerHome ? '#DFB892' : '#E5B2C1',
-              color: isVolunteerHome ? '#FFFFFF' : '#A6153A',
+                : careSoon
+                  ? 'linear-gradient(135deg, #FFF7E6 0%, #FCE8EE 100%)'
+                  : '#FCE8EE',
+              borderColor: careSoon ? '#D97706' : isVolunteerHome ? '#DFB892' : '#E5B2C1',
+              color: isVolunteerHome ? '#FFFFFF' : careSoon ? '#78350F' : '#A6153A',
               fontWeight: isVolunteerHome ? 700 : 600,
             }}
           >
             <BubbleOrbs
               color={isVolunteerHome ? 'rgba(252,231,202,0.3)' : 'rgba(166,21,58,0.18)'}
             />
+            {careSoon && (
+              <LockedChainOverlay className="absolute inset-0 w-full h-full opacity-55" />
+            )}
             <HeartHandshake className="relative z-10 w-3.5 h-3.5 shrink-0" />
-            <span className="relative z-10">Volunteer</span>
-            {volunteerUnreadCount > 0 && (
+            <span className="relative z-10">Care</span>
+            {careSoon ? (
+              <span className="relative z-10 inline-flex items-center gap-0.5 text-[8px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-full font-extrabold border border-[#FCD34D] bg-gradient-to-r from-[#B45309] to-[#D97706] text-[#FFFBEB]">
+                <Lock className="w-2.5 h-2.5 shrink-0" />
+                Soon
+              </span>
+            ) : volunteerUnreadCount > 0 && (
               <span className="relative z-10 min-w-[15px] h-[15px] px-1 rounded-full bg-[#A6153A] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
                 {volunteerUnreadCount}
               </span>
             )}
           </motion.button>
+            );
+          })()}
         </div>
       )}
     </>

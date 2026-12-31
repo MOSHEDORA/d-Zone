@@ -93,9 +93,7 @@ class FeatureAvailability {
       'volunteer': FeatureMeta(
         featureKey: 'volunteer',
         displayName: 'Volunteer & Care Hub',
-        status: 'COMING_SOON',
-        bannerMessage:
-            'Volunteer & Care Hub is launching soon in Kakinada! Stay tuned for community drives and donor alerts.',
+        status: 'ACTIVE',
       ),
     },
   );
@@ -184,20 +182,29 @@ class FeatureAvailability {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFB45309), Color(0xFFD97706)],
+                ),
                 borderRadius: BorderRadius.circular(99),
                 border: Border.all(color: const Color(0xFFFCD34D)),
               ),
-              child: Text(
-                'COMING SOON · ${meta.launchCity.toUpperCase()}',
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.7,
-                  color: Color(0xFF92400E),
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.lock_rounded, size: 12, color: Color(0xFFFFFBEB)),
+                  const SizedBox(width: 5),
+                  Text(
+                    'LOCKED · COMING SOON · ${meta.launchCity.toUpperCase()}',
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                      color: Color(0xFFFFFBEB),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 10),
@@ -233,7 +240,7 @@ class FeatureAvailability {
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Live now: Marketplace, Kirana / Groceries & D-Zone ReUse',
+                      'Live now: Marketplace, Kirana, D-Zone ReUse & Care Hub',
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF065F46)),
                     ),
                   ),
@@ -258,6 +265,13 @@ class FeatureAvailability {
                     onPressed: () {
                       Navigator.pop(ctx);
                       onExploreActive(AppDestination.groceries);
+                    },
+                  ),
+                  ActionChip(
+                    label: const Text('Care Hub', style: TextStyle(fontSize: 11.5)),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      onExploreActive(AppDestination.volunteer);
                     },
                   ),
                   ActionChip(

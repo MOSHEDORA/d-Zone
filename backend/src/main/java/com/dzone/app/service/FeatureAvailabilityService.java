@@ -95,9 +95,9 @@ public class FeatureAvailabilityService {
             new FeatureSeed(
                     "volunteer",
                     "Volunteer & Care Hub",
-                    STATUS_COMING_SOON,
+                    STATUS_ACTIVE,
                     "Community blood donor registry, food sharing alerts, and local volunteer drives.",
-                    "Volunteer & Care Hub is launching soon in Kakinada! Stay tuned for community drives and donor alerts.",
+                    "",
                     8
             )
     );
@@ -114,7 +114,8 @@ public class FeatureAvailabilityService {
     @Transactional
     public void ensureDefaultsExist() {
         for (FeatureSeed seed : DEFAULT_SEEDS) {
-            if (!repo.existsById(seed.key())) {
+            Optional<VerticalFeatureConfigEntity> existing = repo.findById(seed.key());
+            if (existing.isEmpty()) {
                 VerticalFeatureConfigEntity e = new VerticalFeatureConfigEntity();
                 e.setFeatureKey(seed.key());
                 e.setDisplayName(seed.displayName());
@@ -125,6 +126,18 @@ public class FeatureAvailabilityService {
                 e.setSortOrder(seed.sortOrder());
                 e.setUpdatedByEmail("system-launch-seed");
                 repo.save(e);
+            } else if ("volunteer".equals(seed.key())) {
+                VerticalFeatureConfigEntity e = existing.get();
+                String by = e.getUpdatedByEmail();
+                boolean untouchedSeed = by.isBlank()
+                        || "flyway-v1-seed".equals(by)
+                        || "system-launch-seed".equals(by);
+                if (untouchedSeed && STATUS_COMING_SOON.equalsIgnoreCase(e.getStatus())) {
+                    e.setStatus(STATUS_ACTIVE);
+                    e.setBannerMessage("");
+                    e.setUpdatedByEmail("system-v3-open-care");
+                    repo.save(e);
+                }
             }
         }
     }
