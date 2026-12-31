@@ -210,56 +210,57 @@ export function MobileBottomNav({
   }
 
   return (
-    <nav
-      aria-label="Mobile Navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-[#E5DED3] shadow-[0_-4px_18px_-6px_rgba(23,21,20,0.14)] safe-bottom safe-x"
-    >
-      <div className="grid grid-cols-5 h-[58px] px-0.5">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const hasBadge = typeof item.badge === 'number' && item.badge > 0;
-          return (
-            <motion.button
-              key={item.id}
-              type="button"
-              whileTap={{ scale: 0.9 }}
-              onClick={() => {
-                tapHaptic();
-                item.onClick();
-              }}
-              aria-current={item.active ? 'page' : undefined}
-              style={item.active ? { color: accentColor } : undefined}
-              className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-[10px] leading-tight transition-colors cursor-pointer select-none ${
-                item.active ? 'font-bold' : 'font-medium text-[#57524C]'
-              }`}
-            >
-              {item.active && (
-                <motion.span
-                  layoutId="mobile-bottom-active-bar"
-                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                  style={{ backgroundColor: accentColor }}
-                  className="absolute inset-x-3 top-0 h-[2.5px] rounded-b-full"
-                />
-              )}
-              <span
-                className="relative flex items-center justify-center w-8 h-6 rounded-full transition-colors"
-                style={item.active ? { backgroundColor: `${accentColor}16` } : undefined}
+    <div className="md:hidden fixed bottom-0 inset-x-0 z-40 pointer-events-none px-3 pb-[max(0.65rem,env(safe-area-inset-bottom,0px))] safe-x">
+      <nav
+        aria-label="Mobile Navigation"
+        className="pointer-events-auto mx-auto max-w-md rounded-2xl bg-[#161311]/94 backdrop-blur-xl border border-white/12 shadow-[0_14px_34px_-10px_rgba(22,19,17,0.5)] px-1.5 py-1"
+      >
+        <div className="grid grid-cols-5 h-[54px] gap-0.5">
+          {items.map((item) => {
+            const Icon = item.icon;
+            const hasBadge = typeof item.badge === 'number' && item.badge > 0;
+            return (
+              <motion.button
+                key={item.id}
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                onClick={() => {
+                  tapHaptic();
+                  item.onClick();
+                }}
+                aria-current={item.active ? 'page' : undefined}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[46px] px-1 text-[10px] leading-tight transition-colors cursor-pointer select-none ${
+                  item.active ? 'text-[#F8F5EF] font-semibold' : 'text-[#C2B8AB] font-medium hover:text-white'
+                }`}
               >
-                <Icon className={`w-[19px] h-[19px] shrink-0 ${item.active ? 'stroke-[2.3]' : 'stroke-[1.8]'}`} />
-                {hasBadge && (
-                  <span
+                {item.active && (
+                  <motion.span
+                    layoutId="mobile-dock-active-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
                     style={{ backgroundColor: accentColor }}
-                    className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums ring-2 ring-white"
-                  >
-                    {item.badge! > 99 ? '99+' : item.badge}
-                  </span>
+                    className="absolute inset-0 rounded-xl shadow-sm"
+                  />
                 )}
-              </span>
-              <span className="truncate max-w-full">{item.label}</span>
-            </motion.button>
-          );
-        })}
-      </div>
-    </nav>
+                <span className="relative z-10 flex items-center justify-center">
+                  <Icon className={`w-[18px] h-[18px] shrink-0 ${item.active ? 'stroke-[2.2]' : 'stroke-[1.7]'}`} />
+                  {hasBadge && (
+                    <span
+                      className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tabular-nums ring-2 ring-[#161311]"
+                      style={{
+                        backgroundColor: item.active ? '#F8F5EF' : accentColor,
+                        color: item.active ? '#161311' : '#FFFFFF',
+                      }}
+                    >
+                      {item.badge! > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </span>
+                <span className="relative z-10 truncate max-w-full">{item.label}</span>
+              </motion.button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
   );
 }

@@ -34,6 +34,8 @@ import {
   type SellerScoreSummary,
 } from '../types';
 import { SmartImage } from './SmartImage';
+import { AFFILIATE_CATALOG, fetchAffiliateCatalog, type AffiliateProduct } from '../lib/affiliateClient';
+import { ProductPriceCompareCard } from './PriceCompareSection';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -65,6 +67,17 @@ export function ProductDetailModal({
   const [sellerScore, setSellerScore] = useState<SellerScoreSummary | null>(null);
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [similarProducts, setSimilarProducts] = useState<Product[]>([]);
+  const [affiliateCatalog, setAffiliateCatalog] = useState<AffiliateProduct[]>(AFFILIATE_CATALOG);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAffiliateCatalog().then((list) => {
+      if (active && list.length > 0) setAffiliateCatalog(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!product) {
@@ -322,6 +335,13 @@ export function ProductDetailModal({
                       </>
                     )}
                   </p>
+                </div>
+
+                <div className="mt-3">
+                  <ProductPriceCompareCard
+                    product={product}
+                    affiliateCatalog={affiliateCatalog}
+                  />
                 </div>
 
                 <p className="text-sm text-[#4A453F] leading-relaxed mt-4 sm:mt-5 mb-5 sm:mb-6">

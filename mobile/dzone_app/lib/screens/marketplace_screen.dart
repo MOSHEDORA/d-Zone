@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/dzone_models.dart';
+import '../services/affiliate_catalog.dart';
 import '../services/app_store.dart';
+import '../services/outfit_advisor.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
+import 'price_intelligence_screen.dart';
+import 'trial_room_screen.dart';
 
 class MarketplaceScreen extends StatefulWidget {
   final AppStore store;
@@ -65,464 +70,575 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
       ...s.sectionProducts.map((p) => p.category).toSet(),
     ];
 
+    final heroAsset = switch (s.activeSection) {
+      StorefrontSection.groceries => 'assets/images/hero_groceries.jpg',
+      StorefrontSection.pharmacy => 'assets/images/hero_pharmacy.jpg',
+      StorefrontSection.food => 'assets/images/hero_food.jpg',
+      StorefrontSection.marketplace => 'assets/images/hero_marketplace.jpg',
+    };
+    final indexCode = switch (s.activeSection) {
+      StorefrontSection.groceries => '02 · GROCERIES & KIRANA',
+      StorefrontSection.pharmacy => '03 · HEALTH & PHARMACY',
+      StorefrontSection.food => '04 · FOOD & DINING',
+      StorefrontSection.marketplace => '01 · MARKETPLACE',
+    };
+    final headline = switch (s.activeSection) {
+      StorefrontSection.groceries => 'Daily pantry staples,\npacked fresh nearby.',
+      StorefrontSection.pharmacy => 'Trusted care & wellness,\ndelivered today.',
+      StorefrontSection.food => 'Hot local kitchens,\nstraight to your table.',
+      StorefrontSection.marketplace => 'Curated goods,\ndispatched from your city.',
+    };
+    final heroCaption = switch (s.activeSection) {
+      StorefrontSection.groceries => 'Neighborhood Kirana · 15–45 mins',
+      StorefrontSection.pharmacy => 'Licensed Pharmacies · 1–2 hrs',
+      StorefrontSection.food => 'Live Local Kitchens · 20–45 mins',
+      StorefrontSection.marketplace => 'Verified Local & National Sellers',
+    };
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: palette.topBarBg),
+      value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: DZoneTheme.paper),
       child: Scaffold(
-        backgroundColor: DZoneTheme.cream,
+        backgroundColor: DZoneTheme.paper,
         body: RefreshIndicator(
           color: palette.accent,
           onRefresh: () => s.refreshAll(),
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
-              // Row 1: Dark Top Folder-Tab Bar (Quick Delivery vs Normal Delivery)
+              // Atelier Bazaar Masthead + Editorial Hero + Unified Command Surface + Ticket Pass
               SliverToBoxAdapter(
                 child: Container(
-                  color: palette.topBarBg,
-                  padding: EdgeInsets.only(
-                    top: MediaQuery.paddingOf(context).top + 8,
-                    left: 12,
-                    right: 12,
+                  color: DZoneTheme.paper,
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    MediaQuery.paddingOf(context).top + 10,
+                    16,
+                    12,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Row 1: Calm Editorial Masthead (Monogram + Brand + Wallet/Profile Chips)
                       Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Expanded(
-                            child: _FolderTab(
-                              label: 'Quick',
-                              count: s.quickCount,
-                              icon: Icons.bolt_rounded,
-                              active: isQuickOnly || s.isQuickDeliveryTab,
-                              palette: palette,
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                s.setQuickTab(true);
-                              },
+                          Transform.rotate(
+                            angle: 0.785398,
+                            child: Container(
+                              width: 16,
+                              height: 16,
+                              decoration: BoxDecoration(
+                                border: Border.all(color: DZoneTheme.ink, width: 1.4),
+                              ),
+                              alignment: Alignment.center,
+                              child: Container(
+                                width: 6,
+                                height: 6,
+                                color: palette.accent,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: isQuickOnly
-                                ? Container(
-                                    height: 38,
-                                    margin: const EdgeInsets.only(bottom: 6),
-                                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      s.activeSection == StorefrontSection.food
-                                          ? 'Food · Quick only'
-                                          : 'Groceries · Quick only',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  )
-                                : _FolderTab(
-                                    label: 'Normal',
-                                    count: s.normalCount,
-                                    icon: Icons.local_shipping_outlined,
-                                    active: !s.isQuickDeliveryTab,
-                                    palette: palette,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      s.setQuickTab(false);
-                                    },
-                                  ),
+                          const SizedBox(width: 10),
+                          const Text(
+                            'D-Zone',
+                            style: TextStyle(
+                              fontFamily: 'serif',
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.6,
+                              color: DZoneTheme.ink,
+                            ),
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Row 2-5: Seamless Colorful Gradient Canvas
-              SliverToBoxAdapter(
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: palette.canvasColors,
-                    ),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Location + Floating Wallet & Profile Icons
-                      Row(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _editingLocation = !_editingLocation;
-                                  _locCtrl.text = s.location.postalCode.isNotEmpty
-                                      ? s.location.postalCode
-                                      : s.location.city;
-                                });
-                              },
-                              borderRadius: BorderRadius.circular(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                          const Spacer(),
+                          // Compact Wallet Pill
+                          InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: widget.onOpenAccount,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: DZoneTheme.sand,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  Icon(Icons.account_balance_wallet_outlined, size: 13, color: palette.accent),
+                                  const SizedBox(width: 4),
                                   Text(
-                                    s.location.fromGps ? 'Delivering via GPS to' : 'Delivery to',
-                                    style: const TextStyle(fontSize: 11, color: Color(0xFF4A453F)),
-                                  ),
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          s.location.displayLabel,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w800,
-                                            color: DZoneTheme.ink,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        _editingLocation ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                                        size: 18,
-                                        color: DZoneTheme.ink,
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    s.location.subline,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11, color: Color(0xFF5C554E)),
+                                    formatINR(s.walletPoints),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: DZoneTheme.ink,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          // Wallet Bubble
-                          GestureDetector(
-                            onTap: widget.onOpenAccount,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              alignment: Alignment.center,
-                              children: [
-                                Container(
-                                  width: 42,
-                                  height: 42,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(alpha: 0.08),
-                                        blurRadius: 8,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Icon(Icons.account_balance_wallet_outlined, size: 20, color: palette.accent),
-                                ),
-                                Positioned(
-                                  bottom: -6,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFFFBEB),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: const Color(0xFFFCD34D)),
-                                    ),
-                                    child: Text(
-                                      formatINR(s.walletPoints),
-                                      style: const TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFF92400E),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          // Profile Bubble
-                          GestureDetector(
+                          // Crisp Avatar Circle
+                          InkWell(
+                            borderRadius: BorderRadius.circular(20),
                             onTap: widget.onOpenAccount,
                             child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
+                              width: 32,
+                              height: 32,
+                              decoration: const BoxDecoration(
+                                color: DZoneTheme.ink,
                                 shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.08),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
                               ),
                               alignment: Alignment.center,
                               child: s.isSignedIn && (s.user?.displayName.isNotEmpty ?? false)
                                   ? Text(
                                       s.user!.displayName.substring(0, 1).toUpperCase(),
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 15,
-                                        color: palette.accent,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12.5,
+                                        color: DZoneTheme.paper,
                                       ),
                                     )
-                                  : Icon(Icons.person_outline, size: 21, color: palette.accent),
+                                  : const Icon(Icons.person_outline, size: 16, color: DZoneTheme.paper),
                             ),
                           ),
                         ],
                       ),
 
-                      if (_editingLocation) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.07),
-                                blurRadius: 10,
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _locCtrl,
-                                  keyboardType: TextInputType.text,
-                                  decoration: const InputDecoration(
-                                    hintText: 'Enter City or 6-digit PIN',
-                                    isDense: true,
-                                    prefixIcon: Icon(Icons.location_on_outlined, size: 18),
-                                  ),
-                                  onSubmitted: (val) async {
-                                    await s.setManualLocation(val);
-                                    if (mounted) setState(() => _editingLocation = false);
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: palette.accent,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                ),
-                                onPressed: s.locatingGps
-                                    ? null
-                                    : () async {
-                                        await s.autoDetectLocation();
-                                        if (mounted) setState(() => _editingLocation = false);
-                                      },
-                                icon: s.locatingGps
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                      )
-                                    : const Icon(Icons.my_location, size: 15),
-                                label: const Text('GPS', style: TextStyle(fontSize: 12)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-
                       const SizedBox(height: 12),
 
-                      // Storefront Section Switcher Pills (Shop / Kirana / Pharmacy / Food / Services)
-                      SizedBox(
+                      // Row 2: Typographic Underline World Switcher Rail
+                      Container(
+                        decoration: const BoxDecoration(
+                          border: Border(bottom: BorderSide(color: DZoneTheme.border)),
+                        ),
                         height: 36,
                         child: ListView(
                           scrollDirection: Axis.horizontal,
                           physics: const BouncingScrollPhysics(),
                           children: [
-                            _SectionChip(
-                              label: 'Marketplace',
-                              icon: Icons.grid_view_rounded,
+                            _WorldRailTab(
+                              label: 'Shop',
                               active: s.activeSection == StorefrontSection.marketplace,
-                              activeColor: DZoneTheme.ink,
+                              accent: DZoneTheme.crimson,
                               onTap: () => s.setSection(StorefrontSection.marketplace),
                             ),
-                            _SectionChip(
-                              label: 'Groceries',
-                              icon: Icons.shopping_basket_outlined,
+                            _WorldRailTab(
+                              label: 'Kirana',
                               active: s.activeSection == StorefrontSection.groceries,
-                              activeColor: DZoneTheme.emerald,
+                              accent: DZoneTheme.emerald,
                               onTap: () => s.setSection(StorefrontSection.groceries),
                             ),
-                            _SectionChip(
+                            _WorldRailTab(
                               label: 'Pharmacy',
-                              icon: Icons.local_pharmacy_outlined,
                               active: s.activeSection == StorefrontSection.pharmacy,
-                              activeColor: DZoneTheme.crimson,
+                              accent: DZoneTheme.crimson,
                               onTap: () => s.setSection(StorefrontSection.pharmacy),
                             ),
-                            _SectionChip(
+                            _WorldRailTab(
                               label: 'Food',
-                              icon: Icons.restaurant_outlined,
                               active: s.activeSection == StorefrontSection.food,
-                              activeColor: DZoneTheme.orange,
+                              accent: DZoneTheme.orange,
                               onTap: () => s.setSection(StorefrontSection.food),
                             ),
-                            _SectionChip(
+                            _WorldRailTab(
                               label: 'Services',
-                              icon: Icons.build_outlined,
                               active: false,
-                              activeColor: DZoneTheme.sapphire,
+                              accent: DZoneTheme.sapphire,
                               onTap: widget.onOpenServices,
                             ),
                           ],
                         ),
                       ),
 
+                      const SizedBox(height: 14),
+
+                      // Row 3: Editorial Hero Headline + Index Eyebrow
+                      Text(
+                        indexCode,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.6,
+                          color: palette.accent,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        headline,
+                        style: const TextStyle(
+                          fontFamily: 'serif',
+                          fontSize: 29,
+                          height: 1.06,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.4,
+                          color: DZoneTheme.ink,
+                        ),
+                      ),
+
                       const SizedBox(height: 12),
 
-                      // Full-Pill White Search Bar
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.06),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: TextField(
-                          controller: _searchCtrl,
-                          onChanged: s.setSearchQuery,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            filled: false,
-                            hintText: s.activeSection == StorefrontSection.food
-                                ? 'Search biryani, pizza, meals...'
-                                : s.activeSection == StorefrontSection.groceries
-                                    ? 'Search atta, oil, dairy, snacks...'
-                                    : s.activeSection == StorefrontSection.pharmacy
-                                        ? 'Search medicines, wellness...'
-                                        : 'Search dresses, mobiles, PIN...',
-                            prefixIcon: const Icon(Icons.search_rounded, color: DZoneTheme.ink),
-                            suffixIcon: s.searchQuery.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.close, size: 18),
-                                    onPressed: () {
-                                      _searchCtrl.clear();
-                                      s.setSearchQuery('');
-                                    },
-                                  )
-                                : null,
+                      // Row 4: Art-Directed World Hero Photography Card
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.asset(heroAsset, fit: BoxFit.cover),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.transparent,
+                                      DZoneTheme.ink.withValues(alpha: 0.72),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 14,
+                                right: 14,
+                                bottom: 12,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      heroCaption.toUpperCase(),
+                                      style: const TextStyle(
+                                        fontSize: 9.5,
+                                        letterSpacing: 1.2,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFE8D5B0),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      s.quickCount > 0
+                                          ? '${s.quickCount} instant items ready nearby'
+                                          : '${products.length} curated items in live stock',
+                                      style: const TextStyle(
+                                        fontFamily: 'serif',
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w600,
+                                        color: DZoneTheme.paper,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
 
-                      // Horizontal Categories Strip
-                      if (categoryNames.length > 1) ...[
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          height: 36,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: categoryNames.length,
-                            separatorBuilder: (_, __) => const SizedBox(width: 6),
-                            itemBuilder: (_, idx) {
-                              final cat = categoryNames[idx];
-                              final selected = s.activeCategory == cat;
-                              return ChoiceChip(
-                                label: Text(cat, style: const TextStyle(fontSize: 11.5)),
-                                selected: selected,
-                                selectedColor: palette.accent,
-                                backgroundColor: Colors.white.withValues(alpha: 0.92),
-                                labelStyle: TextStyle(
-                                  color: selected ? Colors.white : DZoneTheme.ink,
-                                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      const SizedBox(height: 12),
+
+                      // Row 5: Unified Command Deck (Segmented Speed Toggle + Location + Search)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: DZoneTheme.border),
+                          boxShadow: [
+                            BoxShadow(
+                              color: DZoneTheme.ink.withValues(alpha: 0.05),
+                              blurRadius: 16,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFFCFAF6),
+                                border: Border(bottom: BorderSide(color: Color(0xFFEAE3D8))),
+                              ),
+                              child: Row(
+                                children: [
+                                  // Mechanical Segmented Speed Switch
+                                  Container(
+                                    padding: const EdgeInsets.all(2),
+                                    decoration: BoxDecoration(
+                                      color: DZoneTheme.sand,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        _SpeedSegment(
+                                          label: 'Quick',
+                                          count: s.quickCount,
+                                          icon: Icons.bolt_rounded,
+                                          active: isQuickOnly || s.isQuickDeliveryTab,
+                                          activeBg: palette.accent,
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            s.setQuickTab(true);
+                                          },
+                                        ),
+                                        if (!isQuickOnly)
+                                          _SpeedSegment(
+                                            label: 'Standard',
+                                            count: s.normalCount,
+                                            icon: Icons.local_shipping_outlined,
+                                            active: !s.isQuickDeliveryTab,
+                                            activeBg: DZoneTheme.ink,
+                                            onTap: () {
+                                              HapticFeedback.selectionClick();
+                                              s.setQuickTab(false);
+                                            },
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  // Inline Delivery Location Trigger
+                                  Expanded(
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () {
+                                        setState(() {
+                                          _editingLocation = !_editingLocation;
+                                          _locCtrl.text = s.location.postalCode.isNotEmpty
+                                              ? s.location.postalCode
+                                              : s.location.city;
+                                        });
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                                        child: Row(
+                                          mainAxisAlignment: MainAxisAlignment.end,
+                                          children: [
+                                            Icon(Icons.location_on_outlined, size: 14, color: palette.accent),
+                                            const SizedBox(width: 2),
+                                            Flexible(
+                                              child: Text(
+                                                s.location.displayLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: DZoneTheme.ink,
+                                                ),
+                                              ),
+                                            ),
+                                            Icon(
+                                              _editingLocation ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                                              size: 14,
+                                              color: DZoneTheme.muted,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+
+                            if (_editingLocation)
+                              Container(
+                                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                                color: DZoneTheme.paper,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _locCtrl,
+                                        keyboardType: TextInputType.text,
+                                        decoration: const InputDecoration(
+                                          hintText: 'Enter City or 6-digit PIN',
+                                          isDense: true,
+                                          prefixIcon: Icon(Icons.location_on_outlined, size: 17),
+                                        ),
+                                        onSubmitted: (val) async {
+                                          await s.setManualLocation(val);
+                                          if (mounted) setState(() => _editingLocation = false);
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilledButton.icon(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: palette.accent,
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      ),
+                                      onPressed: s.locatingGps
+                                          ? null
+                                          : () async {
+                                              await s.autoDetectLocation();
+                                              if (mounted) setState(() => _editingLocation = false);
+                                            },
+                                      icon: s.locatingGps
+                                          ? const SizedBox(
+                                              width: 13,
+                                              height: 13,
+                                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                            )
+                                          : const Icon(Icons.my_location, size: 14),
+                                      label: const Text('GPS', style: TextStyle(fontSize: 11.5)),
+                                    ),
+                                  ],
                                 ),
-                                side: BorderSide.none,
-                                onSelected: (_) => s.setCategory(cat),
-                              );
-                            },
+                              ),
+
+                            // Search Input Row
+                            TextField(
+                              controller: _searchCtrl,
+                              onChanged: s.setSearchQuery,
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                                hintText: s.activeSection == StorefrontSection.food
+                                    ? 'Search biryani, pizza, meals...'
+                                    : s.activeSection == StorefrontSection.groceries
+                                        ? 'Search atta, oil, dairy, snacks...'
+                                        : s.activeSection == StorefrontSection.pharmacy
+                                            ? 'Search medicines, wellness...'
+                                            : 'Search apparel, audio, mobiles, PIN...',
+                                hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF7A7167)),
+                                prefixIcon: const Icon(Icons.search_rounded, size: 20, color: DZoneTheme.muted),
+                                suffixIcon: s.searchQuery.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.close, size: 17),
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          s.setSearchQuery('');
+                                        },
+                                      )
+                                    : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Row 6: Horizontal Perforated Coupon Pass Scroller (Replaces JioMart '+' Bento)
+                      if (primaryCoupon != null) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 62,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            children: [
+                              _TicketStubCard(
+                                eyebrow: 'PRIVILEGE PASS',
+                                code: primaryCoupon.code,
+                                title: primaryCoupon.title,
+                                accent: palette.accent,
+                                onTap: () {
+                                  Clipboard.setData(ClipboardData(text: primaryCoupon.code));
+                                  _toast('Copied coupon ${primaryCoupon.code}');
+                                },
+                              ),
+                              const SizedBox(width: 10),
+                              _TicketStubCard(
+                                eyebrow: secondaryCoupon != null ? 'BONUS OFFER' : 'REWARDS TIER',
+                                code: secondaryCoupon?.code ?? formatINR(s.walletPoints),
+                                title: secondaryCoupon?.title ?? '+2% Points Ready',
+                                accent: DZoneTheme.ink,
+                                onTap: () {
+                                  if (secondaryCoupon != null) {
+                                    Clipboard.setData(ClipboardData(text: secondaryCoupon.code));
+                                    _toast('Copied coupon ${secondaryCoupon.code}');
+                                  } else {
+                                    widget.onOpenAccount();
+                                  }
+                                },
+                              ),
+                            ],
                           ),
                         ),
                       ],
 
-                      // Two-Card Coupon Bento Strip
-                      if (primaryCoupon != null) ...[
-                        const SizedBox(height: 12),
-                        Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _CouponCard(
-                                    code: primaryCoupon.code,
-                                    title: primaryCoupon.title,
-                                    accent: palette.accent,
-                                    onTap: () {
-                                      Clipboard.setData(ClipboardData(text: primaryCoupon.code));
-                                      _toast('Copied coupon ${primaryCoupon.code}');
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _CouponCard(
-                                    code: secondaryCoupon?.code ?? 'WALLET',
-                                    title: secondaryCoupon?.title ?? '${formatINR(s.walletPoints)} Ready',
-                                    accent: DZoneTheme.emerald,
-                                    onTap: () {
-                                      if (secondaryCoupon != null) {
-                                        Clipboard.setData(ClipboardData(text: secondaryCoupon.code));
-                                        _toast('Copied coupon ${secondaryCoupon.code}');
-                                      } else {
-                                        widget.onOpenAccount();
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Container(
-                              width: 24,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: palette.accent,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: 2),
+                      // Atelier Quick Tools: Virtual Trial Room & Buyhatke Price Intelligence
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: DZoneTheme.ink,
+                                foregroundColor: DZoneTheme.paper,
+                                minimumSize: const Size.fromHeight(40),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               ),
-                              child: const Icon(Icons.add, size: 14, color: Colors.white),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(builder: (_) => TrialRoomScreen(store: s)),
+                              ),
+                              icon: const Icon(Icons.checkroom_outlined, size: 16, color: DZoneTheme.gold),
+                              label: const Text('Trial Room', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                             ),
-                          ],
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: DZoneTheme.ink,
+                                side: const BorderSide(color: DZoneTheme.border),
+                                minimumSize: const Size.fromHeight(40),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(builder: (_) => PriceIntelligenceScreen(baseUrl: s.api.baseUrl)),
+                              ),
+                              icon: const Icon(Icons.show_chart_rounded, size: 16, color: DZoneTheme.emerald),
+                              label: const Text('Price Tracker', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      // Row 7: Clean Numbered Department Index Strip
+                      if (categoryNames.length > 1) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 30,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: categoryNames.length,
+                            separatorBuilder: (_, __) => const SizedBox(width: 14),
+                            itemBuilder: (_, idx) {
+                              final cat = categoryNames[idx];
+                              final selected = s.activeCategory == cat;
+                              return GestureDetector(
+                                onTap: () => s.setCategory(cat),
+                                child: Container(
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: selected ? palette.accent : Colors.transparent,
+                                        width: 2,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${idx.toString().padLeft(2, '0')}  $cat',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                                      color: selected ? DZoneTheme.ink : DZoneTheme.muted,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       ],
                     ],
@@ -714,6 +830,175 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                     ),
                   ),
                 ),
+              // Partner Price Comparison — Amazon & Flipkart Affiliate Showcase
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'AMAZON · FLIPKART AFFILIATE',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          letterSpacing: 1.4,
+                          fontWeight: FontWeight.w700,
+                          color: DZoneTheme.crimson,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Compare Prices Across Apps',
+                            style: TextStyle(
+                              fontFamily: 'serif',
+                              fontSize: 19,
+                              fontWeight: FontWeight.w600,
+                              color: DZoneTheme.ink,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(builder: (_) => PriceIntelligenceScreen(baseUrl: s.api.baseUrl)),
+                            ),
+                            child: const Text('All 6 Apps ↗', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: DZoneTheme.crimson)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 238,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: kAffiliateCatalog.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 10),
+                          itemBuilder: (_, idx) {
+                            final aff = kAffiliateCatalog[idx];
+                            final bestAmz = aff.amazonPrice <= aff.flipkartPrice;
+                            return Container(
+                              width: 198,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: DZoneTheme.border),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    height: 92,
+                                    width: double.infinity,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        DZoneImage(
+                                          imageUrl: aff.imageUrl,
+                                          baseUrl: s.api.baseUrl,
+                                          width: 198,
+                                          height: 92,
+                                        ),
+                                        Positioned(
+                                          top: 6,
+                                          left: 6,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: bestAmz ? const Color(0xFFB45309) : const Color(0xFF1D4ED8),
+                                              borderRadius: BorderRadius.circular(10),
+                                            ),
+                                            child: Text(
+                                              'Best: ${aff.lowestPartnerName}',
+                                              style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          aff.brand.toUpperCase(),
+                                          style: const TextStyle(fontSize: 9, color: DZoneTheme.muted, fontWeight: FontWeight.w700),
+                                        ),
+                                        Text(
+                                          aff.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DZoneTheme.ink),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              'Amz ${formatINR(aff.amazonPrice)}',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: bestAmz ? DZoneTheme.emerald : DZoneTheme.ink,
+                                              ),
+                                            ),
+                                            Text(
+                                              'Fk ${formatINR(aff.flipkartPrice)}',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: !bestAmz ? DZoneTheme.emerald : DZoneTheme.ink,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton(
+                                                style: OutlinedButton.styleFrom(
+                                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                                  minimumSize: const Size(0, 30),
+                                                  side: const BorderSide(color: Color(0xFFFCD34D)),
+                                                  backgroundColor: const Color(0xFFFFFBEB),
+                                                ),
+                                                onPressed: () => launchUrl(Uri.parse(aff.amazonUrl), mode: LaunchMode.externalApplication),
+                                                child: const Text('Amazon ↗', style: TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: OutlinedButton(
+                                                style: OutlinedButton.styleFrom(
+                                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                                  minimumSize: const Size(0, 30),
+                                                  side: const BorderSide(color: Color(0xFFBFDBFE)),
+                                                  backgroundColor: const Color(0xFFEFF6FF),
+                                                ),
+                                                onPressed: () => launchUrl(Uri.parse(aff.flipkartUrl), mode: LaunchMode.externalApplication),
+                                                child: const Text('Flipkart ↗', style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               if (s.recommendedProducts.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -971,6 +1256,72 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: DZoneTheme.emerald),
                         ),
                       ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      if (isApparelProduct(p))
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: DZoneTheme.ink,
+                            foregroundColor: DZoneTheme.paper,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(builder: (_) => TrialRoomScreen(store: widget.store, initialProduct: p)),
+                            );
+                          },
+                          icon: const Icon(Icons.checkroom_outlined, size: 15, color: DZoneTheme.gold),
+                          label: const Text('Try On', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          side: const BorderSide(color: Color(0xFFFCD34D)),
+                          backgroundColor: const Color(0xFFFFFBEB),
+                        ),
+                        onPressed: () => launchUrl(
+                          Uri.parse(buildPartnerSearchUrl('amazon', '${p.brand} ${p.title}')),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF92400E)),
+                        label: const Text('Amazon', style: TextStyle(fontSize: 11, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          side: const BorderSide(color: Color(0xFFBFDBFE)),
+                          backgroundColor: const Color(0xFFEFF6FF),
+                        ),
+                        onPressed: () => launchUrl(
+                          Uri.parse(buildPartnerSearchUrl('flipkart', '${p.brand} ${p.title}')),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF1E40AF)),
+                        label: const Text('Flipkart', style: TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () {
+                          final matched = findMatchingAffiliateForProduct(p);
+                          Navigator.pop(ctx);
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => PriceIntelligenceScreen(
+                                baseUrl: widget.store.api.baseUrl,
+                                initialProduct: matched,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.show_chart_rounded, size: 14, color: DZoneTheme.emerald),
+                        label: const Text('Price History', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                      ),
                     ],
                   ),
                   if (p.color.isNotEmpty || p.fabric.isNotEmpty || p.attributes.isNotEmpty) ...[
@@ -1241,20 +1592,16 @@ Widget _imgPlaceholder(String title) => Container(
       ),
     );
 
-class _FolderTab extends StatelessWidget {
+class _WorldRailTab extends StatelessWidget {
   final String label;
-  final int count;
-  final IconData icon;
   final bool active;
-  final SectionPalette palette;
+  final Color accent;
   final VoidCallback onTap;
 
-  const _FolderTab({
+  const _WorldRailTab({
     required this.label,
-    required this.count,
-    required this.icon,
     required this.active,
-    required this.palette,
+    required this.accent,
     required this.onTap,
   });
 
@@ -1262,44 +1609,35 @@ class _FolderTab extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        height: active ? 44 : 38,
-        margin: EdgeInsets.only(bottom: active ? 0 : 6),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Container(
+        margin: const EdgeInsets.only(right: 20),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: active ? palette.activeTabBg : Colors.white.withValues(alpha: 0.92),
-          borderRadius: active
-              ? const BorderRadius.vertical(top: Radius.circular(16))
-              : BorderRadius.circular(12),
+          border: Border(
+            bottom: BorderSide(
+              color: active ? accent : Colors.transparent,
+              width: 2.2,
+            ),
+          ),
         ),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: active ? palette.activeTabText : DZoneTheme.ink),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: active ? 13.5 : 12,
-                  fontWeight: FontWeight.w800,
-                  color: active ? palette.activeTabText : DZoneTheme.ink,
-                ),
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: active ? accent : const Color(0xFFCFC6B8),
+                shape: BoxShape.circle,
               ),
             ),
-            const SizedBox(width: 5),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: active ? Colors.white.withValues(alpha: 0.85) : DZoneTheme.ink.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$count',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+                color: active ? DZoneTheme.ink : DZoneTheme.muted,
               ),
             ),
           ],
@@ -1309,61 +1647,79 @@ class _FolderTab extends StatelessWidget {
   }
 }
 
-class _SectionChip extends StatelessWidget {
+class _SpeedSegment extends StatelessWidget {
   final String label;
+  final int count;
   final IconData icon;
   final bool active;
-  final Color activeColor;
+  final Color activeBg;
   final VoidCallback onTap;
 
-  const _SectionChip({
+  const _SpeedSegment({
     required this.label,
+    required this.count,
     required this.icon,
     required this.active,
-    required this.activeColor,
+    required this.activeBg,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: Material(
-        color: active ? activeColor : Colors.white.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                Icon(icon, size: 15, color: active ? Colors.white : DZoneTheme.ink),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: active ? Colors.white : DZoneTheme.ink,
-                  ),
-                ),
-              ],
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? activeBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: active ? Colors.white : DZoneTheme.muted),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: active ? Colors.white : DZoneTheme.ink,
+              ),
             ),
-          ),
+            const SizedBox(width: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0.5),
+              decoration: BoxDecoration(
+                color: active ? Colors.white.withValues(alpha: 0.22) : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : DZoneTheme.ink,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _CouponCard extends StatelessWidget {
+class _TicketStubCard extends StatelessWidget {
+  final String eyebrow;
   final String code;
   final String title;
   final Color accent;
   final VoidCallback onTap;
 
-  const _CouponCard({
+  const _TicketStubCard({
+    required this.eyebrow,
     required this.code,
     required this.title,
     required this.accent,
@@ -1374,34 +1730,71 @@ class _CouponCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      elevation: 0,
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          child: Column(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: DZoneTheme.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    eyebrow,
+                    style: TextStyle(
+                      fontSize: 8.5,
+                      letterSpacing: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: DZoneTheme.ink,
+                    ),
+                  ),
+                ],
+              ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                width: 1,
+                height: 30,
+                color: DZoneTheme.border,
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: accent,
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: Text(
-                  code,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      code,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.copy_rounded, size: 11, color: Colors.white),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.ink),
               ),
             ],
           ),

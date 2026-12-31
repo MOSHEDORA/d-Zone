@@ -4,6 +4,13 @@
   --font-display: "Cormorant Garamond", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-atelier-paper: #F8F5EF;
+  --color-atelier-sand: #EFEAE0;
+  --color-atelier-line: #E0D8CC;
+  --color-atelier-ink: #161311;
+  --color-atelier-muted: #665E55;
+  --color-atelier-crimson: #9E1B32;
+  --color-atelier-brass: #A8824A;
 }
 
 @layer base {
@@ -17,8 +24,8 @@
   html {
     font-family: var(--font-sans);
     font-size: clamp(13.5px, 0.28vw + 12.6px, 16px);
-    background-color: #FAF9F7;
-    color: #171514;
+    background-color: #F8F5EF;
+    color: #161311;
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
     overscroll-behavior-y: none;
@@ -426,6 +433,35 @@
   );
   animation: deliveryTrackShimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   pointer-events: none;
+}
+
+/* Atelier Bazaar perforated coupon ticket stub */
+.ticket-stub {
+  position: relative;
+  --stub-notch: #F8F5EF;
+}
+
+.ticket-stub::before,
+.ticket-stub::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background-color: var(--stub-notch);
+  border: 1px solid #E0D8CC;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ticket-stub::before {
+  left: -8px;
+}
+
+.ticket-stub::after {
+  right: -8px;
 }
 
 @media (prefers-reduced-motion: reduce) {

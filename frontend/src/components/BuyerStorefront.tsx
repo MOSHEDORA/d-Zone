@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Armchair,
+  ArrowRight,
+  ArrowUpRight,
   Baby,
   BookOpen,
   Check,
@@ -40,7 +42,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { fetchSellerScores } from '../lib/commerceOpsClient';
 import {
   classifyProductDeliveryTab,
@@ -113,6 +115,20 @@ import { AnimatedStatusBadge } from './DeliveryStatusMotion';
 import { GeoapifyMap } from './GeoapifyMap';
 import { GlossySurface } from './GlossySurface';
 import { SmartImage } from './SmartImage';
+import heroMarketplaceImg from '../assets/images/hero_marketplace.jpg';
+import heroGroceriesImg from '../assets/images/hero_groceries.jpg';
+import heroPharmacyImg from '../assets/images/hero_pharmacy.jpg';
+import heroFoodImg from '../assets/images/hero_food.jpg';
+import { VirtualTrialRoomModal } from './VirtualTrialRoomModal';
+import { classifyGarmentSlot, isApparelProduct } from '../lib/outfitAdvisor';
+import {
+  AFFILIATE_CATALOG,
+  affiliateProductToProduct,
+  compareInternalProductWithPartners,
+  fetchAffiliateCatalog,
+  type AffiliateProduct,
+} from '../lib/affiliateClient';
+import { PriceCompareSection } from './PriceCompareSection';
 
 interface BuyerStorefrontProps {
   storefrontSection: StorefrontSection;
@@ -176,7 +192,7 @@ function matchesStorefrontSection(category: ProductCategory, section: Storefront
   return category !== GROCERIES_CATEGORY && category !== PHARMACY_CATEGORY && category !== FOOD_CATEGORY;
 }
 
-interface BubblyCategoryTileProps {
+interface AtelierDepartmentCardProps {
   tile: CategoryTileMeta;
   icon: typeof Shirt;
   thumbnailUrl: string;
@@ -185,10 +201,11 @@ interface BubblyCategoryTileProps {
   inStockCount: number;
   minPrice?: number;
   index: number;
+  featured?: boolean;
   onSelect: () => void;
 }
 
-function BubblyCategoryTile({
+function AtelierDepartmentCard({
   tile,
   icon: Icon,
   thumbnailUrl,
@@ -197,91 +214,159 @@ function BubblyCategoryTile({
   inStockCount,
   minPrice,
   index,
+  featured = false,
   onSelect,
-}: BubblyCategoryTileProps) {
-  const tileRef = useRef<HTMLButtonElement | null>(null);
+}: AtelierDepartmentCardProps) {
+  const indexNum = String(index + 1).padStart(2, '0');
 
-  const handleMouseMove = (e: MouseEvent<HTMLButtonElement>) => {
-    const el = tileRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty('--gloss-x', `${e.clientX - rect.left}px`);
-    el.style.setProperty('--gloss-y', `${e.clientY - rect.top}px`);
-    el.style.setProperty('--gloss-opacity', '1');
-  };
+  if (featured) {
+    return (
+      <motion.button
+        type="button"
+        onClick={onSelect}
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        whileTap={{ scale: 0.99 }}
+        transition={{ duration: 0.34, delay: index * 0.05, ease: [0.16, 1, 0.3, 1] }}
+        className={`group relative w-full text-left rounded-2xl overflow-hidden grid grid-cols-1 sm:grid-cols-12 sm:h-[236px] transition-all cursor-pointer border ${
+          isSelected
+            ? 'bg-[#161311] text-[#F8F5EF] border-[#161311] shadow-lg'
+            : 'bg-white text-[#161311] border-[#E0D8CC] hover:border-[#161311] hover:shadow-md'
+        }`}
+      >
+        <div className="sm:col-span-6 p-5 sm:p-6 flex flex-col justify-between gap-4 min-h-0">
+          <div className="flex items-center justify-between">
+            <span
+              className={`font-mono text-[11px] tracking-[0.14em] uppercase ${
+                isSelected ? 'text-[#D4AF6A]' : 'text-[#665E55]'
+              }`}
+            >
+              {indexNum} · Aisle
+            </span>
+            <span
+              className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors ${
+                isSelected
+                  ? 'bg-white/12 text-[#F8F5EF]'
+                  : 'bg-[#F8F5EF] text-[#161311] group-hover:bg-[#161311] group-hover:text-white'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+            </span>
+          </div>
 
-  const handleMouseLeave = () => {
-    const el = tileRef.current;
-    if (!el) return;
-    el.style.setProperty('--gloss-opacity', '0');
-  };
+          <div className="space-y-1.5">
+            <h3 className="font-editorial text-2xl sm:text-[1.75rem] font-semibold leading-[1.08] tracking-[-0.01em]">
+              {tile.shortTitle}
+            </h3>
+            <p
+              className={`text-xs leading-relaxed line-clamp-2 ${
+                isSelected ? 'text-[#C8BFB3]' : 'text-[#665E55]'
+              }`}
+            >
+              {tile.subtitle}
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-current/10">
+            <span className="font-mono text-[11px] font-medium tabular-nums">
+              {inStockCount > 0 && typeof minPrice === 'number'
+                ? `From ${formatINR(minPrice)}`
+                : inStockCount > 0
+                  ? `${inStockCount} listed`
+                  : tile.deliveryNote.replace(/^Delivery in\s*/i, '')}
+            </span>
+            <ArrowUpRight
+              className={`w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                isSelected ? 'text-[#D4AF6A]' : 'text-[#9E1B32]'
+              }`}
+            />
+          </div>
+        </div>
+
+        <div className="sm:col-span-6 relative bg-[#EFEAE0] overflow-hidden h-[170px] sm:h-full min-h-0">
+          <SmartImage
+            src={thumbnailUrl}
+            fallbackSrc={thumbnailFallbackUrl}
+            alt={tile.shortTitle}
+            fallbackLabel={tile.shortTitle}
+            className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
+          />
+          {inStockCount > 0 && (
+            <span className="absolute bottom-3 right-3 px-2 py-0.5 rounded-full bg-[#161311]/78 backdrop-blur-md text-[#F8F5EF] font-mono text-[10px] tabular-nums">
+              {inStockCount} live
+            </span>
+          )}
+        </div>
+      </motion.button>
+    );
+  }
 
   return (
     <motion.button
-      ref={tileRef}
       type="button"
       onClick={onSelect}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-      initial={{ opacity: 0, y: 14, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      whileHover={{
-        y: -4,
-        scale: 1.02,
-        transition: { type: 'spring', stiffness: 420, damping: 20 },
-      }}
-      whileTap={{
-        scale: 0.96,
-        y: -1,
-        transition: { type: 'spring', stiffness: 520, damping: 22 },
-      }}
-      transition={{
-        duration: 0.3,
-        delay: Math.min(index * 0.02, 0.2),
-        ease: [0.16, 1, 0.3, 1],
-      }}
-      className={`group relative w-full text-center rounded-2xl bg-white flex flex-col justify-between overflow-hidden cursor-pointer shadow-sm transition-shadow hover:shadow-md ${
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileTap={{ scale: 0.98 }}
+      transition={{ duration: 0.3, delay: Math.min(index * 0.03, 0.24), ease: [0.16, 1, 0.3, 1] }}
+      className={`group relative w-full text-left rounded-2xl overflow-hidden flex flex-col justify-between transition-all cursor-pointer border ${
         isSelected
-          ? 'ring-2 ring-[#9E1B32] shadow-md'
-          : 'border border-white/80'
+          ? 'bg-[#161311] text-[#F8F5EF] border-[#161311] shadow-md'
+          : 'bg-white text-[#161311] border-[#E0D8CC] hover:border-[#161311] hover:shadow-sm'
       }`}
     >
-      {/* Top crisp title */}
-      <div className="px-2 pt-2.5 pb-1 flex flex-col items-center">
-        <p className="text-[11px] sm:text-xs font-bold leading-snug text-[#171514] line-clamp-2 min-h-[2.2em] flex items-center justify-center">
-          {tile.shortTitle}
-        </p>
-      </div>
-
-      {/* Centered clean image */}
-      <div className="relative w-full h-20 sm:h-24 px-2 pb-1.5 flex items-center justify-center">
+      <div className="relative w-full aspect-[4/3] bg-[#F2ECE3] overflow-hidden border-b border-current/8">
         <SmartImage
           src={thumbnailUrl}
           fallbackSrc={thumbnailFallbackUrl}
           alt={tile.shortTitle}
           fallbackLabel={tile.shortTitle}
-          className="w-full h-full object-contain transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
+          className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
         />
         <span
-          className={`absolute top-0.5 right-1.5 w-5 h-5 rounded-md flex items-center justify-center bg-gradient-to-br ${tile.orbGradient} text-white shadow-xs`}
+          className={`absolute top-2.5 left-2.5 font-mono text-[10px] px-1.5 py-0.5 rounded backdrop-blur-md ${
+            isSelected
+              ? 'bg-[#9E1B32] text-white'
+              : 'bg-white/88 text-[#161311]'
+          }`}
         >
-          <Icon className="w-3 h-3 stroke-[2.2]" />
+          {indexNum}
         </span>
       </div>
 
-      {/* Warm cream pastel bottom ribbon (matches reference layout in D-Zone palette) */}
-      <div
-        className={`w-full px-2 py-1.5 text-[10px] sm:text-[11px] font-bold truncate border-t ${
-          isSelected
-            ? 'bg-[#9E1B32] text-white border-[#9E1B32]'
-            : 'bg-[#FFF6E5] text-[#171514] border-[#F5E8CE]'
-        }`}
-      >
-        {inStockCount > 0 && typeof minPrice === 'number'
-          ? `From ${formatINR(minPrice)}`
-          : inStockCount > 0
-            ? `${inStockCount} in stock`
-            : tile.deliveryNote.replace(/^Delivery in\s*/i, '')}
+      <div className="p-3.5 sm:p-4 flex flex-col gap-1.5 flex-1 justify-between">
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-[13px] sm:text-sm font-semibold leading-snug line-clamp-1">
+              {tile.shortTitle}
+            </p>
+            <ArrowUpRight
+              className={`w-3.5 h-3.5 shrink-0 mt-0.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                isSelected ? 'text-[#D4AF6A]' : 'text-[#665E55] group-hover:text-[#9E1B32]'
+              }`}
+            />
+          </div>
+          <p
+            className={`text-[11px] line-clamp-1 mt-0.5 ${
+              isSelected ? 'text-[#C8BFB3]' : 'text-[#665E55]'
+            }`}
+          >
+            {tile.subtitle}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between pt-2 mt-1 border-t border-current/10 font-mono text-[10px] sm:text-[11px]">
+          <span className="tabular-nums font-medium">
+            {inStockCount > 0 && typeof minPrice === 'number'
+              ? `From ${formatINR(minPrice)}`
+              : tile.deliveryNote.replace(/^Delivery in\s*/i, '')}
+          </span>
+          <span
+            className={isSelected ? 'text-[#D4AF6A]' : 'text-[#665E55]'}
+          >
+            {inStockCount > 0 ? `${inStockCount}` : '—'}
+          </span>
+        </div>
       </div>
     </motion.button>
   );
@@ -354,6 +439,46 @@ export function BuyerStorefront({
   const [cardSelectedSize, setCardSelectedSize] = useState<Record<string, GarmentSize>>({});
   const [cardImageIndex, setCardImageIndex] = useState<Record<string, number>>({});
   const [feedbackKind, setFeedbackKind] = useState<'suggestion' | 'feedback'>('suggestion');
+  const [trialRoomOpen, setTrialRoomOpen] = useState(false);
+  const [trialInitialTop, setTrialInitialTop] = useState<Product | null>(null);
+  const [trialInitialBottom, setTrialInitialBottom] = useState<Product | null>(null);
+
+  const [affiliateCatalog, setAffiliateCatalog] = useState<AffiliateProduct[]>(AFFILIATE_CATALOG);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAffiliateCatalog().then((list) => {
+      if (active && list.length > 0) setAffiliateCatalog(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const apparelProducts = useMemo(() => {
+    const liveApparel = products.filter((p) => isApparelProduct(p));
+    const partnerApparel = affiliateCatalog
+      .filter((aff) => isApparelProduct({ category: aff.category, title: aff.title, subCategory: aff.subCategory }))
+      .map(affiliateProductToProduct);
+    return [...liveApparel, ...partnerApparel];
+  }, [products, affiliateCatalog]);
+
+  const openTrialRoomWithProduct = (product?: Product | null) => {
+    if (product) {
+      const slot = classifyGarmentSlot(product);
+      if (slot === 'bottom') {
+        setTrialInitialBottom(product);
+        setTrialInitialTop(null);
+      } else {
+        setTrialInitialTop(product);
+        setTrialInitialBottom(null);
+      }
+    } else {
+      setTrialInitialTop(null);
+      setTrialInitialBottom(null);
+    }
+    setTrialRoomOpen(true);
+  };
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackRating, setFeedbackRating] = useState<number>(5);
   const [feedbackSent, setFeedbackSent] = useState(false);
@@ -1144,58 +1269,69 @@ export function BuyerStorefront({
   const theme = useMemo(() => {
     if (storefrontSection === 'groceries') {
       return {
-        topBarBg: '#052B20',
-        activeTabBg: '#D1FAE5',
-        activeTabText: '#047857',
-        canvasGradient:
-          'linear-gradient(180deg, #D1FAE5 0%, #E7FBF1 48%, #F4FAF7 86%, #FAF9F7 100%)',
+        indexCode: '02 · GROCERIES & KIRANA',
+        headline: 'Daily pantry staples, packed fresh nearby.',
+        subcopy:
+          'Farm-fresh produce, whole spices, oil & household essentials dispatched from verified neighborhood kirana stores.',
+        heroImage: heroGroceriesImg,
+        heroAlt: 'Fresh Indian kitchen pantry spices, grains, and heirloom tomatoes on honed limestone',
+        heroCaption: 'Neighborhood Kirana · 15–45 mins',
         accentHex: '#047857',
         accentDarkHex: '#065F46',
         accentSoftBg: '#ECFDF5',
         accentBorder: '#A7F3D0',
-        cardFooterBg: '#FFF8E1',
+        searchPlaceholder: 'Search atta, spices, cold-pressed oil, dairy...',
+        shortWorld: 'Kirana',
       };
     }
     if (storefrontSection === 'pharmacy') {
       return {
-        topBarBg: '#3A0A17',
-        activeTabBg: '#FFE0E6',
-        activeTabText: '#9E1B32',
-        canvasGradient:
-          'linear-gradient(180deg, #FFE0E6 0%, #FFEDF1 48%, #FAF4F5 86%, #FAF9F7 100%)',
+        indexCode: '03 · HEALTH & PHARMACY',
+        headline: 'Trusted care & wellness, delivered today.',
+        subcopy:
+          'OTC essentials, personal wellness, and assisted prescription fulfillment through licensed local pharmacies.',
+        heroImage: heroPharmacyImg,
+        heroAlt: 'Minimalist apothecary wellness essentials on pale warm marble',
+        heroCaption: 'Licensed Pharmacies · 1–2 hrs',
         accentHex: '#9E1B32',
         accentDarkHex: '#7D1427',
         accentSoftBg: '#FFF1F2',
         accentBorder: '#FECDD3',
-        cardFooterBg: '#FFF5E8',
+        searchPlaceholder: 'Search medicines, wellness, skincare, devices...',
+        shortWorld: 'Pharmacy',
       };
     }
     if (storefrontSection === 'food') {
       return {
-        topBarBg: '#431407',
-        activeTabBg: '#FDE1C8',
-        activeTabText: '#C2410C',
-        canvasGradient:
-          'linear-gradient(180deg, #FDE1C8 0%, #FFEFE0 48%, #FDF6EE 86%, #FAF9F7 100%)',
+        indexCode: '04 · FOOD & DINING',
+        headline: 'Hot local kitchens, straight to your table.',
+        subcopy:
+          'Freshly prepared biryani, tiffins, wood-fired pizzas, and everyday bowls from verified kitchens around you.',
+        heroImage: heroFoodImg,
+        heroAlt: 'Artisanal saffron biryani in clay handi with raita and garlic naan',
+        heroCaption: 'Live Local Kitchens · 20–45 mins',
         accentHex: '#C2410C',
         accentDarkHex: '#9A3412',
         accentSoftBg: '#FFF7ED',
         accentBorder: '#FED7AA',
-        cardFooterBg: '#FFFBEB',
+        searchPlaceholder: 'Search biryani, masala dosa, pizza, bowls...',
+        shortWorld: 'Dining',
       };
     }
-    // Marketplace: D-Zone signature Crimson-Blush + Warm Champagne Gold
     return {
-      topBarBg: '#241016',
-      activeTabBg: '#F6D8E0',
-      activeTabText: '#9E1B32',
-      canvasGradient:
-        'linear-gradient(180deg, #F6D8E0 0%, #F9E7EC 40%, #FBF1E8 78%, #FAF9F7 100%)',
+      indexCode: '01 · MARKETPLACE',
+      headline: 'Curated goods, dispatched from your city.',
+      subcopy:
+        'Fashion, audio, mobiles, homeware & everyday essentials — live SQL-verified stock from local sellers and national partners.',
+      heroImage: heroMarketplaceImg,
+      heroAlt: 'Curated lifestyle headphones, linen garment, ceramic mug, and brass lamp on travertine stone',
+      heroCaption: 'Verified Local & National Sellers',
       accentHex: '#9E1B32',
       accentDarkHex: '#7A1226',
       accentSoftBg: '#FFF1F2',
       accentBorder: '#F2C6CF',
-      cardFooterBg: '#FFF6E5',
+      searchPlaceholder: 'Search apparel, headphones, mobiles, home, PIN...',
+      shortWorld: 'Marketplace',
     };
   }, [storefrontSection]);
 
@@ -1266,335 +1402,423 @@ export function BuyerStorefront({
   const walletPoints = userProfile?.loyaltyPoints ?? 50;
 
   return (
-    <main className="bg-[#FAF9F7]">
-      {/* Row 1: Dark Top Folder-Tab Bar (Quick Delivery & Normal Delivery; Quick-only for Food & Groceries) */}
-      <div style={{ backgroundColor: theme.topBarBg }} className="pt-2.5 sm:pt-3">
-        <div
-          role="tablist"
-          aria-label="Delivery speed tabs"
-          className="max-w-[1380px] mx-auto px-3 sm:px-6 lg:px-8 flex items-end gap-2 sm:gap-3"
-        >
-          {/* Quick Delivery Tab */}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={effectiveDeliveryTab === 'quick'}
-            onClick={() => setDeliverySpeedTab('quick')}
-            style={
-              effectiveDeliveryTab === 'quick'
-                ? { backgroundColor: theme.activeTabBg, color: theme.activeTabText }
-                : undefined
-            }
-            className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
-              effectiveDeliveryTab === 'quick'
-                ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
-                : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
-            }`}
-          >
-            <Zap className="w-4 h-4 fill-current shrink-0" />
-            <span className="truncate">Quick Delivery</span>
-            <span
-              className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
-                effectiveDeliveryTab === 'quick'
-                  ? 'bg-white/85 text-[#171514]'
-                  : 'bg-[#171514]/10 text-[#171514]'
-              }`}
-            >
-              {deliveryTabCounts.quick}
-            </span>
-          </button>
-
-          {/* Normal Delivery Tab (hidden for Quick-only Food & Groceries sections) */}
-          {isQuickOnlySection ? (
-            <div className="mb-1.5 h-[40px] px-3.5 sm:px-4 rounded-xl bg-white/15 border border-white/25 text-white/90 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0">
-              <Zap className="w-3.5 h-3.5 text-[#FDE68A]" />
-              <span>
-                {storefrontSection === 'food'
-                  ? 'Food · Quick delivery only'
-                  : 'Groceries · Quick delivery only'}
-              </span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveDeliveryTab === 'normal'}
-              onClick={() => setDeliverySpeedTab('normal')}
-              style={
-                effectiveDeliveryTab === 'normal'
-                  ? { backgroundColor: theme.activeTabBg, color: theme.activeTabText }
-                  : undefined
-              }
-              className={`relative flex-1 sm:flex-initial sm:min-w-[210px] inline-flex items-center justify-center gap-1.5 sm:gap-2 font-extrabold tracking-tight transition-all cursor-pointer ${
-                effectiveDeliveryTab === 'normal'
-                  ? 'h-[48px] px-4 sm:px-6 rounded-t-2xl text-sm sm:text-base shadow-none'
-                  : 'h-[40px] mb-1.5 px-3.5 sm:px-5 rounded-xl bg-white/92 hover:bg-white text-[#171514] text-xs sm:text-sm shadow-xs'
-              }`}
-            >
-              <Truck className="w-4 h-4 shrink-0" />
-              <span className="truncate">Normal Delivery</span>
-              <span
-                className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-mono font-bold tabular-nums shrink-0 ${
-                  effectiveDeliveryTab === 'normal'
-                    ? 'bg-white/85 text-[#171514]'
-                    : 'bg-[#171514]/10 text-[#171514]'
-                }`}
-              >
-                {deliveryTabCounts.normal}
-              </span>
-            </button>
-          )}
-
-          {/* Right desktop hint on dark bar */}
-          <div className="hidden md:flex ml-auto mb-2.5 items-center gap-2 text-[11px] font-medium text-white/80">
-            <MapPin className="w-3.5 h-3.5 text-[#E8D5B0]" />
-            <span>
-              {isQuickOnlySection
-                ? 'Food & Groceries are available in Quick delivery only'
-                : effectiveDeliveryTab === 'quick'
-                  ? 'Quick delivery available for stock near you'
-                  : 'Normal delivery only available for distant stock'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Seamless Colorful D-Zone Gradient Canvas: Location + Wallet + Profile → Search → Categories → Coupon Bento → Showcase */}
-      <div style={{ background: theme.canvasGradient }} className="pb-6 sm:pb-8">
-        <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-4 space-y-3.5 sm:space-y-4">
-          {/* Row 2: User Location Details + Floating Wallet & Profile Icons */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setEditingLocation((v) => !v)}
-                className="min-w-0 flex-1 text-left group cursor-pointer"
-                title="Change delivery location or PIN code"
-              >
-                <span className="block text-[11px] font-medium text-[#4A453F]/85 leading-tight">
-                  {buyerGeo.fromGps ? 'Delivering via GPS to' : 'Delivery to'}
-                </span>
-                <span className="flex items-center gap-1 mt-0.5">
-                  <span className="text-lg sm:text-xl font-extrabold text-[#171514] group-hover:text-[#9E1B32] transition-colors truncate tracking-[-0.015em]">
-                    {activeBuyerDisplayLabel}
-                  </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-[#171514] shrink-0 transition-transform ${
-                      editingLocation ? 'rotate-180' : ''
-                    }`}
-                  />
-                </span>
-                <span className="block text-[11px] sm:text-xs text-[#4A453F]/90 truncate mt-0.5">
-                  {activeBuyerSubline}
-                </span>
-              </button>
-
-              <div className="flex items-center gap-2.5 shrink-0">
-                {/* Floating Wallet Bubble with overlapping ₹ pill */}
-                <button
-                  type="button"
-                  onClick={onOpenAccount}
-                  aria-label="Open D-Zone Wallet"
-                  title={`D-Zone Wallet: ${walletPoints} pts (${formatINR(walletPoints)})`}
-                  className="relative w-11 h-11 rounded-full bg-white shadow-md hover:scale-105 active:scale-95 transition-transform flex items-center justify-center cursor-pointer"
-                >
-                  <Wallet className="w-5 h-5" style={{ color: theme.accentHex }} />
-                  <span
-                    className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded-full text-[9px] font-mono font-bold tabular-nums shadow-xs border whitespace-nowrap"
-                    style={{
-                      backgroundColor: '#FFFBEB',
-                      borderColor: '#FCD34D',
-                      color: '#92400E',
-                    }}
+    <main className="bg-[#F8F5EF] text-[#161311]">
+      {/* Zone A: Signature Atelier Bazaar Split Hero (Editorial Masthead + Command Deck + World Frame + Perforated Coupon Pass) */}
+      <section className="border-b border-[#E0D8CC] bg-[#F8F5EF]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 lg:pt-10 pb-6 sm:pb-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 xl:gap-10 items-stretch">
+            {/* Left 7 Columns: Editorial Typography + Unified Architectural Command Deck */}
+            <div className="lg:col-span-7 flex flex-col justify-between gap-6">
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p
+                    className="font-mono text-[10.5px] sm:text-[11px] font-medium uppercase tracking-[0.2em]"
+                    style={{ color: theme.accentHex }}
                   >
-                    {formatINR(walletPoints)}
-                  </span>
-                </button>
+                    {theme.indexCode}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => (onOpenProfile ? onOpenProfile() : onOpenAccount())}
+                    className="inline-flex items-center gap-2 text-[11px] font-medium text-[#574F47] hover:text-[#161311] transition-colors cursor-pointer"
+                  >
+                    <span className="font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#161311]">
+                      Wallet {formatINR(walletPoints)}
+                    </span>
+                    <span className="w-6 h-6 rounded-full bg-[#161311] text-[#F8F5EF] text-[10px] font-bold inline-flex items-center justify-center">
+                      {isSignedIn && profileInitials ? profileInitials : <UserIcon className="w-3 h-3" />}
+                    </span>
+                  </button>
+                </div>
 
-                {/* Floating Profile Avatar Icon */}
-                <button
-                  type="button"
-                  onClick={() => (onOpenProfile ? onOpenProfile() : onOpenAccount())}
-                  aria-label={isSignedIn ? 'Edit user profile' : 'Sign in to profile'}
-                  title={isSignedIn ? 'Edit Profile & Address' : 'Sign In / Profile'}
-                  className="w-11 h-11 rounded-full bg-white/95 hover:bg-white shadow-md hover:scale-105 active:scale-95 transition-transform flex items-center justify-center text-xs font-extrabold cursor-pointer border border-white"
-                  style={{ color: theme.accentHex }}
+                <h1 className="font-editorial text-[2.35rem] sm:text-[3.1rem] xl:text-[3.65rem] font-semibold leading-[1.03] tracking-[-0.025em] text-[#161311] max-w-[16ch]">
+                  {theme.headline}
+                </h1>
+
+                <p className="text-sm sm:text-[15px] text-[#5C544B] leading-relaxed max-w-[54ch]">
+                  {theme.subcopy}
+                </p>
+              </div>
+
+              {/* Unified Architectural Command Deck: Speed Switcher + Location Selector + DORA Search */}
+              <div className="bg-white border border-[#DCD3C6] rounded-2xl shadow-[0_14px_38px_-24px_rgba(22,19,17,0.28)] overflow-hidden">
+                {/* Deck Top Row: Mechanical Delivery Speed Segmented Control + Inline Zone Selector */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 sm:px-3.5 sm:py-2.5 bg-[#FCFAF6] border-b border-[#EAE3D8]">
+                  <div
+                    role="tablist"
+                    aria-label="Delivery speed mode"
+                    className="inline-flex items-center p-0.5 rounded-xl bg-[#EFEAE0] border border-[#E2D9CC] w-full sm:w-auto"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveDeliveryTab === 'quick'}
+                      onClick={() => setDeliverySpeedTab('quick')}
+                      className={`relative flex-1 sm:flex-initial px-3.5 py-1.5 rounded-[10px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        effectiveDeliveryTab === 'quick'
+                          ? 'text-white'
+                          : 'text-[#574F47] hover:text-[#161311]'
+                      }`}
+                    >
+                      {effectiveDeliveryTab === 'quick' && (
+                        <motion.span
+                          layoutId="delivery-speed-thumb"
+                          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                          style={{ backgroundColor: theme.accentHex }}
+                          className="absolute inset-0 rounded-[10px] shadow-xs"
+                        />
+                      )}
+                      <Zap className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                      <span className="relative z-10">Quick</span>
+                      <span
+                        className={`relative z-10 font-mono text-[10px] px-1.5 py-px rounded-full tabular-nums ${
+                          effectiveDeliveryTab === 'quick'
+                            ? 'bg-white/22 text-white'
+                            : 'bg-white text-[#161311]'
+                        }`}
+                      >
+                        {deliveryTabCounts.quick}
+                      </span>
+                    </button>
+
+                    {!isQuickOnlySection ? (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveDeliveryTab === 'normal'}
+                        onClick={() => setDeliverySpeedTab('normal')}
+                        className={`relative flex-1 sm:flex-initial px-3.5 py-1.5 rounded-[10px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          effectiveDeliveryTab === 'normal'
+                            ? 'text-white'
+                            : 'text-[#574F47] hover:text-[#161311]'
+                        }`}
+                      >
+                        {effectiveDeliveryTab === 'normal' && (
+                          <motion.span
+                            layoutId="delivery-speed-thumb"
+                            transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                            className="absolute inset-0 rounded-[10px] bg-[#161311] shadow-xs"
+                          />
+                        )}
+                        <Truck className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                        <span className="relative z-10">Standard</span>
+                        <span
+                          className={`relative z-10 font-mono text-[10px] px-1.5 py-px rounded-full tabular-nums ${
+                            effectiveDeliveryTab === 'normal'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-white text-[#161311]'
+                          }`}
+                        >
+                          {deliveryTabCounts.normal}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="px-3 py-1.5 text-[11px] font-medium text-[#574F47] whitespace-nowrap">
+                        Local quick only
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingLocation((v) => !v)}
+                    title="Change delivery location or PIN code"
+                    className="min-w-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[#EFEAE0] text-left transition-colors cursor-pointer max-w-full sm:max-w-[260px]"
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: theme.accentHex }} />
+                    <span className="text-xs font-semibold text-[#161311] truncate">
+                      {activeBuyerDisplayLabel}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-[#665E55] shrink-0 transition-transform ${
+                        editingLocation ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Expandable Location / GPS Editor inside Command Deck */}
+                {editingLocation && (
+                  <div className="p-3 bg-[#F8F5EF] border-b border-[#EAE3D8] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <AutocompleteInput
+                      wrapperClassName="flex-1"
+                      value={searchLocation}
+                      onChange={(val) => {
+                        setSearchLocation(val);
+                        if (buyerGeo.fromGps) {
+                          setBuyerGeo((prev) => ({ ...prev, fromGps: false }));
+                        }
+                      }}
+                      suggestions={locationSuggestions}
+                      maxVisible={8}
+                      leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
+                      placeholder="Enter City or 6-digit PIN (e.g. 560001)"
+                      ariaLabel="City or PIN for Quick Delivery"
+                      className="w-full min-h-[40px] pl-10 pr-3 py-2 text-xs sm:text-sm bg-white border border-[#DCD3C6] rounded-xl focus:border-[#161311] focus:outline-none"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={pinningGeo}
+                        onClick={() => void handleUseBrowserGps()}
+                        style={{ backgroundColor: theme.accentHex }}
+                        className="flex-1 sm:flex-initial min-h-[40px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {pinningGeo ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <LocateFixed className="w-3.5 h-3.5" />
+                        )}
+                        <span>{pinningGeo ? 'Locating...' : 'GPS'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingLocation(false)}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-[#161311] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Deck Main Row: DORA Smart Search Input */}
+                <form
+                  onSubmit={(e) => void handleRunPythonProductSearch(e, true)}
+                  className="flex items-center gap-2 px-2.5 sm:px-3.5 py-2"
                 >
-                  {isSignedIn && profileInitials ? (
-                    <span>{profileInitials}</span>
-                  ) : (
-                    <UserIcon className="w-5 h-5" />
-                  )}
-                </button>
+                  <AutocompleteInput
+                    wrapperClassName="flex-1"
+                    value={searchQuery}
+                    onChange={(val) => {
+                      setSearchQuery(val);
+                      if (!val.trim()) setPythonProductResult(null);
+                    }}
+                    onSelectOption={(opt) => {
+                      if (opt.group === 'Category' && storefrontSection === 'marketplace') {
+                        setSearchQuery('');
+                        setPythonProductResult(null);
+                        onCategoryChange(opt.value as ProductCategory);
+                      } else {
+                        setSearchQuery(opt.value);
+                      }
+                      scrollToCatalog();
+                    }}
+                    suggestions={productSuggestions.universalSearch}
+                    maxVisible={12}
+                    leftIcon={<Search className="w-4 h-4 text-[#665E55]" />}
+                    rightSlot={
+                      searchQuery ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setPythonProductResult(null);
+                          }}
+                          aria-label="Clear search"
+                          className="text-[#8A8178] hover:text-[#161311] p-1 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      ) : undefined
+                    }
+                    placeholder={theme.searchPlaceholder}
+                    ariaLabel="Search available database products"
+                    className="w-full min-h-[44px] pl-10 pr-8 py-2 text-sm bg-transparent focus:outline-none text-[#161311] placeholder:text-[#7A7167]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={searchingPython}
+                    aria-label="Search products"
+                    className="gloss-btn h-10 px-4 sm:px-5 rounded-xl bg-[#161311] hover:bg-[#9E1B32] text-[#F8F5EF] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {searchingPython ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <span className="hidden sm:inline">Find</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </>
+                    )}
+                  </button>
+                </form>
+              </div>
+
+              {/* Understated Editorial Trending Links & Location Subline */}
+              <div className="space-y-2">
+                {quickSearchSuggestions.length > 0 && (
+                  <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap text-xs">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#7A7167] shrink-0">
+                      Index:
+                    </span>
+                    {quickSearchSuggestions.map((term) => {
+                      const active = searchQuery.toLowerCase() === term.toLowerCase();
+                      return (
+                        <button
+                          key={term}
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery(term);
+                            scrollToCatalog();
+                          }}
+                          className={`pb-0.5 border-b transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#161311] text-[#161311] font-semibold'
+                              : 'border-[#CFC6B8] text-[#574F47] hover:border-[#9E1B32] hover:text-[#9E1B32]'
+                          }`}
+                        >
+                          {term}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="text-[11px] text-[#7A7167] truncate">
+                  {activeBuyerSubline}
+                </p>
               </div>
             </div>
 
-            {editingLocation && (
-              <div className="rounded-2xl bg-white/95 backdrop-blur-sm shadow-md border border-white p-3 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                <AutocompleteInput
-                  wrapperClassName="flex-1"
-                  value={searchLocation}
-                  onChange={(val) => {
-                    setSearchLocation(val);
-                    if (buyerGeo.fromGps) {
-                      setBuyerGeo((prev) => ({ ...prev, fromGps: false }));
-                    }
-                  }}
-                  suggestions={locationSuggestions}
-                  maxVisible={8}
-                  leftIcon={<MapPin className="w-4 h-4 text-[#9E1B32]" />}
-                  placeholder="Enter City or 6-digit PIN (e.g. 560001)"
-                  ariaLabel="City or PIN for Quick Delivery"
-                  className="w-full min-h-[42px] pl-10 pr-3 py-2 text-sm bg-[#FAF9F7] border border-[#E5DDD2] rounded-xl focus:border-[#171514] focus:bg-white focus:outline-none"
+            {/* Right 5 Columns: Art-Directed World Photography Frame + Perforated Boarding-Pass Coupon Ticket */}
+            <div className="lg:col-span-5 flex flex-col gap-3.5">
+              <div className="relative flex-1 min-h-[240px] sm:min-h-[290px] lg:min-h-[300px] rounded-2xl overflow-hidden border border-[#DCD3C6] bg-[#EFEAE0]">
+                <img
+                  src={theme.heroImage}
+                  alt={theme.heroAlt}
+                  className="w-full h-full object-cover transition-transform duration-700 hover:scale-[1.03]"
                 />
-                <div className="flex items-center gap-2">
+                <div className="absolute inset-0 bg-gradient-to-t from-[#161311]/78 via-[#161311]/12 to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 flex items-end justify-between gap-3 text-[#F8F5EF]">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8D5B0]">
+                      {theme.heroCaption}
+                    </p>
+                    <p className="font-editorial text-xl sm:text-2xl font-medium leading-tight mt-0.5">
+                      {deliveryTabCounts.quick > 0
+                        ? `${deliveryTabCounts.quick} instant items ready nearby`
+                        : `${sectionProducts.length} curated items in live stock`}
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    disabled={pinningGeo}
-                    onClick={() => void handleUseBrowserGps()}
-                    style={{ backgroundColor: theme.accentHex }}
-                    className="flex-1 sm:flex-initial min-h-[42px] px-4 rounded-xl hover:opacity-92 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    onClick={scrollToCatalog}
+                    className="h-9 px-3.5 rounded-full bg-[#F8F5EF] text-[#161311] hover:bg-[#D4AF6A] text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
                   >
-                    {pinningGeo ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <LocateFixed className="w-3.5 h-3.5" />
-                    )}
-                    <span>{pinningGeo ? 'Locating...' : 'Use GPS'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingLocation(false)}
-                    className="min-h-[42px] px-4 rounded-xl bg-[#171514] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Done
+                    <span>Browse</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* Row 3: Full-Pill White Search Bar */}
-          <form
-            onSubmit={(e) => void handleRunPythonProductSearch(e, true)}
-            className="relative flex items-center bg-white rounded-full shadow-sm border border-white/90 pr-1.5"
-          >
-            <AutocompleteInput
-              wrapperClassName="flex-1"
-              value={searchQuery}
-              onChange={(val) => {
-                setSearchQuery(val);
-                if (!val.trim()) setPythonProductResult(null);
-              }}
-              onSelectOption={(opt) => {
-                if (opt.group === 'Category' && storefrontSection === 'marketplace') {
-                  setSearchQuery('');
-                  setPythonProductResult(null);
-                  onCategoryChange(opt.value as ProductCategory);
-                } else {
-                  setSearchQuery(opt.value);
-                }
-                scrollToCatalog();
-              }}
-              suggestions={productSuggestions.universalSearch}
-              maxVisible={12}
-              leftIcon={<Search className="w-5 h-5 text-[#171514]/80" />}
-              rightSlot={
-                searchQuery ? (
+              {/* Perforated Boarding-Pass Coupon Stub (Replaces JioMart 2-card '+' bento) */}
+              <div className="ticket-stub rounded-xl bg-white border border-[#DCD3C6] overflow-hidden">
+                <div className="grid grid-cols-1 sm:grid-cols-12 items-stretch">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setPythonProductResult(null);
-                    }}
-                    aria-label="Clear search"
-                    className="text-[#8A8178] hover:text-[#171514] p-1 cursor-pointer"
+                    onClick={() => handleCopyCoupon(primaryCoupon.code)}
+                    className="sm:col-span-7 p-3.5 sm:px-4 text-left flex items-center justify-between gap-3 hover:bg-[#FCFAF6] transition-colors cursor-pointer group"
+                    title="Tap to copy coupon code"
                   >
-                    <X className="w-4 h-4" />
+                    <div className="min-w-0">
+                      <span
+                        className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em]"
+                        style={{ color: theme.accentHex }}
+                      >
+                        Privilege Pass · Copy Code
+                      </span>
+                      <p className="text-sm font-bold text-[#161311] truncate mt-0.5">
+                        {copiedCouponCode === primaryCoupon.code
+                          ? `Copied ${primaryCoupon.code}`
+                          : primaryCoupon.title}
+                      </p>
+                      <p className="text-[11px] text-[#665E55] truncate">
+                        {primaryCoupon.description || 'Redeemable inside Shopping Bag'}
+                      </p>
+                    </div>
+                    <div className="shrink-0 flex flex-col items-end gap-1">
+                      <span
+                        className="px-2.5 py-1 rounded-md font-mono text-xs font-bold tracking-wider text-white inline-flex items-center gap-1.5"
+                        style={{ backgroundColor: theme.accentHex }}
+                      >
+                        <span>{primaryCoupon.code}</span>
+                        {copiedCouponCode === primaryCoupon.code ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3 opacity-85" />
+                        )}
+                      </span>
+                    </div>
                   </button>
-                ) : undefined
-              }
-              placeholder={
-                storefrontSection === 'groceries'
-                  ? 'Search for groceries, atta, oil, dairy...'
-                  : storefrontSection === 'pharmacy'
-                    ? 'Search for medicines, wellness, devices...'
-                    : storefrontSection === 'food'
-                      ? 'Search for biryani, pizza, dosa, meals...'
-                      : 'Search for dresses, headphones, mobiles, PIN...'
-              }
-              ariaLabel="Search available database products"
-              className="w-full min-h-[48px] pl-12 pr-9 py-2.5 text-sm bg-transparent rounded-full focus:outline-none text-[#171514] placeholder:text-[#6A625A]"
-            />
 
-            <span className="h-6 w-px bg-[#E5E0D8] mx-1 shrink-0" aria-hidden="true" />
-            <button
-              type="submit"
-              disabled={searchingPython}
-              aria-label="Search products"
-              title="Search inventory"
-              style={{ color: theme.accentHex }}
-              className="w-10 h-10 rounded-full hover:bg-[#FAF6F0] flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
-            >
-              {searchingPython ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                <Search className="w-5 h-5" />
-              )}
-            </button>
-          </form>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      secondaryCoupon ? handleCopyCoupon(secondaryCoupon.code) : onOpenAccount()
+                    }
+                    className="sm:col-span-5 p-3.5 sm:px-4 border-t sm:border-t-0 sm:border-l border-dashed border-[#D6CEC2] text-left flex items-center justify-between gap-2 bg-[#FCFAF6] hover:bg-[#F5EFE5] transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.15em] text-[#7A5928]">
+                        {secondaryCoupon ? 'Bonus Offer' : 'Rewards Tier'}
+                      </span>
+                      <p className="text-xs font-bold text-[#161311] truncate mt-0.5">
+                        {secondaryCoupon
+                          ? copiedCouponCode === secondaryCoupon.code
+                            ? `Copied ${secondaryCoupon.code}`
+                            : secondaryCoupon.title
+                          : '+2% Points on Orders'}
+                      </p>
+                      <p className="font-mono text-[10px] text-[#665E55] truncate">
+                        {secondaryCoupon ? `Code: ${secondaryCoupon.code}` : `Balance: ${formatINR(walletPoints)}`}
+                      </p>
+                    </div>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#7A5928] shrink-0" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
 
-          {/* Row 4: Icon-Above-Label Category Tabs (with active bottom underline bar) */}
-          <div className="flex items-stretch gap-1 sm:gap-2 overflow-x-auto no-scrollbar pt-1 -mx-1 px-1">
+          {/* Horizontal Editorial Index Rail (replaces JioMart icon-above-label strip) */}
+          <div className="mt-7 pt-4 border-t border-[#E0D8CC] flex items-center gap-5 overflow-x-auto no-scrollbar">
             {storefrontSection === 'marketplace' ? (
               <>
                 <button
                   type="button"
                   onClick={() => handleSelectTile('All')}
-                  className="group relative flex flex-col items-center justify-start gap-1 min-w-[66px] sm:min-w-[78px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                  className={`relative pb-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    activeCategory === 'All'
+                      ? 'font-bold text-[#161311]'
+                      : 'font-medium text-[#665E55] hover:text-[#161311]'
+                  }`}
                 >
-                  <LayoutGrid
-                    className={`w-5 h-5 sm:w-[22px] sm:h-[22px] transition-colors ${
-                      activeCategory === 'All' ? 'text-[#171514] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
-                    }`}
-                  />
-                  <span
-                    className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
-                      activeCategory === 'All' ? 'font-bold text-[#171514]' : 'font-medium text-[#3F3A35]'
-                    }`}
-                  >
-                    All
-                  </span>
+                  <span className="font-mono text-[10px] opacity-60">00</span>
+                  <span>All Aisles</span>
                   {activeCategory === 'All' && (
-                    <span className="absolute bottom-0 inset-x-2 h-[3px] rounded-full bg-[#171514]" />
+                    <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#161311]" />
                   )}
                 </button>
-                {marketplaceTiles.map((tile) => {
-                  const Icon = CATEGORY_ICONS[tile.id];
+                {marketplaceTiles.map((tile, idx) => {
                   const isActive = activeCategory === tile.id;
                   const shortLabel = tile.shortTitle.split(' ')[0].replace('&', '');
                   return (
                     <button
-                      key={`tab-${tile.id}`}
+                      key={`idx-${tile.id}`}
                       type="button"
                       onClick={() => handleSelectTile(tile.id)}
-                      className="group relative flex flex-col items-center justify-start gap-1 min-w-[66px] sm:min-w-[82px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                      className={`relative pb-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                        isActive
+                          ? 'font-bold text-[#161311]'
+                          : 'font-medium text-[#665E55] hover:text-[#161311]'
+                      }`}
                     >
-                      <Icon
-                        className={`w-5 h-5 sm:w-[22px] sm:h-[22px] transition-colors ${
-                          isActive ? 'text-[#171514] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
-                        }`}
-                      />
-                      <span
-                        className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
-                          isActive ? 'font-bold text-[#171514]' : 'font-medium text-[#3F3A35]'
-                        }`}
-                      >
-                        {shortLabel}
+                      <span className="font-mono text-[10px] opacity-55">
+                        {String(idx + 1).padStart(2, '0')}
                       </span>
+                      <span>{shortLabel}</span>
                       {isActive && (
                         <span
-                          className="absolute bottom-0 inset-x-2 h-[3px] rounded-full"
+                          className="absolute inset-x-0 bottom-0 h-[2px]"
                           style={{ backgroundColor: theme.accentHex }}
                         />
                       )}
@@ -1607,49 +1831,48 @@ export function BuyerStorefront({
                     setDealFilter('deals20');
                     scrollToCatalog();
                   }}
-                  className="group relative flex flex-col items-center justify-start gap-1 min-w-[66px] sm:min-w-[78px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                  className={`relative pb-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    dealFilter === 'deals20'
+                      ? 'font-bold text-[#9E1B32]'
+                      : 'font-medium text-[#9E1B32]/80 hover:text-[#9E1B32]'
+                  }`}
                 >
-                  <TicketPercent
-                    className={`w-5 h-5 sm:w-[22px] sm:h-[22px] ${
-                      dealFilter === 'deals20' ? 'text-[#9E1B32] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
-                    }`}
-                  />
-                  <span
-                    className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
-                      dealFilter === 'deals20' ? 'font-bold text-[#9E1B32]' : 'font-medium text-[#3F3A35]'
-                    }`}
-                  >
-                    Coupons
-                  </span>
+                  <TicketPercent className="w-3.5 h-3.5" />
+                  <span>20%+ Off</span>
                   {dealFilter === 'deals20' && (
-                    <span className="absolute bottom-0 inset-x-2 h-[3px] rounded-full bg-[#9E1B32]" />
+                    <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#9E1B32]" />
                   )}
                 </button>
+                <a
+                  href="#dzone-affiliate-compare"
+                  className="relative pb-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 font-semibold text-[#1D4ED8] hover:text-[#1E3A8A]"
+                >
+                  <span>Amazon · Flipkart</span>
+                </a>
               </>
             ) : (
               (
                 [
-                  { id: 'all' as const, label: 'All', icon: LayoutGrid },
+                  { id: 'all' as const, label: 'All Curated', num: '00' },
                   ...(storefrontSection === 'groceries'
-                    ? [{ id: 'under199' as const, label: 'Under ₹199', icon: Tag }]
+                    ? [{ id: 'under199' as const, label: 'Under ₹199', num: '01' }]
                     : []),
-                  { id: 'under499' as const, label: 'Under ₹499', icon: Sparkles },
+                  { id: 'under499' as const, label: 'Under ₹499', num: '02' },
                   ...(storefrontSection === 'food'
                     ? [
-                        { id: 'veg' as const, label: 'Pure Veg', icon: UtensilsCrossed },
-                        { id: 'fast30' as const, label: '30 Mins', icon: Zap },
+                        { id: 'veg' as const, label: 'Pure Veg', num: '03' },
+                        { id: 'fast30' as const, label: '30 Mins', num: '04' },
                       ]
                     : []),
                   ...(storefrontSection === 'pharmacy'
                     ? [
-                        { id: 'otc' as const, label: 'OTC', icon: HeartPulse },
-                        { id: 'rx' as const, label: 'Rx Upload', icon: ClipboardList },
+                        { id: 'otc' as const, label: 'OTC Care', num: '03' },
+                        { id: 'rx' as const, label: 'Rx Required', num: '04' },
                       ]
                     : []),
-                  { id: 'deals20' as const, label: 'Coupons', icon: TicketPercent },
-                ] as { id: DealFilterKey; label: string; icon: typeof LayoutGrid }[]
+                  { id: 'deals20' as const, label: 'Offers & Deals', num: '05' },
+                ] as { id: DealFilterKey; label: string; num: string }[]
               ).map((chip) => {
-                const Icon = chip.icon;
                 const isActive = dealFilter === chip.id;
                 return (
                   <button
@@ -1659,23 +1882,17 @@ export function BuyerStorefront({
                       setDealFilter(chip.id);
                       scrollToCatalog();
                     }}
-                    className="relative flex flex-col items-center justify-start gap-1 min-w-[70px] sm:min-w-[84px] px-2 pt-1.5 pb-2.5 shrink-0 cursor-pointer"
+                    className={`relative pb-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                      isActive
+                        ? 'font-bold text-[#161311]'
+                        : 'font-medium text-[#665E55] hover:text-[#161311]'
+                    }`}
                   >
-                    <Icon
-                      className={`w-5 h-5 sm:w-[22px] sm:h-[22px] ${
-                        isActive ? 'text-[#171514] stroke-[2.3]' : 'text-[#3F3A35] stroke-[1.7]'
-                      }`}
-                    />
-                    <span
-                      className={`text-[11px] sm:text-xs whitespace-nowrap leading-tight ${
-                        isActive ? 'font-bold text-[#171514]' : 'font-medium text-[#3F3A35]'
-                      }`}
-                    >
-                      {chip.label}
-                    </span>
+                    <span className="font-mono text-[10px] opacity-55">{chip.num}</span>
+                    <span>{chip.label}</span>
                     {isActive && (
                       <span
-                        className="absolute bottom-0 inset-x-2 h-[3px] rounded-full"
+                        className="absolute inset-x-0 bottom-0 h-[2px]"
                         style={{ backgroundColor: theme.accentHex }}
                       />
                     )}
@@ -1684,138 +1901,37 @@ export function BuyerStorefront({
               })
             )}
           </div>
+        </div>
+      </section>
 
-          {/* Two-Card Colorful Coupon & Rewards Bento (uses real DB coupons & wallet rewards) */}
-          <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
-            {/* Left Coupon Ticket Card */}
-            <button
-              type="button"
-              onClick={() => handleCopyCoupon(primaryCoupon.code)}
-              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-3.5 py-3.5 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
-              title="Tap to copy coupon code"
-            >
-              <div
-                style={{ backgroundColor: theme.accentHex }}
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-lg border-2 border-dashed border-white/60 text-white shadow-xs"
+      {/* Zone B: Asymmetric Editorial Department Mosaic (Marketplace Only — Zero Cream-Ribbon Grid) */}
+      {storefrontSection === 'marketplace' && marketplaceTiles.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-12">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#9E1B32]">
+                Curated Departments
+              </p>
+              <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#161311] mt-0.5">
+                Explore by Aisle
+              </h2>
+            </div>
+            {activeCategory !== 'All' && (
+              <button
+                type="button"
+                onClick={() => handleSelectTile('All')}
+                className="text-xs font-semibold text-[#9E1B32] hover:underline self-start sm:self-auto cursor-pointer"
               >
-                <span className="text-[9px] font-bold uppercase tracking-wider leading-none text-left opacity-90">
-                  Coupon
-                  <br />
-                  Code
-                </span>
-                <span className="h-5 w-px bg-white/40" />
-                <span className="font-mono text-sm sm:text-base font-extrabold tracking-wide">
-                  {primaryCoupon.code}
-                </span>
-                {copiedCouponCode === primaryCoupon.code ? (
-                  <Check className="w-3.5 h-3.5 text-[#FEF08A]" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 opacity-80 group-hover:opacity-100" />
-                )}
-              </div>
-              <p className="mt-2 text-xs sm:text-sm font-extrabold text-[#171514]">
-                {copiedCouponCode === primaryCoupon.code
-                  ? `Copied ${primaryCoupon.code}! Apply in Bag`
-                  : primaryCoupon.title}
-              </p>
-              <p className="text-[11px] text-[#6A625A] truncate max-w-full">
-                {primaryCoupon.description || 'Apply coupon code during checkout'}
-              </p>
-            </button>
-
-            {/* Center floating "+" badge between cards */}
-            <span
-              aria-hidden="true"
-              style={{ backgroundColor: theme.accentHex }}
-              className="hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full text-white items-center justify-center shadow-md ring-2 ring-white"
-            >
-              <Plus className="w-4 h-4 stroke-[2.8]" />
-            </span>
-
-            {/* Right Rewards & Extra Offer Card */}
-            <button
-              type="button"
-              onClick={() =>
-                secondaryCoupon ? handleCopyCoupon(secondaryCoupon.code) : onOpenAccount()
-              }
-              className="group bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow px-3.5 py-3.5 flex flex-col items-center justify-center text-center border border-white cursor-pointer"
-            >
-              <div className="flex items-center gap-1.5 text-base sm:text-lg font-extrabold leading-none">
-                <Flame className="w-4 h-4" style={{ color: theme.accentHex }} />
-                <span style={{ color: theme.accentHex }}>
-                  {secondaryCoupon ? secondaryCoupon.title : '+2% REWARDS'}
-                </span>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-                {secondaryCoupon ? (
-                  <span
-                    className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold border"
-                    style={{
-                      backgroundColor: theme.accentSoftBg,
-                      borderColor: theme.accentBorder,
-                      color: theme.accentHex,
-                    }}
-                  >
-                    {copiedCouponCode === secondaryCoupon.code
-                      ? `Copied ${secondaryCoupon.code}`
-                      : `Use ${secondaryCoupon.code}`}
-                  </span>
-                ) : (
-                  <span
-                    className="px-2 py-0.5 rounded-md text-[11px] font-bold border"
-                    style={{
-                      backgroundColor: '#FFFBEB',
-                      borderColor: '#FDE68A',
-                      color: '#92400E',
-                    }}
-                  >
-                    Wallet: {formatINR(walletPoints)}
-                  </span>
-                )}
-                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]">
-                  {deliveryTabCounts.quick} Quick Near You
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-[#6A625A] truncate max-w-full">
-                {secondaryCoupon
-                  ? secondaryCoupon.description || 'Tap to copy & redeem at checkout'
-                  : 'Earn D-Zone Reward Points on every order'}
-              </p>
-            </button>
+                Show all departments ×
+              </button>
+            )}
           </div>
 
-          {/* Quick Popular Search Pills */}
-          {quickSearchSuggestions.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              <span className="text-[11px] font-semibold text-[#4A453F] shrink-0 mr-0.5">
-                Trending:
-              </span>
-              {quickSearchSuggestions.map((term) => (
-                <button
-                  key={term}
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery(term);
-                    scrollToCatalog();
-                  }}
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer shadow-xs ${
-                    searchQuery.toLowerCase() === term.toLowerCase()
-                      ? 'bg-[#171514] text-white'
-                      : 'bg-white/90 text-[#171514] hover:bg-white'
-                  }`}
-                >
-                  {term}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Colorful Pastel-Bottom Showcase Category Grid (Marketplace screen) */}
-          {storefrontSection === 'marketplace' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5 pt-1">
-              {marketplaceTiles.map((tile, idx) => (
-                <BubblyCategoryTile
-                  key={tile.id}
+          {/* Row 1: Two Featured Magazine Spreads (6 + 6 cols on desktop) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4">
+            {marketplaceTiles.slice(0, 2).map((tile, idx) => (
+              <div key={tile.id} className="lg:col-span-6">
+                <AtelierDepartmentCard
                   tile={tile}
                   icon={CATEGORY_ICONS[tile.id]}
                   thumbnailUrl={categoryThumbnails[tile.id]?.imageUrl || tile.thumbnailUrl}
@@ -1826,39 +1942,63 @@ export function BuyerStorefront({
                   inStockCount={categoryStats[tile.id] ?? 0}
                   minPrice={categoryMinPrices[tile.id]}
                   index={idx}
+                  featured
                   onSelect={() => handleSelectTile(tile.id)}
                 />
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+              </div>
+            ))}
+          </div>
 
-      {/* Section 3: Dedicated Assisted Upload Strip (ONLY on Groceries & Kirana OR Health & Pharmacy) */}
+          {/* Row 2+: Clean 4-Column Architectural Gallery Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
+            {marketplaceTiles.slice(2).map((tile, idx) => (
+              <AtelierDepartmentCard
+                key={tile.id}
+                tile={tile}
+                icon={CATEGORY_ICONS[tile.id]}
+                thumbnailUrl={categoryThumbnails[tile.id]?.imageUrl || tile.thumbnailUrl}
+                thumbnailFallbackUrl={
+                  categoryThumbnails[tile.id]?.fallbackUrl || tile.thumbnailFallbackUrl
+                }
+                isSelected={activeCategory === tile.id}
+                inStockCount={categoryStats[tile.id] ?? 0}
+                minPrice={categoryMinPrices[tile.id]}
+                index={idx + 2}
+                onSelect={() => handleSelectTile(tile.id)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Zone C1: Dedicated Assisted Upload Concierge Strip (Groceries & Pharmacy Only) */}
       {(storefrontSection === 'groceries' || storefrontSection === 'pharmacy') && (
-        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-7 sm:pt-8">
-          <div className="bg-white border border-[#E7E3DC] rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0">
-              <div className="w-10 h-10 shrink-0 rounded-xl bg-[#FAF6F0] border border-[#E7E3DC] flex items-center justify-center text-[#9E1B32]">
-                <Paperclip className="w-4 h-4" />
+        <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10">
+          <div className="bg-[#161311] text-[#F8F5EF] rounded-2xl p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="flex items-start gap-4 min-w-0">
+              <div
+                className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center text-white"
+                style={{ backgroundColor: theme.accentHex }}
+              >
+                <Paperclip className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9E1B32] flex items-center gap-1.5">
+                <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[#D4AF6A] flex items-center gap-1.5">
                   <PhoneCall className="w-3 h-3 shrink-0" />
                   <span>
                     {storefrontSection === 'pharmacy'
-                      ? 'Health & Pharmacy Assisted Desk'
-                      : 'Groceries & Kirana Assisted Desk'}
+                      ? 'Pharmacy Concierge Desk'
+                      : 'Kirana Concierge Desk'}
                   </span>
                 </p>
-                <h3 className="font-editorial text-lg sm:text-xl font-semibold text-[#171514] mt-0.5">
+                <h3 className="font-editorial text-xl sm:text-2xl font-semibold mt-1">
                   {storefrontSection === 'pharmacy'
                     ? 'Have a doctor prescription or medicine list?'
                     : 'Have a handwritten or PDF kirana grocery list?'}
                 </h3>
-                <p className="text-xs text-[#6A625A] mt-0.5 leading-relaxed">
-                  Attach a photo, PDF, or item list. Our specialist desk confirms live store pricing
-                  by phone and dispatches your order directly from SQL-backed inventory.
+                <p className="text-xs sm:text-sm text-[#B8AEA2] mt-1 leading-relaxed max-w-2xl">
+                  Attach a photo, PDF, or item list. Our team confirms live store pricing by phone
+                  and dispatches directly from SQL-backed inventory.
                 </p>
               </div>
             </div>
@@ -1868,49 +2008,50 @@ export function BuyerStorefront({
                 type="button"
                 whileTap={{ scale: 0.98 }}
                 onClick={() => onOpenAttachmentOrder('medicines')}
-                className="gloss-btn min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
+                className="gloss-btn min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#9E1B32] hover:bg-[#B8223D] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
               >
                 <HeartPulse className="w-4 h-4 shrink-0" />
-                <span>Upload Medicine Prescription</span>
+                <span>Upload Prescription</span>
               </motion.button>
             ) : (
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.98 }}
                 onClick={() => onOpenAttachmentOrder('kirana')}
-                className="gloss-btn min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2 bg-[#047857] hover:bg-[#065F46] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
+                className="gloss-btn min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#047857] hover:bg-[#059669] text-white text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
               >
                 <ShoppingBasket className="w-4 h-4 shrink-0" />
-                <span>Upload Kirana Item List</span>
+                <span>Upload Kirana List</span>
               </motion.button>
             )}
           </div>
         </section>
       )}
 
-      {/* Section 3B: Geoapify Live Nearby Map for Kirana, Food, and Medicines */}
+      {/* Zone C2: Hyperlocal Split Map + Store Directory (Groceries / Food / Pharmacy) OR Sellers Ledger (Marketplace) */}
       {(storefrontSection === 'groceries' ||
         storefrontSection === 'food' ||
-        storefrontSection === 'pharmacy') && (
-        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-          <div className="bg-white border border-[#E7E3DC] rounded-2xl overflow-hidden">
-            <div className="px-4 sm:px-5 py-3.5 border-b border-[#EFECE6] flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
-                  Geoapify Nearby Store &amp; Rider Map · Within 20 km Radius Only
-                </p>
-                <p className="text-xs text-[#57524C] mt-0.5">
-                  Showing nearest{' '}
-                  {storefrontSection === 'groceries'
-                    ? 'Kirana Stores'
-                    : storefrontSection === 'food'
-                      ? 'Food Kitchens'
-                      : 'Pharmacies'}{' '}
-                  within <strong>{nearbyRadiusKm} km</strong> (20 km max) of{' '}
-                  {buyerGeo.label || searchLocation || 'your area'}
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-medium text-[#6A625A]">Nearby radius:</span>
+        storefrontSection === 'pharmacy') ? (
+        <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+          <div className="bg-white border border-[#E0D8CC] rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+            {/* Left 7 Cols: Live Geoapify Map */}
+            <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-[#E0D8CC]">
+              <div className="px-4 sm:px-5 py-3.5 bg-[#FCFAF6] border-b border-[#EAE3D8] flex flex-wrap items-center justify-between gap-2.5">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em]" style={{ color: theme.accentHex }}>
+                    Live Radar · Within {nearbyRadiusKm} km (20 km max)
+                  </p>
+                  <p className="text-xs text-[#574F47] mt-0.5">
+                    Nearest{' '}
+                    {storefrontSection === 'groceries'
+                      ? 'Kirana Stores'
+                      : storefrontSection === 'food'
+                        ? 'Kitchens'
+                        : 'Pharmacies'}{' '}
+                    around <strong>{buyerGeo.label || searchLocation || 'your area'}</strong>
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
                   {([3, 5, 10, 20] as const).map((rKm) => (
                     <button
                       key={rKm}
@@ -1918,290 +2059,299 @@ export function BuyerStorefront({
                       onClick={() => setNearbyRadiusKm(rKm)}
                       className={`px-2 py-0.5 rounded-full text-[11px] font-mono border cursor-pointer transition-colors ${
                         nearbyRadiusKm === rKm
-                          ? 'bg-[#171514] border-[#171514] text-white font-semibold'
-                          : 'bg-[#FAF9F7] border-[#DCD5CA] text-[#4A453F] hover:border-[#171514]'
+                          ? 'bg-[#161311] border-[#161311] text-white font-semibold'
+                          : 'bg-white border-[#DCD3C6] text-[#574F47] hover:border-[#161311]'
                       }`}
                     >
-                      ≤ {rKm} km
+                      ≤{rKm}km
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setShowVerticalGeoMap((v) => !v)}
+                    className="px-2.5 py-0.5 rounded-full border border-[#DCD3C6] bg-white text-[11px] font-medium text-[#161311] cursor-pointer"
+                  >
+                    {showVerticalGeoMap ? 'Hide' : 'Map'}
+                  </button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {areaFuelQuote && (
-                  <span className="px-2.5 py-1 bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412] text-[11px] font-mono">
-                    ⛽ {areaFuelQuote.city} Petrol {formatINR(areaFuelQuote.petrolPricePerLitre)}/L · Delivery{' '}
-                    {formatINR(areaFuelQuote.rawDeliveryFee)} ({areaFuelQuote.configuredByAdmin ? 'Admin' : 'Suggested'})
-                  </span>
-                )}
-                {buyerGeo.hasCoords && (
-                  <span className="px-2.5 py-1 bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[11px] font-mono">
-                    {buyerGeo.fromGps ? 'GPS' : 'Pinned'}: {buyerGeo.label} ({buyerGeo.lat.toFixed(2)}, {buyerGeo.lng.toFixed(2)})
-                  </span>
-                )}
-                <span
-                  className={`px-2 py-1 text-[10px] font-semibold border ${
-                    gpsPermission === 'granted'
-                      ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
-                      : gpsPermission === 'denied' || gpsPermission === 'insecure'
-                        ? 'bg-[#FFF1F2] text-[#9E1B32] border-[#FECDD3]'
-                        : 'bg-[#FAF9F7] text-[#6A625A] border-[#E7E3DC]'
-                  }`}
-                >
-                  {gpsPermission === 'granted'
-                    ? 'Location Allowed'
-                    : gpsPermission === 'denied'
-                      ? 'Location Blocked'
-                      : gpsPermission === 'insecure'
-                        ? 'Needs HTTPS/localhost'
-                        : 'Click Use My GPS'}
-                </span>
+
+              {gpsErrorMsg && (
+                <div className="px-4 py-2 bg-[#FFF1F2] border-b border-[#FECDD3] text-xs text-[#9E1B32] flex items-center justify-between gap-2">
+                  <span>{gpsErrorMsg}</span>
+                  <button
+                    type="button"
+                    onClick={() => setGpsErrorMsg('')}
+                    className="font-semibold underline cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {showVerticalGeoMap && (() => {
+                const targetCategory =
+                  storefrontSection === 'groceries'
+                    ? GROCERIES_CATEGORY
+                    : storefrontSection === 'food'
+                      ? FOOD_CATEGORY
+                      : PHARMACY_CATEGORY;
+                const sectionSellerIds = new Set(sectionProducts.map((p) => p.sellerId));
+                const matchedSellers = onlineSellers.filter(
+                  (v) =>
+                    (v.categories.includes(targetCategory) || sectionSellerIds.has(v.vendorId)) &&
+                    (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001) &&
+                    (!buyerGeo.hasCoords ||
+                      haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng) <= nearbyRadiusKm)
+                );
+                return (
+                  <GeoapifyMap
+                    centerLat={buyerGeo.lat}
+                    centerLng={buyerGeo.lng}
+                    hasBuyerCoords={buyerGeo.hasCoords}
+                    buyerLabel={buyerGeo.label}
+                    selectedMarkerId={selectedMapSellerId}
+                    heightClassName="h-[260px] sm:h-[320px] lg:h-[340px]"
+                    markers={matchedSellers.map((v) => ({
+                      id: v.vendorId,
+                      label: v.businessName,
+                      subtitle: `${v.areaName || v.city}`,
+                      lat: v.lat,
+                      lng: v.lng,
+                      distanceKm: buyerGeo.hasCoords
+                        ? haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng)
+                        : undefined,
+                      accentColor:
+                        storefrontSection === 'groceries'
+                          ? '#047857'
+                          : storefrontSection === 'food'
+                            ? '#EA580C'
+                            : '#9E1B32',
+                    }))}
+                    onSelectMarker={(m) => {
+                      setSelectedMapSellerId(m.id);
+                      setSelectedSellerFilterId((prev) => (prev === m.id ? null : m.id));
+                      scrollToCatalog();
+                    }}
+                  />
+                );
+              })()}
+            </div>
+
+            {/* Right 5 Cols: GPS + Fuel Quote + Vertical Store Directory */}
+            <div className="lg:col-span-5 p-4 sm:p-5 flex flex-col gap-3.5 max-h-[430px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#665E55]">
+                    {storefrontSection === 'groceries'
+                      ? 'Kirana Stores (KRN-)'
+                      : storefrontSection === 'food'
+                        ? 'Kitchens (FOD-)'
+                        : 'Pharmacies (MED-)'}
+                  </p>
+                  <h3 className="font-editorial text-xl font-semibold text-[#161311]">
+                    Verified Partners Nearby
+                  </h3>
+                </div>
                 <button
                   type="button"
                   disabled={pinningGeo}
                   onClick={() => void handleUseBrowserGps()}
-                  className="min-h-[34px] px-3 bg-[#9E1B32] hover:bg-[#7D1427] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="h-8 px-3 rounded-full text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  style={{ backgroundColor: theme.accentHex }}
                 >
-                  <LocateFixed className="w-3.5 h-3.5" />
-                  <span>{pinningGeo ? 'Detecting GPS...' : 'Use My GPS'}</span>
+                  <LocateFixed className="w-3 h-3" />
+                  <span>{pinningGeo ? 'Locating...' : 'Use GPS'}</span>
                 </button>
-                {searchLocation.trim() && (
+              </div>
+
+              {(areaFuelQuote || buyerGeo.hasCoords || gpsPermission === 'granted') && (
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  {areaFuelQuote && (
+                    <span className="px-2 py-0.5 rounded bg-[#FFF7ED] border border-[#FED7AA] text-[#9A3412]">
+                      Petrol {formatINR(areaFuelQuote.petrolPricePerLitre)}/L · Fee {formatINR(areaFuelQuote.rawDeliveryFee)}
+                    </span>
+                  )}
+                  {buyerGeo.hasCoords && (
+                    <span className="px-2 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]">
+                      {buyerGeo.fromGps ? 'GPS' : 'Pinned'}: {buyerGeo.label}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-[#8A8178] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={sellerSearchQuery}
+                    onChange={(e) => setSellerSearchQuery(e.target.value)}
+                    placeholder={
+                      storefrontSection === 'groceries'
+                        ? 'Filter kirana store or area...'
+                        : storefrontSection === 'food'
+                          ? 'Filter restaurant or area...'
+                          : 'Filter pharmacy or area...'
+                    }
+                    className="w-full min-h-[36px] pl-8 pr-3 py-1.5 text-xs bg-[#F8F5EF] border border-[#DCD3C6] rounded-xl focus:border-[#161311] focus:outline-none"
+                  />
+                </div>
+                {selectedSellerFilterId && (
                   <button
                     type="button"
-                    disabled={pinningGeo}
-                    onClick={async () => {
-                      setPinningGeo(true);
-                      setGpsErrorMsg('');
-                      try {
-                        const cleanLoc = searchLocation.trim();
-                        const isPin = /^\d{6}$/.test(cleanLoc);
-                        const loc = await detectLocationSmart({
-                          city: !isPin ? cleanLoc : '',
-                          postalCode: isPin ? cleanLoc : '',
-                        });
-                        setBuyerGeo({
-                          lat: loc.lat,
-                          lng: loc.lng,
-                          label: loc.city || loc.postalCode || cleanLoc || 'Pinned',
-                          city: loc.city || (!isPin ? cleanLoc : ''),
-                          postalCode: loc.postalCode || (isPin ? cleanLoc : ''),
-                          hasCoords: true,
-                          fromGps: false,
-                        });
-                      } catch (err) {
-                        setGpsErrorMsg(
-                          err instanceof Error ? err.message : 'Unable to geocode location.'
-                        );
-                      } finally {
-                        setPinningGeo(false);
-                      }
-                    }}
-                    className="min-h-[34px] px-3 bg-[#171514] hover:bg-[#3A3531] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    onClick={() => setSelectedSellerFilterId(null)}
+                    className="min-h-[36px] px-2.5 bg-[#161311] text-white text-[11px] font-medium rounded-xl whitespace-nowrap cursor-pointer"
                   >
-                    <MapPin className="w-3.5 h-3.5" />
-                    <span>Pin City</span>
+                    All
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowVerticalGeoMap((v) => !v)}
-                  className="min-h-[34px] px-3 border border-[#DCD5CA] bg-[#FAF9F7] text-xs font-medium text-[#171514] cursor-pointer"
-                >
-                  {showVerticalGeoMap ? 'Hide Map' : 'Show Map'}
-                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+                {sectionSellers.length === 0 ? (
+                  <p className="text-xs text-[#665E55] py-4">
+                    No partners match "{sellerSearchQuery}" within {nearbyRadiusKm} km.
+                  </p>
+                ) : (
+                  sectionSellers.map((seller) => {
+                    const isSelected = selectedSellerFilterId === seller.sellerId;
+                    return (
+                      <button
+                        key={seller.sellerId}
+                        type="button"
+                        onClick={() =>
+                          setSelectedSellerFilterId((prev) =>
+                            prev === seller.sellerId ? null : seller.sellerId
+                          )
+                        }
+                        className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                          isSelected
+                            ? 'border-[#161311] bg-[#161311] text-[#F8F5EF]'
+                            : 'border-[#EAE3D8] bg-[#FCFAF6] hover:border-[#161311] text-[#161311]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold truncate">{seller.storeName}</p>
+                          <p className={`text-[11px] truncate ${isSelected ? 'text-[#C8BFB3]' : 'text-[#665E55]'}`}>
+                            {[seller.areaName, seller.city].filter(Boolean).join(', ') || 'Verified Partner'}
+                            {typeof seller.distanceKm === 'number' && seller.distanceKm >= 0
+                              ? ` · ${seller.distanceKm.toFixed(1)} km`
+                              : ''}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0 font-mono text-[10px]">
+                          {seller.score && seller.score.totalReviews > 0 && (
+                            <p className={isSelected ? 'text-[#D4AF6A]' : 'text-[#161311]'}>
+                              ★ {seller.score.averageRating.toFixed(1)}
+                            </p>
+                          )}
+                          <p className={isSelected ? 'text-emerald-300' : 'text-[#047857]'}>
+                            {seller.itemCount} items
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10">
+          <div className="bg-white border border-[#E0D8CC] rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E1B32]">
+                  Verified Sellers Ledger (MKT-)
+                </p>
+                <h3 className="font-editorial text-xl sm:text-2xl font-semibold text-[#161311]">
+                  Browse by Independent Store
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-[#8A8178] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={sellerSearchQuery}
+                    onChange={(e) => setSellerSearchQuery(e.target.value)}
+                    placeholder="Filter store or city..."
+                    className="w-full min-h-[38px] pl-8 pr-3 py-1.5 text-xs bg-[#F8F5EF] border border-[#DCD3C6] rounded-full focus:border-[#161311] focus:outline-none"
+                  />
+                </div>
+                {selectedSellerFilterId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSellerFilterId(null)}
+                    className="min-h-[38px] px-3.5 bg-[#161311] text-white text-xs font-medium rounded-full whitespace-nowrap cursor-pointer"
+                  >
+                    All Stores
+                  </button>
+                )}
               </div>
             </div>
 
-            {gpsErrorMsg && (
-              <div className="px-4 sm:px-5 py-2.5 bg-[#FFF1F2] border-b border-[#FECDD3] text-xs text-[#9E1B32] flex flex-wrap items-center justify-between gap-2">
-                <span>{gpsErrorMsg}</span>
-                <button
-                  type="button"
-                  onClick={() => setGpsErrorMsg('')}
-                  className="font-semibold underline cursor-pointer"
-                >
-                  Dismiss
-                </button>
+            {sectionSellers.length === 0 ? (
+              <p className="text-xs text-[#665E55]">
+                No sellers match "{sellerSearchQuery}" in this world.
+              </p>
+            ) : (
+              <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+                {sectionSellers.map((seller) => {
+                  const isSelected = selectedSellerFilterId === seller.sellerId;
+                  return (
+                    <button
+                      key={seller.sellerId}
+                      type="button"
+                      onClick={() =>
+                        setSelectedSellerFilterId((prev) =>
+                          prev === seller.sellerId ? null : seller.sellerId
+                        )
+                      }
+                      className={`shrink-0 min-w-[180px] sm:min-w-[205px] max-w-[240px] text-left px-3.5 py-2.5 rounded-xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-[#161311] bg-[#161311] text-[#F8F5EF]'
+                          : 'border-[#E6DFD3] bg-[#FCFAF6] hover:border-[#161311] text-[#161311]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold truncate">{seller.storeName}</span>
+                        {seller.score && seller.score.totalReviews > 0 && (
+                          <span className={`font-mono text-[10px] ${isSelected ? 'text-[#D4AF6A]' : 'text-[#665E55]'}`}>
+                            ★ {seller.score.averageRating.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                      <p className={`text-[11px] mt-0.5 truncate ${isSelected ? 'text-[#C8BFB3]' : 'text-[#665E55]'}`}>
+                        {[seller.areaName, seller.city].filter(Boolean).join(', ') || 'Verified Partner'}
+                        {typeof seller.distanceKm === 'number' && seller.distanceKm >= 0
+                          ? ` · ${seller.distanceKm.toFixed(1)} km`
+                          : ''}
+                      </p>
+                      <p className={`font-mono text-[10px] mt-1 ${isSelected ? 'text-emerald-300' : 'text-[#047857]'}`}>
+                        {seller.itemCount} {seller.itemCount === 1 ? 'listing' : 'listings'}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
             )}
-
-            {showVerticalGeoMap && (() => {
-              const targetCategory =
-                storefrontSection === 'groceries'
-                  ? GROCERIES_CATEGORY
-                  : storefrontSection === 'food'
-                    ? FOOD_CATEGORY
-                    : PHARMACY_CATEGORY;
-              const sectionSellerIds = new Set(sectionProducts.map((p) => p.sellerId));
-              const matchedSellers = onlineSellers.filter(
-                (v) =>
-                  (v.categories.includes(targetCategory) || sectionSellerIds.has(v.vendorId)) &&
-                  (Math.abs(v.lat) > 0.001 || Math.abs(v.lng) > 0.001) &&
-                  (!buyerGeo.hasCoords ||
-                    haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng) <= nearbyRadiusKm)
-              );
-              const fallbackMarkers = matchedSellers;
-              return (
-                <GeoapifyMap
-                  centerLat={buyerGeo.lat}
-                  centerLng={buyerGeo.lng}
-                  hasBuyerCoords={buyerGeo.hasCoords}
-                  buyerLabel={buyerGeo.label}
-                  selectedMarkerId={selectedMapSellerId}
-                  heightClassName="h-[260px] sm:h-[310px]"
-                  markers={fallbackMarkers.map((v) => ({
-                    id: v.vendorId,
-                    label: v.businessName,
-                    subtitle: `${v.areaName || v.city}`,
-                    lat: v.lat,
-                    lng: v.lng,
-                    distanceKm: buyerGeo.hasCoords
-                      ? haversineKm(buyerGeo.lat, buyerGeo.lng, v.lat, v.lng)
-                      : undefined,
-                    accentColor:
-                      storefrontSection === 'groceries'
-                        ? '#047857'
-                        : storefrontSection === 'food'
-                          ? '#EA580C'
-                          : '#9E1B32',
-                  }))}
-                  onSelectMarker={(m) => {
-                    setSelectedMapSellerId(m.id);
-                    setSelectedSellerFilterId((prev) => (prev === m.id ? null : m.id));
-                    scrollToCatalog();
-                  }}
-                />
-              );
-            })()}
           </div>
         </section>
       )}
 
-      {/* Section 3C: Separate Seller / Store Search Directory Scoped to Current Vertical */}
-      <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        <div className="bg-white border border-[#E7E3DC] rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
-                {storefrontSection === 'groceries'
-                  ? 'Kirana Stores Directory (KRN-)'
-                  : storefrontSection === 'food'
-                    ? 'Restaurants & Cloud Kitchens (FOD-)'
-                    : storefrontSection === 'pharmacy'
-                      ? 'Verified Pharmacies Directory (MED-)'
-                      : 'Marketplace Sellers Directory (MKT-)'}
-              </p>
-              <h3 className="text-base sm:text-lg font-semibold text-[#171514]">
-                {storefrontSection === 'groceries'
-                  ? 'Search Nearby Kirana Stores (20 km Radius Only)'
-                  : storefrontSection === 'food'
-                    ? 'Search Restaurants & Food Partners (20 km Radius Only)'
-                    : storefrontSection === 'pharmacy'
-                      ? 'Search Pharmacies & Medical Stores (20 km Radius Only)'
-                      : 'Search Marketplace Sellers'}
-              </h3>
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:w-64">
-                <Search className="w-4 h-4 text-[#8A8178] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={sellerSearchQuery}
-                  onChange={(e) => setSellerSearchQuery(e.target.value)}
-                  placeholder={
-                    storefrontSection === 'groceries'
-                      ? 'Search kirana store or city...'
-                      : storefrontSection === 'food'
-                        ? 'Search restaurant or area...'
-                        : storefrontSection === 'pharmacy'
-                          ? 'Search pharmacy or city...'
-                          : 'Search seller or city...'
-                  }
-                  className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-[#FAF9F7] border border-[#DCD5CA] rounded-xl focus:border-[#171514] focus:outline-none"
-                />
-              </div>
-              {selectedSellerFilterId && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedSellerFilterId(null)}
-                  className="min-h-[38px] px-3 bg-[#171514] text-white text-xs font-medium rounded-xl whitespace-nowrap cursor-pointer"
-                >
-                  All Sellers
-                </button>
-              )}
-            </div>
-          </div>
-
-          {sectionSellers.length === 0 ? (
-            <p className="text-xs text-[#6A625A]">
-              No sellers match "{sellerSearchQuery}" in this vertical.
-            </p>
-          ) : (
-            <div className="flex gap-2.5 overflow-x-auto pb-1">
-              {sectionSellers.map((seller) => {
-                const isSelected = selectedSellerFilterId === seller.sellerId;
-                return (
-                  <button
-                    key={seller.sellerId}
-                    type="button"
-                    onClick={() =>
-                      setSelectedSellerFilterId((prev) =>
-                        prev === seller.sellerId ? null : seller.sellerId
-                      )
-                    }
-                    className={`shrink-0 min-w-[172px] sm:min-w-[200px] max-w-[236px] text-left p-3 rounded-xl border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-[#171514] bg-[#171514] text-white shadow-xs'
-                        : 'border-[#E7E3DC] bg-[#FAF9F7] hover:border-[#171514] text-[#171514]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold truncate">{seller.storeName}</span>
-                      {seller.score && seller.score.totalReviews > 0 && (
-                        <span
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                            isSelected ? 'bg-white/20 text-white' : 'bg-white border border-[#E7E3DC]'
-                          }`}
-                        >
-                          ★ {seller.score.averageRating.toFixed(1)}
-                        </span>
-                      )}
-                    </div>
-                    <p
-                      className={`text-[11px] mt-1 truncate ${
-                        isSelected ? 'text-white/80' : 'text-[#6A625A]'
-                      }`}
-                    >
-                      {[seller.areaName, seller.city].filter(Boolean).join(', ') || 'Verified Partner'}
-                      {typeof seller.distanceKm === 'number' && seller.distanceKm >= 0
-                        ? ` · ${seller.distanceKm.toFixed(1)} km`
-                        : ''}
-                    </p>
-                    <p
-                      className={`text-[10px] font-mono mt-1 ${
-                        isSelected ? 'text-[#E8D5B0]' : 'text-[#047857]'
-                      }`}
-                    >
-                      {seller.itemCount} {seller.itemCount === 1 ? 'listing' : 'listings'}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
       {/* Section 4: Live Database Inventory Grid */}
       <section
         id="dzone-catalog"
-        className="scroll-mt-16 max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-9 lg:py-11"
+        className="scroll-mt-20 max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-11 lg:py-14"
       >
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-6 sm:mb-8 pb-5 border-b border-[#E7E3DC]">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-6 sm:mb-8 pb-5 border-b border-[#E0D8CC]">
           <div className="flex items-start gap-3.5">
             {activeDepartmentMeta && (
-              <div className="relative w-12 h-12 shrink-0 rounded-xl bg-white border border-[#E7E3DC] p-1.5 shadow-xs overflow-hidden flex items-center justify-center">
+              <div className="relative w-12 h-12 shrink-0 rounded-xl bg-white border border-[#E0D8CC] p-1.5 shadow-xs overflow-hidden flex items-center justify-center">
                 <span
                   className={`w-full h-full rounded-lg flex items-center justify-center bg-gradient-to-br ${activeDepartmentMeta.orbGradient} text-white`}
                 >
@@ -2210,23 +2360,23 @@ export function BuyerStorefront({
               </div>
             )}
             <div>
-              <p className="text-xs font-medium text-[#6A625A] mb-1">
+              <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#665E55] mb-1">
                 {isGlobalSearchActive
-                  ? `${effectiveDeliveryTab === 'quick' ? 'Quick Delivery' : 'Normal Delivery'} · ${filteredProducts.length} matching in-stock items`
-                  : `${effectiveDeliveryTab === 'quick' ? 'Quick Delivery' : 'Normal Delivery'} · ${filteredProducts.length} live stocked item${filteredProducts.length === 1 ? '' : 's'}`}
+                  ? `${effectiveDeliveryTab === 'quick' ? 'Quick Dispatch' : 'Standard Shipping'} · ${filteredProducts.length} matches`
+                  : `${effectiveDeliveryTab === 'quick' ? 'Quick Dispatch' : 'Standard Shipping'} · ${filteredProducts.length} live item${filteredProducts.length === 1 ? '' : 's'}`}
               </p>
-              <h2 className="text-2xl sm:text-3xl font-semibold text-[#171514]">
+              <h2 className="font-editorial text-3xl sm:text-[2.15rem] font-semibold text-[#161311] leading-tight">
                 {isGlobalSearchActive
-                  ? `Results for "${searchQuery.trim()}"`
+                  ? `Results for “${searchQuery.trim()}”`
                   : storefrontSection === 'groceries'
-                    ? 'Groceries & Kirana — Same-Day (15–45 Mins)'
+                    ? 'Groceries & Kirana Pantry'
                     : storefrontSection === 'pharmacy'
-                      ? 'Health & Pharmacy — Same-Day (1–2 Hrs)'
+                      ? 'Health & Apothecary Essentials'
                       : storefrontSection === 'food'
-                        ? 'Food & Dining — Same-Day (20–45 Mins)'
+                        ? 'Fresh Kitchens & Dining'
                         : activeDepartmentMeta
-                          ? `${activeDepartmentMeta.shortTitle} — ${activeDepartmentMeta.deliveryNote}`
-                          : 'Marketplace — Standard Delivery (2–7 Days)'}
+                          ? activeDepartmentMeta.shortTitle
+                          : 'The Live Catalog'}
               </h2>
             </div>
           </div>
@@ -2236,7 +2386,7 @@ export function BuyerStorefront({
               aria-label="Sort products"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortKey)}
-              className="min-h-[44px] px-3 py-2 text-xs sm:text-sm bg-white border border-[#DCD5CA] text-[#171514] focus:border-[#171514] focus:outline-none cursor-pointer"
+              className="min-h-[42px] px-3.5 py-2 text-xs sm:text-sm rounded-full bg-white border border-[#DCD3C6] text-[#161311] focus:border-[#161311] focus:outline-none cursor-pointer"
             >
               <option value="featured">Sort: Nearest / Latest</option>
               <option value="popular">Sort: Best Sellers</option>
@@ -2246,17 +2396,59 @@ export function BuyerStorefront({
               <option value="price-desc">Price: High to Low</option>
             </select>
 
+            {storefrontSection === 'marketplace' && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                onClick={() => openTrialRoomWithProduct(null)}
+                className="gloss-btn min-h-[42px] rounded-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm bg-[#161311] text-[#F8F5EF] hover:bg-[#9E1B32] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-[#D4AF6A] shrink-0" />
+                <span className="font-semibold">Trial Room</span>
+              </motion.button>
+            )}
+
             <motion.button
               type="button"
               whileTap={{ scale: 0.97 }}
               onClick={onOpenWishlist}
-              className="gloss-btn min-h-[44px] inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm bg-white border border-[#DCD5CA] text-[#171514] hover:border-[#171514] whitespace-nowrap shrink-0 cursor-pointer"
+              className="gloss-btn min-h-[42px] rounded-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm bg-white border border-[#DCD3C6] text-[#161311] hover:border-[#161311] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Heart className="w-4 h-4 text-[#9E1B32] shrink-0" />
-              <span className="tabular-nums">Wishlist ({wishlist.length})</span>
+              <span className="tabular-nums font-medium">Wishlist ({wishlist.length})</span>
             </motion.button>
           </div>
         </div>
+
+        {/* Atelier Virtual Trial Room Feature Banner (shown prominently in Marketplace & Clothing section) */}
+        {storefrontSection === 'marketplace' && (activeCategory === 'Apparel & Fashion' || activeCategory === 'All') && (
+          <div className="mb-6 rounded-2xl bg-[#161311] text-[#F8F5EF] border border-[#2C2521] p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5 min-w-0">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#D4AF6A] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Atelier Virtual Trial Room · Clothing</span>
+              </p>
+              <h3 className="font-editorial text-2xl sm:text-[1.85rem] font-semibold leading-tight">
+                Upload your photo &amp; try shirts with pants before you buy.
+              </h3>
+              <p className="text-xs sm:text-sm text-[#B8AEA2] leading-relaxed max-w-2xl">
+                Swap tops &amp; bottoms live on your photo, tuck in or untuck, drag to align, and get an
+                instant 10-point color harmony rating with smarter pairing suggestions.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => openTrialRoomWithProduct(null)}
+                className="gloss-btn min-h-[44px] px-5 rounded-full bg-[#9E1B32] hover:bg-[#B8223D] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <Shirt className="w-4 h-4" />
+                <span>Open Trial Room</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Delivery Pincode & Configured Region Availability Bar (Visible Before Opening Any Product) */}
         {(() => {
@@ -2760,6 +2952,21 @@ export function BuyerStorefront({
                               {discount}% OFF
                             </span>
                           )}
+
+                          {isApparelProduct(product) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openTrialRoomWithProduct(product);
+                              }}
+                              className="absolute bottom-1.5 right-1.5 z-10 px-2 py-1 rounded-full bg-[#161311]/88 hover:bg-[#9E1B32] backdrop-blur-md text-[#F8F5EF] text-[9.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Try this garment in the Virtual Trial Room"
+                            >
+                              <Sparkles className="w-2.5 h-2.5 text-[#D4AF6A]" />
+                              <span>Try On</span>
+                            </button>
+                          )}
                         </div>
 
                         <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between">
@@ -2954,6 +3161,36 @@ export function BuyerStorefront({
                               )}
                             </div>
 
+                            {(() => {
+                              const cmp = compareInternalProductWithPartners(product, affiliateCatalog);
+                              const amz = cmp.quotes.find((q) => q.store === 'amazon');
+                              const fk = cmp.quotes.find((q) => q.store === 'flipkart');
+                              return (
+                                <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono">
+                                  <a
+                                    href={cmp.amazonUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer sponsored"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="px-1.5 py-0.5 rounded bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] hover:border-[#B45309] truncate"
+                                    title="Compare & open on Amazon"
+                                  >
+                                    Amz{amz ? ` ${formatINR(amz.price)}` : ' ↗'}
+                                  </a>
+                                  <a
+                                    href={cmp.flipkartUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer sponsored"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1E40AF] border border-[#BFDBFE] hover:border-[#1D4ED8] truncate"
+                                    title="Compare & open on Flipkart"
+                                  >
+                                    Fk{fk ? ` ${formatINR(fk.price)}` : ' ↗'}
+                                  </a>
+                                </div>
+                              );
+                            })()}
+
                             {/* Interactive Action Row: Compact -/+ Stepper OR Add + Buy */}
                             <div className="flex items-center gap-1">
                               {cartMatch && onUpdateCartQuantity ? (
@@ -3121,169 +3358,108 @@ export function BuyerStorefront({
         )}
       </section>
 
-      {/* Section 5: D-Zone Promise */}
-      <section className="border-t border-[#E7E3DC] bg-white">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14 grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-10">
-          {[
-            {
-              num: '01. Dedicated Storefronts',
-              title: 'Separated Marketplace, Kirana & Pharmacy',
-              copy: 'Browse Marketplace departments, Groceries & Kirana, and Health & Pharmacy as dedicated screens right from the top bar.',
-            },
-            {
-              num: '02. Live SQL Inventory',
-              title: '100% database-verified stock only',
-              copy: 'Every item shown is stocked live in the SQL database by verified sellers — zero dummy listings or simulated placeholders.',
-            },
-            {
-              num: '03. Instant & Express Delivery',
-              title: 'Animated live tracking & OTP dispatch',
-              copy: 'Follow every order from seller packing and rider pickup to doorstep delivery across web and mobile.',
-            },
-          ].map((block, idx) => (
-            <motion.div
-              key={block.num}
-              initial={{ opacity: 0, y: 14 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-40px' }}
-              transition={{ duration: 0.34, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <p className="text-xs font-medium text-[#9E1B32] mb-2">{block.num}</p>
-              <h3 className="font-editorial text-2xl font-semibold text-[#171514] mb-2">
-                {block.title}
-              </h3>
-              <p className="text-sm text-[#57524C] leading-relaxed">{block.copy}</p>
-            </motion.div>
-          ))}
-        </div>
-      </section>
+      {/* Amazon & Flipkart Affiliate Showcase + 3-Way Price Comparison */}
+      <PriceCompareSection
+        affiliateCatalog={affiliateCatalog}
+        internalProducts={products}
+        storefrontSection={storefrontSection}
+        activeCategory={activeCategory}
+        searchQuery={searchQuery}
+        onSelectInternalProduct={onSelectProduct}
+        onTryOnProduct={(prod) => openTrialRoomWithProduct(prod)}
+      />
 
-      {/* Section 6: Customer Feedback */}
-      <section className="border-t border-[#E7E3DC] bg-[#FAF9F7]">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
-          <div className="bg-white border border-[#E7E3DC] p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-5">
-              <p className="text-xs font-medium text-[#9E1B32]">Improve D-Zone</p>
-              <h3 className="font-editorial text-2xl font-semibold text-[#171514] mt-1">
-                Share a Product Request or Feedback
-              </h3>
-              <p className="text-xs sm:text-sm text-[#57524C] mt-1.5 leading-relaxed">
-                Looking for an item to be stocked in Groceries, Pharmacy, or Marketplace? Let our
-                sellers know directly.
-              </p>
-            </div>
-
-            <form
-              onSubmit={(e) => void handleSubmitCustomerSignal(e)}
-              className="lg:col-span-7 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex border border-[#DCD5CA] bg-[#FAF9F7] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setFeedbackKind('suggestion')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      feedbackKind === 'suggestion'
-                        ? 'bg-[#171514] text-white'
-                        : 'text-[#4A453F] hover:text-[#171514]'
-                    }`}
-                  >
-                    Request Item
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFeedbackKind('feedback')}
-                    className={`px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      feedbackKind === 'feedback'
-                        ? 'bg-[#171514] text-white'
-                        : 'text-[#4A453F] hover:text-[#171514]'
-                    }`}
-                  >
-                    Experience Feedback
-                  </button>
+      {/* Section 5: Architectural Editorial Promise Ledger */}
+      <section className="border-t border-[#E0D8CC] bg-white">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
+          <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E8E1D6]">
+            {[
+              {
+                num: '01',
+                eyebrow: 'Four Curated Worlds',
+                title: 'Marketplace, Kirana, Pharmacy & Dining',
+                copy: 'Each world keeps its own pace, curated aisles, and local dispatch rules — unified under one calm editorial masthead.',
+              },
+              {
+                num: '02',
+                eyebrow: 'Verified Stock Ledger',
+                title: 'Real inventory from live sellers only',
+                copy: 'Every listing shown comes straight from live SQL inventory managed by KYC-verified neighborhood shops and national partners.',
+              },
+              {
+                num: '03',
+                eyebrow: 'Dual-Speed Fulfillment',
+                title: 'Hyperlocal radar & express OTP dispatch',
+                copy: 'Choose Quick local drop for nearby stock or Standard nationwide delivery, with animated live tracking from pack to door.',
+              },
+            ].map((block, idx) => (
+              <motion.div
+                key={block.num}
+                initial={{ opacity: 0, y: 14 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 0.36, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
+                className="py-7 md:py-2 md:px-8 first:pt-0 first:md:pl-0 last:pb-0 last:md:pr-0 space-y-2.5"
+              >
+                <div className="flex items-baseline gap-3">
+                  <span className="font-editorial text-4xl sm:text-5xl font-medium text-[#D4AF6A] leading-none">
+                    {block.num}
+                  </span>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E1B32]">
+                    {block.eyebrow}
+                  </span>
                 </div>
-
-                {feedbackKind === 'feedback' && (
-                  <div className="flex items-center gap-1 text-xs text-[#4A453F]">
-                    <span>Rating:</span>
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setFeedbackRating(n)}
-                        className={`w-7 h-7 border text-xs font-mono tabular-nums cursor-pointer ${
-                          feedbackRating === n
-                            ? 'bg-[#9E1B32] text-white border-[#9E1B32]'
-                            : 'bg-white text-[#4A453F] border-[#DCD5CA]'
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={400}
-                  value={feedbackText}
-                  onChange={(e) => setFeedbackText(e.target.value)}
-                  placeholder="Request a product or share feedback..."
-                  className="flex-1 min-h-[42px] px-3.5 border border-[#DCD5CA] text-sm text-[#171514] focus:outline-none focus:border-[#171514]"
-                />
-                <button
-                  type="submit"
-                  disabled={submittingFeedback || feedbackText.trim().length < 3}
-                  className="gloss-btn min-h-[42px] px-5 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
-                >
-                  {submittingFeedback ? 'Sending...' : 'Submit'}
-                </button>
-              </div>
-
-              {feedbackSent && (
-                <p className="text-xs text-emerald-700 font-medium">
-                  Thank you! Your input has been saved to the database.
-                </p>
-              )}
-            </form>
+                <h3 className="font-editorial text-2xl font-semibold text-[#161311] leading-snug">
+                  {block.title}
+                </h3>
+                <p className="text-sm text-[#5C544B] leading-relaxed">{block.copy}</p>
+              </motion.div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Personalized Recommendations Rail (matching mobile app) */}
+      {/* Personalized Recommendations Gallery */}
       {recommendedProducts.length > 0 && (
-        <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8 border-t border-[#E7E3DC]">
-          <div className="mb-4">
-            <h2 className="text-lg sm:text-xl font-semibold text-[#171514]">
-              Recommended for You
-            </h2>
+        <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14 border-t border-[#E0D8CC]">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E1B32]">
+                Picked For You
+              </p>
+              <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#161311] mt-0.5">
+                Curated Recommendations
+              </h2>
+            </div>
             {recommendedReason && (
-              <p className="text-xs text-[#6A625A] mt-0.5">{recommendedReason}</p>
+              <p className="text-xs text-[#665E55]">{recommendedReason}</p>
             )}
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
             {recommendedProducts.map((rec) => (
               <button
                 key={rec.productId}
                 type="button"
                 onClick={() => onSelectProduct(rec)}
-                className="w-40 sm:w-44 shrink-0 text-left bg-white border border-[#E7E3DC] hover:border-[#171514] transition-colors cursor-pointer"
+                className="group w-44 sm:w-52 shrink-0 text-left bg-white border border-[#E0D8CC] rounded-2xl overflow-hidden hover:border-[#161311] transition-all cursor-pointer"
               >
-                <div className="aspect-square bg-[#F4F0EA] overflow-hidden">
+                <div className="aspect-[4/3] bg-[#F2ECE3] overflow-hidden">
                   <SmartImage
                     src={rec.imageUrl}
                     alt={rec.title}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 </div>
-                <div className="p-2.5 space-y-0.5">
-                  <p className="text-xs font-semibold text-[#171514] line-clamp-1">{rec.title}</p>
-                  <p className="text-[11px] text-[#6A625A] line-clamp-1">{rec.brand || rec.category}</p>
-                  <p className="text-xs font-mono font-semibold text-[#171514]">{formatINR(rec.price)}</p>
+                <div className="p-3.5 space-y-1">
+                  <p className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#665E55] line-clamp-1">
+                    {rec.brand || rec.category}
+                  </p>
+                  <p className="text-xs sm:text-[13px] font-semibold text-[#161311] line-clamp-1">
+                    {rec.title}
+                  </p>
+                  <p className="text-xs font-mono font-bold text-[#161311] pt-0.5">
+                    {formatINR(rec.price)}
+                  </p>
                 </div>
               </button>
             ))}
@@ -3291,21 +3467,109 @@ export function BuyerStorefront({
         </section>
       )}
 
-      <footer className="border-t border-[#E7E3DC] bg-[#FAF9F7]">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#6A625A]">
-          <span className="font-editorial text-lg font-semibold tracking-[0.1em] text-[#171514]">
-            D-ZONE
-          </span>
-          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
-            <span>Marketplace</span>
-            <span>Groceries &amp; Kirana</span>
-            <span>Health &amp; Pharmacy</span>
-            <span>Food &amp; Dining</span>
-            <span>UPI &amp; Cash on Delivery</span>
-            <span>© {new Date().getFullYear()} D-Zone</span>
+      {/* Section 6: Obsidian Editorial Request & Feedback Band */}
+      <section className="bg-[#1F1A17] text-[#F8F5EF] border-t border-[#E0D8CC]/15">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-5 space-y-2">
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#D4AF6A]">
+              Shape The Catalog
+            </p>
+            <h3 className="font-editorial text-3xl font-semibold text-[#F8F5EF] leading-tight">
+              Request an item or share your note.
+            </h3>
+            <p className="text-xs sm:text-sm text-[#B8AEA2] leading-relaxed">
+              Looking for something specific in Kirana, Pharmacy, Dining, or Marketplace? Send a
+              direct note to our seller desk.
+            </p>
           </div>
+
+          <form
+            onSubmit={(e) => void handleSubmitCustomerSignal(e)}
+            className="lg:col-span-7 space-y-3.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="inline-flex rounded-full border border-white/15 bg-white/6 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setFeedbackKind('suggestion')}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    feedbackKind === 'suggestion'
+                      ? 'bg-[#F8F5EF] text-[#161311]'
+                      : 'text-[#C8BFB3] hover:text-white'
+                  }`}
+                >
+                  Request Item
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedbackKind('feedback')}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    feedbackKind === 'feedback'
+                      ? 'bg-[#F8F5EF] text-[#161311]'
+                      : 'text-[#C8BFB3] hover:text-white'
+                  }`}
+                >
+                  Experience Feedback
+                </button>
+              </div>
+
+              {feedbackKind === 'feedback' && (
+                <div className="flex items-center gap-1.5 text-xs text-[#C8BFB3]">
+                  <span>Rating</span>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setFeedbackRating(n)}
+                      className={`w-7 h-7 rounded-full border text-xs font-mono tabular-nums cursor-pointer transition-colors ${
+                        feedbackRating === n
+                          ? 'bg-[#D4AF6A] text-[#161311] border-[#D4AF6A] font-bold'
+                          : 'bg-transparent text-[#C8BFB3] border-white/20 hover:border-white/50'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                required
+                minLength={3}
+                maxLength={400}
+                value={feedbackText}
+                onChange={(e) => setFeedbackText(e.target.value)}
+                placeholder="Tell us what you'd like stocked or improved..."
+                className="flex-1 min-h-[46px] px-4 rounded-full bg-white/8 border border-white/18 text-sm text-[#F8F5EF] placeholder:text-[#9E9488] focus:outline-none focus:border-[#D4AF6A]"
+              />
+              <button
+                type="submit"
+                disabled={submittingFeedback || feedbackText.trim().length < 3}
+                className="gloss-btn min-h-[46px] px-6 rounded-full bg-[#9E1B32] hover:bg-[#B8223D] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
+              >
+                {submittingFeedback ? 'Sending...' : 'Send Note'}
+              </button>
+            </div>
+
+            {feedbackSent && (
+              <p className="text-xs text-emerald-300 font-medium">
+                Thank you! Your note has been recorded.
+              </p>
+            )}
+          </form>
         </div>
-      </footer>
+      </section>
+      <VirtualTrialRoomModal
+        open={trialRoomOpen}
+        apparelProducts={apparelProducts}
+        initialTop={trialInitialTop}
+        initialBottom={trialInitialBottom}
+        onClose={() => setTrialRoomOpen(false)}
+        onQuickAdd={onQuickAdd}
+      />
     </main>
   );
 }

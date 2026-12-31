@@ -184,7 +184,7 @@ export const RoleSidebarLayout: React.FC<RoleSidebarLayoutProps> = ({
   );
 
   return (
-    <div className="min-h-[calc(100dvh-4rem)] flex bg-[#FAF9F7]">
+    <div className="min-h-[calc(100dvh-4rem)] flex bg-[#F8F5EF]">
       {/* Animated Left Navigation Pane Drawer (opens when three-lines menu button is clicked) */}
       <AnimatePresence>
         {mobileOpen && (

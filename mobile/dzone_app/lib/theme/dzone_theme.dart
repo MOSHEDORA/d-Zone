@@ -31,16 +31,19 @@ class SectionPalette {
 }
 
 class DZoneTheme {
-  static const Color cream = Color(0xFFFAF9F7);
-  static const Color ink = Color(0xFF171514);
-  static const Color muted = Color(0xFF6A625A);
-  static const Color border = Color(0xFFE7E3DC);
+  static const Color cream = Color(0xFFF8F5EF);
+  static const Color paper = Color(0xFFF8F5EF);
+  static const Color sand = Color(0xFFEFEAE0);
+  static const Color ink = Color(0xFF161311);
+  static const Color muted = Color(0xFF665E55);
+  static const Color border = Color(0xFFE0D8CC);
   static const Color crimson = Color(0xFF9E1B32);
   static const Color gold = Color(0xFFD4AF6A);
+  static const Color brass = Color(0xFFA8824A);
   static const Color emerald = Color(0xFF047857);
   static const Color sapphire = Color(0xFF1D4ED8);
   static const Color orange = Color(0xFFC2410C);
-  static const Color topBarDark = Color(0xFF241016);
+  static const Color topBarDark = Color(0xFF161311);
 
   static const SectionPalette marketplacePalette = SectionPalette(
     topBarBg: Color(0xFF241016),

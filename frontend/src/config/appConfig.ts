@@ -62,4 +62,11 @@ export const appConfig = {
   commerce: {
     platformFeeRate: readViteNumber(import.meta.env.VITE_PLATFORM_FEE_RATE, 0.08, 0, 0.5),
   },
+  affiliate: {
+    enabled: readViteEnv(import.meta.env.VITE_AFFILIATE_ENABLED, 'true') !== 'false',
+    amazonTag: readViteEnv(import.meta.env.VITE_AMAZON_AFFILIATE_TAG, 'dzone-21'),
+    flipkartId: readViteEnv(import.meta.env.VITE_FLIPKART_AFFILIATE_ID, 'dzonein'),
+    amazonDomain: 'https://www.amazon.in',
+    flipkartDomain: 'https://www.flipkart.com',
+  },
 } as const;

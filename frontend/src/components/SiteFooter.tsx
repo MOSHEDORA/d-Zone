@@ -28,58 +28,64 @@ export function SiteFooter({
   onOpenSupport,
 }: SiteFooterProps) {
   return (
-    <footer className="mt-16 border-t border-[#E7E3DC] bg-white">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-[#EFECE6]">
-          <div className="space-y-2.5">
-            <p className="text-lg font-editorial font-semibold tracking-tight text-[#171514]">
-              D-Zone
-            </p>
-            <p className="text-xs text-[#6A625A] leading-relaxed">
-              Multi-category marketplace, doorstep home services, verified delivery partners, and
-              assisted medicine &amp; kirana fulfillment across India.
+    <footer className="bg-[#161311] text-[#F8F5EF] border-t border-white/10">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-10 border-b border-white/12">
+          <div className="md:col-span-4 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" transform="rotate(45 12 12)" stroke="#F8F5EF" strokeWidth="1.5" />
+                <rect x="8.5" y="8.5" width="7" height="7" transform="rotate(45 12 12)" fill="#D4AF6A" />
+              </svg>
+              <p className="text-2xl font-editorial font-semibold tracking-[0.06em] text-[#F8F5EF]">
+                D-Zone
+              </p>
+            </div>
+            <p className="text-xs sm:text-sm text-[#B8AEA2] leading-relaxed max-w-sm">
+              Editorial multi-world marketplace, doorstep home services, verified local partners,
+              and assisted medicine &amp; kirana fulfillment across India.
             </p>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6A625A]">
+          <div className="md:col-span-3 space-y-3">
+            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[#D4AF6A]">
               Partner Workspaces
             </p>
-            <div className="flex flex-col items-start gap-2 pt-1">
+            <div className="flex flex-col items-start gap-2.5 pt-0.5">
               <button
                 type="button"
                 onClick={() => onRequestPortal('seller')}
-                className="inline-flex items-center gap-2 text-xs font-medium text-[#171514] hover:text-[#9E1B32] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 text-xs font-medium text-[#EFEAE0] hover:text-[#D4AF6A] transition-colors cursor-pointer"
               >
-                <Store className="w-3.5 h-3.5 text-[#9E1B32]" />
+                <Store className="w-3.5 h-3.5 text-[#D4AF6A]" />
                 <span>Seller Store Hub (Gov ID KYC)</span>
               </button>
               <button
                 type="button"
                 onClick={() => onRequestPortal('service_supplier')}
-                className="inline-flex items-center gap-2 text-xs font-medium text-[#171514] hover:text-[#9E1B32] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 text-xs font-medium text-[#EFEAE0] hover:text-[#D4AF6A] transition-colors cursor-pointer"
               >
-                <Bike className="w-3.5 h-3.5 text-[#9E1B32]" />
-                <span>Service Supplier &amp; Delivery Boy Hub</span>
+                <Bike className="w-3.5 h-3.5 text-[#D4AF6A]" />
+                <span>Service Supplier &amp; Delivery Hub</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenSupport}
-                className="text-xs font-medium text-[#57524C] hover:text-[#171514] transition-colors cursor-pointer"
+                className="text-xs font-medium text-[#B8AEA2] hover:text-white transition-colors cursor-pointer"
               >
                 Customer Support &amp; SLA Desk
               </button>
             </div>
           </div>
 
-          <div className="md:col-span-2 space-y-2.5">
+          <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-2">
-              <Lock className="w-3.5 h-3.5 text-[#9E1B32]" />
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#9E1B32]">
+              <Lock className="w-3.5 h-3.5 text-[#D4AF6A]" />
+              <p className="font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[#D4AF6A]">
                 Restricted Internal &amp; Staff Access
               </p>
             </div>
-            <p className="text-xs text-[#6A625A] leading-relaxed">
+            <p className="text-xs text-[#B8AEA2] leading-relaxed">
               Authorized D-Zone personnel can open the Admin Console or Employee Portal below.
               Customers and unauthorized accounts are blocked automatically.
             </p>
@@ -87,12 +93,12 @@ export function SiteFooter({
               <button
                 type="button"
                 onClick={() => onRequestPortal('admin')}
-                className="min-h-[38px] inline-flex items-center gap-2 px-3.5 border border-[#171514] bg-[#171514] hover:bg-[#9E1B32] hover:border-[#9E1B32] text-white text-xs font-medium transition-colors cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-full border border-[#F8F5EF]/25 bg-[#9E1B32] hover:bg-[#B8223D] text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Admin Console</span>
                 {isAdmin && (
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-white/80">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-white/85">
                     · Authorized
                   </span>
                 )}
@@ -100,12 +106,12 @@ export function SiteFooter({
               <button
                 type="button"
                 onClick={() => onRequestPortal('employee')}
-                className="min-h-[38px] inline-flex items-center gap-2 px-3.5 border border-[#DCD5CA] bg-[#FAF9F7] hover:border-[#171514] text-[#171514] text-xs font-medium transition-colors cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-full border border-white/25 bg-white/8 hover:bg-white/15 text-[#F8F5EF] text-xs font-semibold transition-colors cursor-pointer"
               >
-                <Briefcase className="w-3.5 h-3.5 text-[#9E1B32]" />
+                <Briefcase className="w-3.5 h-3.5 text-[#D4AF6A]" />
                 <span>Employee Portal</span>
                 {isEmployee && (
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-700">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-300">
                     · Authorized
                   </span>
                 )}
@@ -114,12 +120,12 @@ export function SiteFooter({
           </div>
         </div>
 
-        <div className="pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#6A625A]">
-          <p>© {new Date().getFullYear()} D-Zone Commerce &amp; Services. Government ID verified partners.</p>
+        <div className="pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#9E9488]">
+          <p>© {new Date().getFullYear()} D-Zone Commerce &amp; Services · Verified Local Partners</p>
           <p className="font-mono">
             {firebaseUser?.email
               ? `Signed in: ${firebaseUser.email}`
-              : 'Guest Session · Sign in to access partner or staff workspaces'}
+              : 'Guest Session · Sign in to unlock partner or staff portals'}
           </p>
         </div>
       </div>
