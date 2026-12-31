@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,9 +34,21 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   bool _editingLocation = false;
   final TextEditingController _locCtrl = TextEditingController();
+  Timer? _heroTimer;
+  int _heroSlideIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _heroTimer = Timer.periodic(const Duration(milliseconds: 4500), (_) {
+      if (!mounted) return;
+      setState(() => _heroSlideIndex++);
+    });
+  }
 
   @override
   void dispose() {
+    _heroTimer?.cancel();
     _searchCtrl.dispose();
     _locCtrl.dispose();
     super.dispose();
@@ -291,61 +304,287 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
 
                       const SizedBox(height: 12),
 
-                      // Row 4: Art-Directed World Hero Photography Card
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(18),
-                        child: AspectRatio(
-                          aspectRatio: 16 / 9,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              Image.asset(heroAsset, fit: BoxFit.cover),
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Colors.transparent,
-                                      DZoneTheme.ink.withValues(alpha: 0.72),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                left: 14,
-                                right: 14,
-                                bottom: 12,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                      // Row 4: Latest & Best-Offer Product Spotlight Banner Carousel
+                      Builder(
+                        builder: (context) {
+                          bool isExt(Product p) =>
+                              p.sellerId == '__affiliate_partner__' || p.sellerId == '__online_brand_catalog__';
+                          final own = s.sectionProducts
+                              .where((p) => !isExt(p) && (p.imageUrl.isNotEmpty || p.imageUrls.isNotEmpty))
+                              .toList();
+                          final slides = <({
+                            String badge,
+                            Color badgeColor,
+                            String eyebrow,
+                            String title,
+                            String imageUrl,
+                            double price,
+                            double mrp,
+                            int disc,
+                            Product? product,
+                            String? affiliateUrl,
+                          })>[];
+                          final usedIds = <String>{};
+
+                          final bestOffers = [...own]
+                            ..sort((a, b) => b.discountPercent.compareTo(a.discountPercent));
+                          for (final p in bestOffers.where((p) => p.discountPercent >= 10).take(3)) {
+                            if (usedIds.add(p.productId)) {
+                              slides.add((
+                                badge: 'HOT OFFER · -${p.discountPercent}%',
+                                badgeColor: DZoneTheme.crimson,
+                                eyebrow: '${p.brand.isNotEmpty ? p.brand : 'D-Zone'} · Best Offer',
+                                title: p.title,
+                                imageUrl: p.imageUrls.isNotEmpty ? p.imageUrls.first : p.imageUrl,
+                                price: p.price,
+                                mrp: p.mrp,
+                                disc: p.discountPercent,
+                                product: p,
+                                affiliateUrl: null,
+                              ));
+                            }
+                          }
+                          for (final p in own) {
+                            if (slides.length >= 6) break;
+                            if (usedIds.add(p.productId)) {
+                              slides.add((
+                                badge: p.discountPercent >= 15 ? 'NEW · -${p.discountPercent}% OFF' : 'NEW ARRIVAL',
+                                badgeColor: const Color(0xFFB45309),
+                                eyebrow: '${p.brand.isNotEmpty ? p.brand : 'D-Zone'} · Latest Arrival',
+                                title: p.title,
+                                imageUrl: p.imageUrls.isNotEmpty ? p.imageUrls.first : p.imageUrl,
+                                price: p.price,
+                                mrp: p.mrp,
+                                disc: p.discountPercent,
+                                product: p,
+                                affiliateUrl: null,
+                              ));
+                            }
+                          }
+                          if (slides.length < 6) {
+                            final partnerOffers = [...s.affiliateCatalog]
+                              ..removeWhere((a) => a.imageUrl.isEmpty || a.lowestPartnerPrice <= 0)
+                              ..sort((a, b) => b.discountPercent.compareTo(a.discountPercent));
+                            for (final aff in partnerOffers) {
+                              if (slides.length >= 6) break;
+                              final bestName = aff.lowestPartnerName;
+                              final bestStore = bestName.toLowerCase();
+                              final targetUrl = bestStore.contains('meesho')
+                                  ? aff.meeshoUrlFor(baseUrl: s.api.baseUrl)
+                                  : bestStore.contains('flipkart')
+                                      ? aff.flipkartUrlFor(baseUrl: s.api.baseUrl)
+                                      : aff.amazonUrlFor(baseUrl: s.api.baseUrl);
+                              slides.add((
+                                badge: aff.discountPercent >= 10
+                                    ? 'DEAL · -${aff.discountPercent}% OFF'
+                                    : 'PARTNER DEAL',
+                                badgeColor: bestStore.contains('meesho')
+                                    ? const Color(0xFF9F2089)
+                                    : bestStore.contains('flipkart')
+                                        ? const Color(0xFF1D4ED8)
+                                        : const Color(0xFFB45309),
+                                eyebrow: '${aff.brand} · Best on $bestName',
+                                title: aff.title,
+                                imageUrl: aff.imageUrl,
+                                price: aff.lowestPartnerPrice.toDouble(),
+                                mrp: aff.mrp.toDouble(),
+                                disc: aff.discountPercent,
+                                product: null,
+                                affiliateUrl: targetUrl,
+                              ));
+                            }
+                          }
+
+                          if (slides.isEmpty) {
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: Stack(
+                                  fit: StackFit.expand,
                                   children: [
-                                    Text(
-                                      heroCaption.toUpperCase(),
-                                      style: const TextStyle(
-                                        fontSize: 9.5,
-                                        letterSpacing: 1.2,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFFE8D5B0),
+                                    Image.asset(heroAsset, fit: BoxFit.cover),
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [Colors.transparent, DZoneTheme.ink.withValues(alpha: 0.72)],
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      s.quickCount > 0
-                                          ? '${s.quickCount} instant items ready nearby'
-                                          : '${products.length} curated items in live stock',
-                                      style: const TextStyle(
-                                        fontFamily: 'serif',
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w600,
-                                        color: DZoneTheme.paper,
+                                    Positioned(
+                                      left: 14,
+                                      right: 14,
+                                      bottom: 12,
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            heroCaption.toUpperCase(),
+                                            style: const TextStyle(fontSize: 9.5, letterSpacing: 1.2, fontWeight: FontWeight.w600, color: Color(0xFFE8D5B0)),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            s.quickCount > 0
+                                                ? '${s.quickCount} instant items ready nearby'
+                                                : '${products.length} curated items in live stock',
+                                            style: const TextStyle(fontFamily: 'serif', fontSize: 18, fontWeight: FontWeight.w600, color: DZoneTheme.paper),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
+                            );
+                          }
+
+                          final activeIdx = _heroSlideIndex % slides.length;
+                          final slide = slides[activeIdx];
+                          return GestureDetector(
+                            onTap: () {
+                              if (slide.product != null) {
+                                _openProductSheet(slide.product!, palette);
+                              } else if (slide.affiliateUrl != null) {
+                                launchUrl(Uri.parse(slide.affiliateUrl!), mode: LaunchMode.externalApplication);
+                              }
+                            },
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: AspectRatio(
+                                aspectRatio: 16 / 9,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 450),
+                                      child: DZoneImage(
+                                        key: ValueKey(slide.imageUrl + slide.title),
+                                        imageUrl: slide.imageUrl,
+                                        baseUrl: s.api.baseUrl,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Colors.black.withValues(alpha: 0.12),
+                                            DZoneTheme.ink.withValues(alpha: 0.84),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 10,
+                                      left: 12,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: slide.badgeColor,
+                                          borderRadius: BorderRadius.circular(99),
+                                        ),
+                                        child: Text(
+                                          slide.badge,
+                                          style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: 0.6),
+                                        ),
+                                      ),
+                                    ),
+                                    if (slides.length > 1)
+                                      Positioned(
+                                        top: 8,
+                                        right: 8,
+                                        child: Row(
+                                          children: [
+                                            InkWell(
+                                              onTap: () => setState(() => _heroSlideIndex = (_heroSlideIndex - 1 + slides.length) % slides.length),
+                                              child: Container(
+                                                width: 26,
+                                                height: 26,
+                                                decoration: BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
+                                                child: const Icon(Icons.chevron_left, color: Colors.white, size: 17),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            InkWell(
+                                              onTap: () => setState(() => _heroSlideIndex = (_heroSlideIndex + 1) % slides.length),
+                                              child: Container(
+                                                width: 26,
+                                                height: 26,
+                                                decoration: BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
+                                                child: const Icon(Icons.chevron_right, color: Colors.white, size: 17),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    Positioned(
+                                      left: 14,
+                                      right: 14,
+                                      bottom: 12,
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            slide.eyebrow.toUpperCase(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 9.5, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: Color(0xFFE8D5B0)),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            slide.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontFamily: 'serif', fontSize: 17.5, fontWeight: FontWeight.w600, color: DZoneTheme.paper),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Row(
+                                            children: [
+                                              Text(
+                                                formatINR(slide.price),
+                                                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                                              ),
+                                              if (slide.mrp > slide.price) ...[
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  formatINR(slide.mrp),
+                                                  style: const TextStyle(
+                                                    color: Color(0xFFD6CEC2),
+                                                    fontSize: 11,
+                                                    decoration: TextDecoration.lineThrough,
+                                                  ),
+                                                ),
+                                              ],
+                                              const Spacer(),
+                                              Row(
+                                                children: List.generate(
+                                                  slides.length,
+                                                  (i) => Container(
+                                                    width: i == activeIdx ? 14 : 5,
+                                                    height: 5,
+                                                    margin: const EdgeInsets.only(left: 3),
+                                                    decoration: BoxDecoration(
+                                                      color: i == activeIdx ? DZoneTheme.gold : Colors.white38,
+                                                      borderRadius: BorderRadius.circular(99),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
 
                       const SizedBox(height: 12),
@@ -608,7 +847,13 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               ),
                               onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(builder: (_) => PriceIntelligenceScreen(baseUrl: s.api.baseUrl)),
+                                MaterialPageRoute<void>(
+                                  builder: (_) => PriceIntelligenceScreen(
+                                    baseUrl: s.api.baseUrl,
+                                    internalProducts: s.products,
+                                    initialCatalog: s.affiliateCatalog,
+                                  ),
+                                ),
                               ),
                               icon: const Icon(Icons.show_chart_rounded, size: 16, color: DZoneTheme.emerald),
                               label: const Text('Price Tracker', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
@@ -852,7 +1097,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'AMAZON · FLIPKART AFFILIATE',
+                        'AMAZON · FLIPKART · MEESHO AFFILIATE',
                         style: TextStyle(
                           fontSize: 9.5,
                           letterSpacing: 1.4,
@@ -875,25 +1120,33 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                           ),
                           TextButton(
                             onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(builder: (_) => PriceIntelligenceScreen(baseUrl: s.api.baseUrl)),
+                              MaterialPageRoute<void>(
+                                builder: (_) => PriceIntelligenceScreen(
+                                  baseUrl: s.api.baseUrl,
+                                  internalProducts: s.products,
+                                  initialCatalog: s.affiliateCatalog,
+                                ),
+                              ),
                             ),
-                            child: const Text('All 6 Apps ↗', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: DZoneTheme.crimson)),
+                            child: const Text('All 10 Apps ↗', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: DZoneTheme.crimson)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 10),
                       SizedBox(
-                        height: 238,
+                        height: 244,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           physics: const BouncingScrollPhysics(),
-                          itemCount: kAffiliateCatalog.length,
+                          itemCount: s.affiliateCatalog.length,
                           separatorBuilder: (_, __) => const SizedBox(width: 10),
                           itemBuilder: (_, idx) {
-                            final aff = kAffiliateCatalog[idx];
+                            final aff = s.affiliateCatalog[idx];
+                            final bestName = aff.lowestPartnerName;
+                            final bestStore = bestName.toLowerCase();
                             final bestAmz = aff.amazonPrice <= aff.flipkartPrice;
                             return Container(
-                              width: 198,
+                              width: 224,
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(14),
@@ -912,7 +1165,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                         DZoneImage(
                                           imageUrl: aff.imageUrl,
                                           baseUrl: s.api.baseUrl,
-                                          width: 198,
+                                          width: 224,
                                           height: 92,
                                         ),
                                         Positioned(
@@ -921,11 +1174,15 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
-                                              color: bestAmz ? const Color(0xFFB45309) : const Color(0xFF1D4ED8),
+                                              color: bestStore.contains('meesho')
+                                                  ? const Color(0xFF9F2089)
+                                                  : bestStore.contains('flipkart')
+                                                      ? const Color(0xFF1D4ED8)
+                                                      : const Color(0xFFB45309),
                                               borderRadius: BorderRadius.circular(10),
                                             ),
                                             child: Text(
-                                              'Best: ${aff.lowestPartnerName}',
+                                              'Best: $bestName',
                                               style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700),
                                             ),
                                           ),
@@ -955,7 +1212,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                             Text(
                                               'Amz ${formatINR(aff.amazonPrice)}',
                                               style: TextStyle(
-                                                fontSize: 10.5,
+                                                fontSize: 10,
                                                 fontWeight: FontWeight.w700,
                                                 color: bestAmz ? DZoneTheme.emerald : DZoneTheme.ink,
                                               ),
@@ -963,11 +1220,20 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                             Text(
                                               'Fk ${formatINR(aff.flipkartPrice)}',
                                               style: TextStyle(
-                                                fontSize: 10.5,
+                                                fontSize: 10,
                                                 fontWeight: FontWeight.w700,
                                                 color: !bestAmz ? DZoneTheme.emerald : DZoneTheme.ink,
                                               ),
                                             ),
+                                            if (aff.meeshoPrice > 0)
+                                              Text(
+                                                'Me ${formatINR(aff.meeshoPrice)}',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: bestStore.contains('meesho') ? DZoneTheme.emerald : const Color(0xFF9F2089),
+                                                ),
+                                              ),
                                           ],
                                         ),
                                         const SizedBox(height: 8),
@@ -981,11 +1247,14 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                                   side: const BorderSide(color: Color(0xFFFCD34D)),
                                                   backgroundColor: const Color(0xFFFFFBEB),
                                                 ),
-                                                onPressed: () => launchUrl(Uri.parse(aff.amazonUrl), mode: LaunchMode.externalApplication),
-                                                child: const Text('Amazon ↗', style: TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
+                                                onPressed: () => launchUrl(
+                                                  Uri.parse(aff.amazonUrlFor(baseUrl: s.api.baseUrl)),
+                                                  mode: LaunchMode.externalApplication,
+                                                ),
+                                                child: const Text('Amz ↗', style: TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
                                               ),
                                             ),
-                                            const SizedBox(width: 6),
+                                            const SizedBox(width: 4),
                                             Expanded(
                                               child: OutlinedButton(
                                                 style: OutlinedButton.styleFrom(
@@ -994,8 +1263,27 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                                   side: const BorderSide(color: Color(0xFFBFDBFE)),
                                                   backgroundColor: const Color(0xFFEFF6FF),
                                                 ),
-                                                onPressed: () => launchUrl(Uri.parse(aff.flipkartUrl), mode: LaunchMode.externalApplication),
-                                                child: const Text('Flipkart ↗', style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
+                                                onPressed: () => launchUrl(
+                                                  Uri.parse(aff.flipkartUrlFor(baseUrl: s.api.baseUrl)),
+                                                  mode: LaunchMode.externalApplication,
+                                                ),
+                                                child: const Text('Fk ↗', style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: OutlinedButton(
+                                                style: OutlinedButton.styleFrom(
+                                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                                  minimumSize: const Size(0, 30),
+                                                  side: const BorderSide(color: Color(0xFFFBCFE8)),
+                                                  backgroundColor: const Color(0xFFFDF2F8),
+                                                ),
+                                                onPressed: () => launchUrl(
+                                                  Uri.parse(aff.meeshoUrlFor(baseUrl: s.api.baseUrl)),
+                                                  mode: LaunchMode.externalApplication,
+                                                ),
+                                                child: const Text('Meesho', style: TextStyle(fontSize: 9.5, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
                                               ),
                                             ),
                                           ],
@@ -1299,10 +1587,13 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                           side: const BorderSide(color: Color(0xFFFCD34D)),
                           backgroundColor: const Color(0xFFFFFBEB),
                         ),
-                        onPressed: () => launchUrl(
-                          Uri.parse(buildPartnerSearchUrl('amazon', '${p.brand} ${p.title}')),
-                          mode: LaunchMode.externalApplication,
-                        ),
+                        onPressed: () {
+                          final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
+                          final target = matched != null
+                              ? matched.amazonUrlFor(baseUrl: widget.store.api.baseUrl)
+                              : buildPartnerSearchUrl('amazon', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl);
+                          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
+                        },
                         icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF92400E)),
                         label: const Text('Amazon', style: TextStyle(fontSize: 11, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
                       ),
@@ -1312,23 +1603,44 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                           side: const BorderSide(color: Color(0xFFBFDBFE)),
                           backgroundColor: const Color(0xFFEFF6FF),
                         ),
-                        onPressed: () => launchUrl(
-                          Uri.parse(buildPartnerSearchUrl('flipkart', '${p.brand} ${p.title}')),
-                          mode: LaunchMode.externalApplication,
-                        ),
+                        onPressed: () {
+                          final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
+                          final target = matched != null
+                              ? matched.flipkartUrlFor(baseUrl: widget.store.api.baseUrl)
+                              : buildPartnerSearchUrl('flipkart', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl);
+                          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
+                        },
                         icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF1E40AF)),
                         label: const Text('Flipkart', style: TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
                       ),
                       OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          side: const BorderSide(color: Color(0xFFFBCFE8)),
+                          backgroundColor: const Color(0xFFFDF2F8),
+                        ),
+                        onPressed: () {
+                          final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
+                          final target = matched != null
+                              ? matched.meeshoUrlFor(baseUrl: widget.store.api.baseUrl)
+                              : buildPartnerSearchUrl('meesho', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl);
+                          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
+                        },
+                        icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF9F2089)),
+                        label: const Text('Meesho', style: TextStyle(fontSize: 11, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
+                      ),
+                      OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
                         onPressed: () {
-                          final matched = findMatchingAffiliateForProduct(p);
+                          final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
                           Navigator.pop(ctx);
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
                               builder: (_) => PriceIntelligenceScreen(
                                 baseUrl: widget.store.api.baseUrl,
                                 initialProduct: matched,
+                                internalProducts: widget.store.products,
+                                initialCatalog: widget.store.affiliateCatalog,
                               ),
                             ),
                           );

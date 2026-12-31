@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../models/dzone_models.dart';
 import '../services/affiliate_catalog.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
@@ -9,11 +10,15 @@ import '../widgets/dzone_image.dart';
 class PriceIntelligenceScreen extends StatefulWidget {
   final String baseUrl;
   final AffiliateProduct? initialProduct;
+  final List<Product> internalProducts;
+  final List<AffiliateProduct>? initialCatalog;
 
   const PriceIntelligenceScreen({
     super.key,
     required this.baseUrl,
     this.initialProduct,
+    this.internalProducts = const [],
+    this.initialCatalog,
   });
 
   @override
@@ -24,6 +29,7 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
   final TextEditingController _pasteCtrl = TextEditingController();
   String _quickQuery = '';
   List<PriceDropAlert> _alerts = [];
+  late List<AffiliateProduct> _catalog;
 
   double _spendGroc = 8000;
   double _spendFashion = 3500;
@@ -33,11 +39,20 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
   @override
   void initState() {
     super.initState();
+    _catalog = widget.initialCatalog ?? kAffiliateCatalog;
     _loadAlerts();
+    _loadLiveCatalog();
     if (widget.initialProduct != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openHistorySheet(widget.initialProduct!);
       });
+    }
+  }
+
+  Future<void> _loadLiveCatalog() async {
+    final live = await fetchLiveAffiliateCatalog(widget.baseUrl);
+    if (mounted && live.isNotEmpty) {
+      setState(() => _catalog = live);
     }
   }
 
@@ -69,11 +84,178 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
+  Product? _findInternalMatch(AffiliateProduct aff) {
+    for (final p in widget.internalProducts) {
+      if (p.sellerId == '__affiliate_partner__' || p.sellerId == '__online_brand_catalog__') continue;
+      final hay = '${p.title} ${p.brand} ${p.subCategory} ${p.description}'.toLowerCase();
+      if (aff.matchKeywords.any((kw) => hay.contains(kw.toLowerCase()))) return p;
+    }
+    return null;
+  }
+
+  Widget _buildDealCard(({AffiliateProduct aff, Product? internalMatch}) item) {
+    final aff = item.aff;
+    final internalMatch = item.internalMatch;
+    final quotes = aff.buildAllQuotes(internalMatch: internalMatch, baseUrl: widget.baseUrl);
+    final bundle = generatePriceHistory(aff);
+    final alerted = _alerts.any((e) => e.productId == aff.id);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: DZoneTheme.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: DZoneImage(imageUrl: aff.imageUrl, baseUrl: widget.baseUrl, fit: BoxFit.cover),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (internalMatch != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(color: DZoneTheme.crimson, borderRadius: BorderRadius.circular(10)),
+                              child: const Text('D-ZONE STOCK', style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(color: bundle.analysis.tone, borderRadius: BorderRadius.circular(10)),
+                            child: Text('${bundle.analysis.score}/100 · ${bundle.analysis.label}', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(aff.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                      Text('MRP ${formatINR(aff.mrp)}', style: const TextStyle(fontSize: 10.5, color: DZoneTheme.muted, decoration: TextDecoration.lineThrough)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ...quotes.take(4).map((q) {
+              final isBest = q.price == quotes.first.price;
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                margin: const EdgeInsets.only(bottom: 4),
+                decoration: BoxDecoration(
+                  color: isBest ? const Color(0xFFECFDF5) : const Color(0xFFFCFAF6),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: isBest ? const Color(0xFFA7F3D0) : const Color(0xFFEAE3D8)),
+                ),
+                child: Row(
+                  children: [
+                    Container(width: 8, height: 8, decoration: BoxDecoration(color: q.accent, shape: BoxShape.circle)),
+                    const SizedBox(width: 6),
+                    Text(q.label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 6),
+                    if (isBest)
+                      const Text('BEST', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DZoneTheme.emerald)),
+                    const Spacer(),
+                    Text(formatINR(q.price), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                    if (q.url.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () => _launch(q.url),
+                        child: const Text('Open ↗', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: DZoneTheme.ink,
+                  minimumSize: const Size.fromHeight(38),
+                ),
+                onPressed: () => _openHistorySheet(aff),
+                icon: const Icon(Icons.show_chart_rounded, size: 16, color: DZoneTheme.gold),
+                label: Text(alerted ? 'Price History · Alert On' : 'Price History & Set Alert', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      minimumSize: const Size(0, 34),
+                      side: const BorderSide(color: Color(0xFFFCD34D)),
+                      backgroundColor: const Color(0xFFFFFBEB),
+                    ),
+                    onPressed: () => _launch(aff.amazonUrlFor(baseUrl: widget.baseUrl)),
+                    child: const Text('Amazon ↗', style: TextStyle(fontSize: 10.5, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      minimumSize: const Size(0, 34),
+                      side: const BorderSide(color: Color(0xFFBFDBFE)),
+                      backgroundColor: const Color(0xFFEFF6FF),
+                    ),
+                    onPressed: () => _launch(aff.flipkartUrlFor(baseUrl: widget.baseUrl)),
+                    child: const Text('Flipkart ↗', style: TextStyle(fontSize: 10.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      minimumSize: const Size(0, 34),
+                      side: const BorderSide(color: Color(0xFFFBCFE8)),
+                      backgroundColor: const Color(0xFFFDF2F8),
+                    ),
+                    onPressed: () => _launch(aff.meeshoUrlFor(baseUrl: widget.baseUrl)),
+                    child: const Text('Meesho ↗', style: TextStyle(fontSize: 10.5, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _quickQuery.isEmpty
-        ? kAffiliateCatalog
-        : kAffiliateCatalog.where((a) => '${a.title} ${a.brand} ${a.category} ${a.subCategory}'.toLowerCase().contains(_quickQuery.toLowerCase())).toList();
+        ? _catalog
+        : _catalog.where((a) => '${a.title} ${a.brand} ${a.category} ${a.subCategory}'.toLowerCase().contains(_quickQuery.toLowerCase())).toList();
+
+    final paired = filtered.map((aff) => (aff: aff, internalMatch: _findInternalMatch(aff))).toList();
+    final ownMatchedItems = paired.where((x) => x.internalMatch != null).toList();
+    final affiliateOnlyItems = paired.where((x) => x.internalMatch == null).toList();
 
     final monthly = _spendGroc + _spendFashion + _spendTech + _spendHome;
     final estSwitch = (monthly * 0.085).round();
@@ -193,7 +375,7 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          '10 AFFILIATE PROGRAMS CONNECTED VIA BACKEND ROUTER',
+                          '10 AFFILIATE PROGRAMS CONNECTED · AUTO-UPDATED EVERY 15 MIN',
                           style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: DZoneTheme.crimson, letterSpacing: 0.7),
                         ),
                         const SizedBox(height: 4),
@@ -206,104 +388,29 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                ...filtered.map((aff) {
-                  final quotes = aff.buildAllQuotes();
-                  final bundle = generatePriceHistory(aff);
-                  final alerted = _alerts.any((e) => e.productId == aff.id);
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: DZoneTheme.border),
+                if (ownMatchedItems.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'OUR D-ZONE PRODUCTS (${ownMatchedItems.length})',
+                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: DZoneTheme.crimson, letterSpacing: 1.1),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: SizedBox(
-                                  width: 72,
-                                  height: 72,
-                                  child: DZoneImage(imageUrl: aff.imageUrl, baseUrl: widget.baseUrl, fit: BoxFit.cover),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(color: bundle.analysis.tone, borderRadius: BorderRadius.circular(10)),
-                                          child: Text('${bundle.analysis.score}/100 · ${bundle.analysis.label}', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(aff.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                                    Text('MRP ${formatINR(aff.mrp)}', style: const TextStyle(fontSize: 10.5, color: DZoneTheme.muted, decoration: TextDecoration.lineThrough)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          ...quotes.take(4).map((q) {
-                            final isBest = q.price == quotes.first.price;
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                              margin: const EdgeInsets.only(bottom: 4),
-                              decoration: BoxDecoration(
-                                color: isBest ? const Color(0xFFECFDF5) : const Color(0xFFFCFAF6),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: isBest ? const Color(0xFFA7F3D0) : const Color(0xFFEAE3D8)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(width: 8, height: 8, decoration: BoxDecoration(color: q.accent, shape: BoxShape.circle)),
-                                  const SizedBox(width: 6),
-                                  Text(q.label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                                  const SizedBox(width: 6),
-                                  if (isBest)
-                                    const Text('BEST', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DZoneTheme.emerald)),
-                                  const Spacer(),
-                                  Text(formatINR(q.price), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                                  const SizedBox(width: 8),
-                                  GestureDetector(
-                                    onTap: () => _launch(buildPartnerSearchUrl(q.store, aff.searchQuery, baseUrl: widget.baseUrl, productId: aff.id)),
-                                    child: const Text('Open ↗', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }),
-                          const SizedBox(height: 6),
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: DZoneTheme.ink,
-                                minimumSize: const Size.fromHeight(38),
-                              ),
-                              onPressed: () => _openHistorySheet(aff),
-                              icon: const Icon(Icons.show_chart_rounded, size: 16, color: DZoneTheme.gold),
-                              label: Text(alerted ? 'Price History · Alert On' : 'Price History & Set Alert', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                            ),
-                          ),
-                        ],
+                  ),
+                  ...ownMatchedItems.map(_buildDealCard),
+                  if (affiliateOnlyItems.isNotEmpty)
+                    const Divider(height: 24, color: DZoneTheme.border),
+                ],
+                if (affiliateOnlyItems.isNotEmpty) ...[
+                  if (ownMatchedItems.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'AFFILIATE PARTNER PRODUCTS (${affiliateOnlyItems.length})',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: DZoneTheme.muted, letterSpacing: 1.1),
                       ),
                     ),
-                  );
-                }),
+                  ...affiliateOnlyItems.map(_buildDealCard),
+                ],
               ],
             ),
 

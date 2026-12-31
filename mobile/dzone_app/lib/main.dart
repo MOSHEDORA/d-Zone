@@ -176,7 +176,11 @@ class _DZoneAppState extends State<DZoneApp> {
         case AppDestination.priceCompare:
           _navKey.currentState?.push(
             MaterialPageRoute<void>(
-              builder: (_) => PriceIntelligenceScreen(baseUrl: _store.api.baseUrl),
+              builder: (_) => PriceIntelligenceScreen(
+                baseUrl: _store.api.baseUrl,
+                internalProducts: _store.products,
+                initialCatalog: _store.affiliateCatalog,
+              ),
             ),
           );
           break;

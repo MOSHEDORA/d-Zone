@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dzone_models.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
+import 'affiliate_catalog.dart';
 import 'dzone_api.dart';
 
 class AppStore extends ChangeNotifier {
@@ -53,6 +54,7 @@ class AppStore extends ChangeNotifier {
 
   // Buyer Catalog & Orders
   List<Product> products = [];
+  List<AffiliateProduct> affiliateCatalog = kAffiliateCatalog;
   List<Coupon> coupons = [];
   List<CartItem> cart = [];
   Set<String> wishlistIds = {};
@@ -190,6 +192,7 @@ class AppStore extends ChangeNotifier {
               allowIntercityOrders: allowIntercityOrders,
               activeCities: activeServiceCities,
             )),
+        fetchLiveAffiliateCatalog(api.baseUrl).catchError((_) => affiliateCatalog),
       ]);
       products = results[0] as List<Product>;
       coupons = results[1] as List<Coupon>;
@@ -199,6 +202,7 @@ class AppStore extends ChangeNotifier {
       paymentConfig = results[5] as PaymentConfig;
       sellerScores = results[6] as Map<String, SellerScore>;
       final regionCfg = results[7] as ServiceRegionCheck;
+      affiliateCatalog = results[8] as List<AffiliateProduct>;
       allowIntercityOrders = regionCfg.allowIntercityOrders;
       restrictToConfiguredRegions = regionCfg.restrictToConfiguredRegions;
       activeServiceCities = regionCfg.activeCities;

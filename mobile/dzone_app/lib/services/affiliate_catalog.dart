@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dzone_models.dart';
 
@@ -10,12 +11,29 @@ class AffiliateConfig {
   static const String defaultBaseUrl = 'https://dzone-marketplace.onrender.com';
 }
 
+Color _accentForStore(String store) {
+  return switch (store.trim().toLowerCase()) {
+    'amazon' => const Color(0xFFD97706),
+    'flipkart' => const Color(0xFF2563EB),
+    'meesho' => const Color(0xFF9F2089),
+    'myntra' => const Color(0xFFDB2777),
+    'croma' => const Color(0xFF0D9488),
+    'ajio' => const Color(0xFF334155),
+    'bigbasket' => const Color(0xFF16A34A),
+    'nykaa' => const Color(0xFFE80071),
+    'tatacliq' => const Color(0xFF8D1B3D),
+    'jiomart' => const Color(0xFF0078AD),
+    _ => const Color(0xFF64748B),
+  };
+}
+
 class ExtraStoreQuote {
-  final String store; // myntra | croma | ajio | bigbasket
+  final String store; // myntra | croma | ajio | bigbasket | meesho
   final String label;
   final int price;
   final double rating;
   final Color accent;
+  final String url;
 
   const ExtraStoreQuote({
     required this.store,
@@ -23,7 +41,24 @@ class ExtraStoreQuote {
     required this.price,
     required this.rating,
     required this.accent,
+    this.url = '',
   });
+
+  factory ExtraStoreQuote.fromJson(Map<String, dynamic> j) {
+    final store = (j['store'] ?? '').toString().trim().toLowerCase();
+    final rawPrice = j['price'];
+    final price = rawPrice is num ? rawPrice.round() : (double.tryParse('$rawPrice') ?? 0).round();
+    final rawRating = j['rating'];
+    final rating = rawRating is num ? rawRating.toDouble() : (double.tryParse('$rawRating') ?? 4.1);
+    return ExtraStoreQuote(
+      store: store,
+      label: (j['label'] ?? store).toString().trim(),
+      price: price,
+      rating: rating,
+      accent: _accentForStore(store),
+      url: (j['url'] ?? '').toString().trim(),
+    );
+  }
 }
 
 class AffiliateProduct {
@@ -41,6 +76,10 @@ class AffiliateProduct {
   final String searchQuery;
   final List<String> matchKeywords;
   final List<ExtraStoreQuote> extraStores;
+  final String amazonAsin;
+  final String flipkartPid;
+  final String amazonDirectUrl;
+  final String flipkartDirectUrl;
 
   const AffiliateProduct({
     required this.id,
@@ -57,12 +96,106 @@ class AffiliateProduct {
     required this.searchQuery,
     required this.matchKeywords,
     this.extraStores = const [],
+    this.amazonAsin = '',
+    this.flipkartPid = '',
+    this.amazonDirectUrl = '',
+    this.flipkartDirectUrl = '',
   });
 
-  String get amazonUrl => buildPartnerSearchUrl('amazon', searchQuery, productId: id);
-  String get flipkartUrl => buildPartnerSearchUrl('flipkart', searchQuery, productId: id);
+  factory AffiliateProduct.fromJson(Map<String, dynamic> j) {
+    int toInt(dynamic v) => v is num ? v.round() : (double.tryParse('$v') ?? 0).round();
+    double toDbl(dynamic v, double fb) => v is num ? v.toDouble() : (double.tryParse('$v') ?? fb);
+    final rawExtras = j['extraStores'];
+    final extras = <ExtraStoreQuote>[];
+    if (rawExtras is List) {
+      for (final e in rawExtras) {
+        if (e is Map) {
+          extras.add(ExtraStoreQuote.fromJson(Map<String, dynamic>.from(e)));
+        }
+      }
+    }
+    final rawKw = j['matchKeywords'];
+    final kws = rawKw is List ? rawKw.map((e) => '$e'.trim()).where((s) => s.isNotEmpty).toList() : <String>[];
+    final title = (j['title'] ?? '').toString().trim();
+    return AffiliateProduct(
+      id: (j['id'] ?? '').toString().trim(),
+      brand: (j['brand'] ?? 'Partner').toString().trim(),
+      title: title,
+      category: (j['category'] ?? 'General').toString().trim(),
+      subCategory: (j['subCategory'] ?? '').toString().trim(),
+      mrp: toInt(j['mrp']),
+      amazonPrice: toInt(j['amazonPrice']),
+      flipkartPrice: toInt(j['flipkartPrice']),
+      amazonRating: toDbl(j['amazonRating'], 4.2),
+      flipkartRating: toDbl(j['flipkartRating'], 4.2),
+      imageUrl: (j['imageUrl'] ?? '').toString().trim(),
+      searchQuery: (j['amazonSearchQuery'] ?? j['flipkartSearchQuery'] ?? title).toString().trim(),
+      matchKeywords: kws,
+      extraStores: extras,
+      amazonAsin: (j['amazonAsin'] ?? '').toString().trim(),
+      flipkartPid: (j['flipkartPid'] ?? '').toString().trim(),
+      amazonDirectUrl: (j['amazonDirectUrl'] ?? '').toString().trim(),
+      flipkartDirectUrl: (j['flipkartDirectUrl'] ?? '').toString().trim(),
+    );
+  }
 
-  List<StoreQuoteEntry> buildAllQuotes({Product? internalMatch}) {
+  String get resolvedAmazonDirectUrl => amazonDirectUrl.isNotEmpty
+      ? amazonDirectUrl
+      : (amazonAsin.isNotEmpty ? 'https://www.amazon.in/dp/${Uri.encodeComponent(amazonAsin)}' : '');
+
+  String get resolvedFlipkartDirectUrl => flipkartDirectUrl.isNotEmpty
+      ? flipkartDirectUrl
+      : (flipkartPid.isNotEmpty ? 'https://www.flipkart.com/p/itm?pid=${Uri.encodeQueryComponent(flipkartPid)}' : '');
+
+  String get meeshoDirectUrl {
+    for (final ex in extraStores) {
+      if (ex.store == 'meesho' && ex.url.isNotEmpty) return ex.url;
+    }
+    return '';
+  }
+
+  int get meeshoPrice {
+    for (final ex in extraStores) {
+      if (ex.store == 'meesho' && ex.price > 0) return ex.price;
+    }
+    return 0;
+  }
+
+  int get discountPercent {
+    final best = lowestPartnerPrice;
+    if (mrp <= best || mrp <= 0) return 0;
+    return (((mrp - best) / mrp) * 100).round();
+  }
+
+  String amazonUrlFor({String? baseUrl}) => buildPartnerSearchUrl(
+        'amazon',
+        searchQuery,
+        baseUrl: baseUrl,
+        productId: id,
+        directUrl: resolvedAmazonDirectUrl,
+      );
+
+  String flipkartUrlFor({String? baseUrl}) => buildPartnerSearchUrl(
+        'flipkart',
+        searchQuery,
+        baseUrl: baseUrl,
+        productId: id,
+        directUrl: resolvedFlipkartDirectUrl,
+      );
+
+  String meeshoUrlFor({String? baseUrl}) => buildPartnerSearchUrl(
+        'meesho',
+        searchQuery,
+        baseUrl: baseUrl,
+        productId: id,
+        directUrl: meeshoDirectUrl,
+      );
+
+  String get amazonUrl => amazonUrlFor();
+  String get flipkartUrl => flipkartUrlFor();
+  String get meeshoUrl => meeshoUrlFor();
+
+  List<StoreQuoteEntry> buildAllQuotes({Product? internalMatch, String? baseUrl}) {
     final list = <StoreQuoteEntry>[];
     if (internalMatch != null && internalMatch.price > 0) {
       list.add(StoreQuoteEntry(
@@ -74,28 +207,38 @@ class AffiliateProduct {
         subtitle: internalMatch.stock > 0 ? 'In Stock Locally' : 'Out of Stock',
       ));
     }
-    list.add(StoreQuoteEntry(
-      store: 'amazon',
-      label: 'Amazon',
-      price: amazonPrice,
-      url: amazonUrl,
-      accent: const Color(0xFFD97706),
-      subtitle: '★ ${amazonRating.toStringAsFixed(1)}',
-    ));
-    list.add(StoreQuoteEntry(
-      store: 'flipkart',
-      label: 'Flipkart',
-      price: flipkartPrice,
-      url: flipkartUrl,
-      accent: const Color(0xFF2563EB),
-      subtitle: '★ ${flipkartRating.toStringAsFixed(1)}',
-    ));
+    if (amazonPrice > 0) {
+      list.add(StoreQuoteEntry(
+        store: 'amazon',
+        label: 'Amazon',
+        price: amazonPrice,
+        url: amazonUrlFor(baseUrl: baseUrl),
+        accent: const Color(0xFFD97706),
+        subtitle: '★ ${amazonRating.toStringAsFixed(1)}',
+      ));
+    }
+    if (flipkartPrice > 0) {
+      list.add(StoreQuoteEntry(
+        store: 'flipkart',
+        label: 'Flipkart',
+        price: flipkartPrice,
+        url: flipkartUrlFor(baseUrl: baseUrl),
+        accent: const Color(0xFF2563EB),
+        subtitle: '★ ${flipkartRating.toStringAsFixed(1)}',
+      ));
+    }
     for (final ex in extraStores) {
       list.add(StoreQuoteEntry(
         store: ex.store,
         label: ex.label,
         price: ex.price,
-        url: buildPartnerSearchUrl(ex.store, searchQuery, productId: id),
+        url: buildPartnerSearchUrl(
+          ex.store,
+          searchQuery,
+          baseUrl: baseUrl,
+          productId: id,
+          directUrl: ex.url,
+        ),
         accent: ex.accent,
         subtitle: '★ ${ex.rating.toStringAsFixed(1)}',
       ));
@@ -105,9 +248,10 @@ class AffiliateProduct {
   }
 
   int get lowestPartnerPrice {
-    var minP = math.min(amazonPrice, flipkartPrice);
+    var minP = amazonPrice > 0 ? amazonPrice : (flipkartPrice > 0 ? flipkartPrice : 0);
+    if (flipkartPrice > 0 && (minP == 0 || flipkartPrice < minP)) minP = flipkartPrice;
     for (final ex in extraStores) {
-      minP = math.min(minP, ex.price);
+      if (ex.price > 0 && (minP == 0 || ex.price < minP)) minP = ex.price;
     }
     return minP;
   }
@@ -149,18 +293,51 @@ const List<({String id, String label})> kAllAffiliateStores = [
   (id: 'jiomart', label: 'JioMart'),
 ];
 
+/// Fetches the live multi-store affiliate catalog (including 15-min discovered
+/// Amazon/Flipkart/Meesho items and verified direct product URLs) from the backend.
+Future<List<AffiliateProduct>> fetchLiveAffiliateCatalog(String baseUrl) async {
+  final cleanBase = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  if (cleanBase.isEmpty) return kAffiliateCatalog;
+  try {
+    final resp = await http
+        .get(Uri.parse('$cleanBase/api/affiliate/products'))
+        .timeout(const Duration(seconds: 8));
+    if (resp.statusCode == 200 && resp.body.isNotEmpty) {
+      final decoded = jsonDecode(resp.body);
+      if (decoded is List && decoded.isNotEmpty) {
+        final items = decoded
+            .whereType<Map>()
+            .map((e) => AffiliateProduct.fromJson(Map<String, dynamic>.from(e)))
+            .where((a) => a.id.isNotEmpty && a.title.isNotEmpty)
+            .toList();
+        if (items.isNotEmpty) return items;
+      }
+    }
+  } catch (_) {}
+  return kAffiliateCatalog;
+}
+
 /// Routes every outbound partner store open through the backend Affiliate
-/// Program Router (`/api/affiliate/go/{store}`) so no raw untagged links are
-/// emitted by the mobile client.
-String buildPartnerSearchUrl(String store, String query, {String? baseUrl, String? productId}) {
+/// Program Router (`/api/affiliate/go/{store}`) so direct product URLs and
+/// affiliate tags are always resolved server-side.
+String buildPartnerSearchUrl(
+  String store,
+  String query, {
+  String? baseUrl,
+  String? productId,
+  String? directUrl,
+}) {
   final cleanBase = (baseUrl ?? AffiliateConfig.defaultBaseUrl).trim().replaceAll(RegExp(r'/+$'), '');
   final st = store.trim().toLowerCase();
-  final q = Uri.encodeQueryComponent(query.trim());
+  final params = <String, String>{};
   final pid = productId?.trim() ?? '';
-  if (pid.isNotEmpty) {
-    return '$cleanBase/api/affiliate/go/$st?productId=${Uri.encodeQueryComponent(pid)}&q=$q';
-  }
-  return '$cleanBase/api/affiliate/go/$st?q=$q';
+  if (pid.isNotEmpty) params['productId'] = pid;
+  final q = query.trim();
+  if (q.isNotEmpty) params['q'] = q;
+  final url = directUrl?.trim() ?? '';
+  if (url.isNotEmpty) params['url'] = url;
+  final qs = Uri(queryParameters: params).query;
+  return '$cleanBase/api/affiliate/go/$st?$qs';
 }
 
 String parseQueryFromPastedUrl(String raw) {
@@ -459,9 +636,10 @@ class PriceAlertStore {
   }
 }
 
-AffiliateProduct? findMatchingAffiliateForProduct(Product p) {
+AffiliateProduct? findMatchingAffiliateForProduct(Product p, {List<AffiliateProduct>? catalog}) {
   final hay = '${p.title} ${p.brand} ${p.subCategory} ${p.description}'.toLowerCase();
-  for (final aff in kAffiliateCatalog) {
+  final source = catalog ?? kAffiliateCatalog;
+  for (final aff in source) {
     if (aff.matchKeywords.any((kw) => hay.contains(kw.toLowerCase()))) {
       return aff;
     }
@@ -516,6 +694,8 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Sony WH-1000XM5 Noise Cancelling Headphones',
     matchKeywords: ['sony wh-1000xm5', 'xm5'],
+    flipkartPid: 'ACCHGBCBFWQFSGJY',
+    flipkartDirectUrl: 'https://www.flipkart.com/sony-wh-1000xm5-wireless-noise-cancellation-ai-reduction-bluetooth-wired/p/itm96f759ebab85d?pid=ACCHGBCBFWQFSGJY',
     extraStores: [ExtraStoreQuote(store: 'croma', label: 'Croma', price: 27490, rating: 4.6, accent: Color(0xFF0D9488))],
   ),
   AffiliateProduct(
@@ -532,6 +712,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'boAt Airdopes 141 ANC',
     matchKeywords: ['boat airdopes', 'airdopes 141'],
+    flipkartDirectUrl: 'https://www.flipkart.com/boat-airdopes-141-anc-bluetooth/p/itm06ead082b1c78',
     extraStores: [ExtraStoreQuote(store: 'croma', label: 'Croma', price: 1349, rating: 4.1, accent: Color(0xFF0D9488))],
   ),
   AffiliateProduct(
@@ -548,6 +729,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Allen Solly Men White Slim Fit Linen Shirt',
     matchKeywords: ['white linen shirt', 'allen solly shirt'],
+    flipkartDirectUrl: 'https://www.flipkart.com/allen-solly-men-solid-casual-white-shirt/p/itm7b0db904a70fa',
     extraStores: [
       ExtraStoreQuote(store: 'myntra', label: 'Myntra', price: 1399, rating: 4.3, accent: Color(0xFFDB2777)),
       ExtraStoreQuote(store: 'ajio', label: 'Ajio', price: 1549, rating: 4.1, accent: Color(0xFF334155)),
@@ -567,8 +749,17 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Levis 511 Slim Fit Indigo Jeans',
     matchKeywords: ['levis 511', 'indigo jeans'],
+    flipkartPid: 'JEAHDPF2RSDBQFFS',
+    flipkartDirectUrl: 'https://www.flipkart.com/levi-s-511-slim-men-blue-jeans/p/itme886904b75681?pid=JEAHDPF2RSDBQFFS',
     extraStores: [
-      ExtraStoreQuote(store: 'myntra', label: 'Myntra', price: 2199, rating: 4.4, accent: Color(0xFFDB2777)),
+      ExtraStoreQuote(
+        store: 'myntra',
+        label: 'Myntra',
+        price: 2199,
+        rating: 4.4,
+        accent: Color(0xFFDB2777),
+        url: 'https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-stretchable-jeans/31284359/buy',
+      ),
       ExtraStoreQuote(store: 'ajio', label: 'Ajio', price: 2299, rating: 4.2, accent: Color(0xFF334155)),
     ],
   ),
@@ -586,6 +777,8 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1585515320310-259814833e62?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Philips Digital Air Fryer HD9252 4.1L',
     matchKeywords: ['philips air fryer', 'air fryer'],
+    flipkartPid: 'AFRG6FGVVAAZVNXS',
+    flipkartDirectUrl: 'https://www.flipkart.com/philips-hd9252-90-touch-panel-uses-up-90-less-fat-7-pre-set-menu-1400w-4-1-ltr-rapid-air-technology-fryer/p/itm413e15d99af88?pid=AFRG6FGVVAAZVNXS',
     extraStores: [ExtraStoreQuote(store: 'croma', label: 'Croma', price: 6990, rating: 4.4, accent: Color(0xFF0D9488))],
   ),
   AffiliateProduct(
@@ -602,6 +795,8 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Samsung 55 inch Crystal 4K Smart TV',
     matchKeywords: ['samsung 55', 'crystal 4k'],
+    flipkartPid: 'TVSGEAGPH9HPFFGC',
+    flipkartDirectUrl: 'https://www.flipkart.com/samsung-crystal-4k-neo-series-138-cm-55-inch-ultra-hd-4k-led-smart-tizen-tv-voice-search/p/itm92a951fdc7ddf?pid=TVSGEAGPH9HPFFGC',
     extraStores: [ExtraStoreQuote(store: 'croma', label: 'Croma', price: 43490, rating: 4.5, accent: Color(0xFF0D9488))],
   ),
   AffiliateProduct(
@@ -634,6 +829,17 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://m.media-amazon.com/images/I/91Lj2AJXfOL.jpg',
     searchQuery: 'Fortune Sunlite Refined Sunflower Oil 5L',
     matchKeywords: ['fortune sunlite', 'sunflower oil'],
-    extraStores: [ExtraStoreQuote(store: 'bigbasket', label: 'BigBasket', price: 659, rating: 4.4, accent: Color(0xFF16A34A))],
+    flipkartPid: 'EDOHJ4DAGBY8GFZW',
+    flipkartDirectUrl: 'https://www.flipkart.com/fortune-sunflower-oil-jar/p/itmf1c2ef52cdea0?pid=EDOHJ4DAGBY8GFZW',
+    extraStores: [
+      ExtraStoreQuote(
+        store: 'bigbasket',
+        label: 'BigBasket',
+        price: 659,
+        rating: 4.4,
+        accent: Color(0xFF16A34A),
+        url: 'https://www.bigbasket.com/pd/274148/fortune-sun-lite-sunflower-refined-oil-5-l-can/',
+      ),
+    ],
   ),
 ];
