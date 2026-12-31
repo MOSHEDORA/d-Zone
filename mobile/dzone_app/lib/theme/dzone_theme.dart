@@ -31,30 +31,31 @@ class SectionPalette {
 }
 
 class DZoneTheme {
-  static const Color cream = Color(0xFFF8F5EF);
-  static const Color paper = Color(0xFFF8F5EF);
-  static const Color sand = Color(0xFFEFEAE0);
-  static const Color ink = Color(0xFF161311);
-  static const Color muted = Color(0xFF665E55);
-  static const Color border = Color(0xFFE0D8CC);
-  static const Color crimson = Color(0xFF9E1B32);
-  static const Color gold = Color(0xFFD4AF6A);
-  static const Color brass = Color(0xFFA8824A);
+  static const Color cream = Color(0xFFFCF3E8);
+  static const Color paper = Color(0xFFFCF3E8);
+  static const Color sand = Color(0xFFF7E1CA);
+  static const Color ink = Color(0xFF271215);
+  static const Color muted = Color(0xFF6E5552);
+  static const Color border = Color(0xFFE4C5A3);
+  static const Color crimson = Color(0xFFA6153A);
+  static const Color wine = Color(0xFF620F15);
+  static const Color gold = Color(0xFFDFB892);
+  static const Color brass = Color(0xFFC08964);
   static const Color emerald = Color(0xFF047857);
   static const Color sapphire = Color(0xFF1D4ED8);
   static const Color orange = Color(0xFFC2410C);
-  static const Color topBarDark = Color(0xFF161311);
+  static const Color topBarDark = Color(0xFF271215);
 
   static const SectionPalette marketplacePalette = SectionPalette(
-    topBarBg: Color(0xFF241016),
-    activeTabBg: Color(0xFFF6D8E0),
-    activeTabText: Color(0xFF9E1B32),
-    canvasColors: [Color(0xFFF6D8E0), Color(0xFFF9E7EC), Color(0xFFFBF1E8), cream],
-    accent: Color(0xFF9E1B32),
-    accentDark: Color(0xFF7A1226),
-    accentSoft: Color(0xFFFFF1F2),
-    accentBorder: Color(0xFFF2C6CF),
-    cardFooterBg: Color(0xFFFFF6E5),
+    topBarBg: Color(0xFF271215),
+    activeTabBg: Color(0xFFFBEAD9),
+    activeTabText: Color(0xFFA6153A),
+    canvasColors: [Color(0xFFFBD3B7), Color(0xFFFCE7CA), Color(0xFFFCF3E8), cream],
+    accent: Color(0xFFA6153A),
+    accentDark: Color(0xFF620F15),
+    accentSoft: Color(0xFFFBEAD9),
+    accentBorder: Color(0xFFDFB892),
+    cardFooterBg: Color(0xFFFCE7CA),
     label: 'Marketplace',
     shortLabel: 'Shop',
   );
@@ -66,51 +67,51 @@ class DZoneTheme {
     canvasColors: [Color(0xFFD1FAE5), Color(0xFFE7FBF1), Color(0xFFF4FAF7), cream],
     accent: Color(0xFF047857),
     accentDark: Color(0xFF065F46),
-    accentSoft: Color(0xFFECFDF5),
-    accentBorder: Color(0xFFA7F3D0),
-    cardFooterBg: Color(0xFFFFF8E1),
+    accentSoft: Color(0xFFEBF7F1),
+    accentBorder: Color(0xFF9AD4BA),
+    cardFooterBg: Color(0xFFFCE7CA),
     label: 'Groceries & Kirana',
     shortLabel: 'Kirana',
   );
 
   static const SectionPalette pharmacyPalette = SectionPalette(
-    topBarBg: Color(0xFF3A0A17),
-    activeTabBg: Color(0xFFFFE0E6),
+    topBarBg: Color(0xFF620F15),
+    activeTabBg: Color(0xFFFCE8EE),
     activeTabText: Color(0xFF9E1B32),
-    canvasColors: [Color(0xFFFFE0E6), Color(0xFFFFEDF1), Color(0xFFFAF4F5), cream],
+    canvasColors: [Color(0xFFFBD3D9), Color(0xFFFCE8EE), Color(0xFFFCF3E8), cream],
     accent: Color(0xFF9E1B32),
-    accentDark: Color(0xFF7D1427),
-    accentSoft: Color(0xFFFFF1F2),
-    accentBorder: Color(0xFFFECDD3),
-    cardFooterBg: Color(0xFFFFF5E8),
+    accentDark: Color(0xFF620F15),
+    accentSoft: Color(0xFFFCE8EE),
+    accentBorder: Color(0xFFE5B2C1),
+    cardFooterBg: Color(0xFFFBEAD9),
     label: 'Health & Pharmacy',
     shortLabel: 'Pharmacy',
   );
 
   static const SectionPalette foodPalette = SectionPalette(
     topBarBg: Color(0xFF431407),
-    activeTabBg: Color(0xFFFDE1C8),
+    activeTabBg: Color(0xFFFDEEE2),
     activeTabText: Color(0xFFC2410C),
-    canvasColors: [Color(0xFFFDE1C8), Color(0xFFFFEFE0), Color(0xFFFDF6EE), cream],
+    canvasColors: [Color(0xFFFDE1C8), Color(0xFFFDEEE2), Color(0xFFFCF3E8), cream],
     accent: Color(0xFFC2410C),
-    accentDark: Color(0xFF9A3412),
-    accentSoft: Color(0xFFFFF7ED),
-    accentBorder: Color(0xFFFED7AA),
-    cardFooterBg: Color(0xFFFFFBEB),
+    accentDark: Color(0xFF8A2C0A),
+    accentSoft: Color(0xFFFDEEE2),
+    accentBorder: Color(0xFFE8BC96),
+    cardFooterBg: Color(0xFFFCE7CA),
     label: 'Food & Dining',
     shortLabel: 'Food',
   );
 
   static const SectionPalette servicesPalette = SectionPalette(
     topBarBg: Color(0xFF111B36),
-    activeTabBg: Color(0xFFDBEAFE),
+    activeTabBg: Color(0xFFEEF4FF),
     activeTabText: Color(0xFF1D4ED8),
-    canvasColors: [Color(0xFFDBEAFE), Color(0xFFEAF2FF), Color(0xFFF4F6FC), cream],
+    canvasColors: [Color(0xFFDBEAFE), Color(0xFFEEF4FF), Color(0xFFFCF3E8), cream],
     accent: Color(0xFF1D4ED8),
-    accentDark: Color(0xFF1E40AF),
-    accentSoft: Color(0xFFEFF6FF),
-    accentBorder: Color(0xFFBFDBFE),
-    cardFooterBg: Color(0xFFEFF6FF),
+    accentDark: Color(0xFF1E3A8A),
+    accentSoft: Color(0xFFEEF4FF),
+    accentBorder: Color(0xFFBDD3FA),
+    cardFooterBg: Color(0xFFEEF4FF),
     label: 'Services',
     shortLabel: 'Services',
   );
@@ -140,7 +141,7 @@ class DZoneTheme {
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: topBarDark,
-        foregroundColor: Colors.white,
+        foregroundColor: cream,
         elevation: 0,
         centerTitle: false,
       ),

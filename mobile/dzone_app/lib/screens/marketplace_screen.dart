@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -206,44 +207,61 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
 
                       const SizedBox(height: 12),
 
-                      // Row 2: Typographic Underline World Switcher Rail
-                      Container(
-                        decoration: const BoxDecoration(
-                          border: Border(bottom: BorderSide(color: DZoneTheme.border)),
-                        ),
-                        height: 36,
+                      // Row 2: Highlighted Curved-Edge Rectangle Headings with Live Bubble Animations
+                      SizedBox(
+                        height: 44,
                         child: ListView(
                           scrollDirection: Axis.horizontal,
                           physics: const BouncingScrollPhysics(),
                           children: [
                             _WorldRailTab(
                               label: 'Shop',
+                              icon: Icons.grid_view_rounded,
                               active: s.activeSection == StorefrontSection.marketplace,
                               accent: DZoneTheme.crimson,
+                              darkAccent: DZoneTheme.wine,
+                              softBg: const Color(0xFFFBEAD9),
+                              softBorder: DZoneTheme.gold,
                               onTap: () => s.setSection(StorefrontSection.marketplace),
                             ),
                             _WorldRailTab(
                               label: 'Kirana',
+                              icon: Icons.shopping_basket_rounded,
                               active: s.activeSection == StorefrontSection.groceries,
                               accent: DZoneTheme.emerald,
+                              darkAccent: const Color(0xFF065F46),
+                              softBg: const Color(0xFFEBF7F1),
+                              softBorder: const Color(0xFF9AD4BA),
                               onTap: () => s.setSection(StorefrontSection.groceries),
                             ),
                             _WorldRailTab(
                               label: 'Pharmacy',
+                              icon: Icons.medication_rounded,
                               active: s.activeSection == StorefrontSection.pharmacy,
-                              accent: DZoneTheme.crimson,
+                              accent: const Color(0xFFB81D4E),
+                              darkAccent: DZoneTheme.wine,
+                              softBg: const Color(0xFFFCE8EE),
+                              softBorder: const Color(0xFFE5B2C1),
                               onTap: () => s.setSection(StorefrontSection.pharmacy),
                             ),
                             _WorldRailTab(
                               label: 'Food',
+                              icon: Icons.restaurant_rounded,
                               active: s.activeSection == StorefrontSection.food,
                               accent: DZoneTheme.orange,
+                              darkAccent: const Color(0xFF8A2C0A),
+                              softBg: const Color(0xFFFDEEE2),
+                              softBorder: const Color(0xFFE8BC96),
                               onTap: () => s.setSection(StorefrontSection.food),
                             ),
                             _WorldRailTab(
                               label: 'Services',
+                              icon: Icons.handyman_rounded,
                               active: false,
                               accent: DZoneTheme.sapphire,
+                              darkAccent: const Color(0xFF1E3A8A),
+                              softBg: const Color(0xFFEEF4FF),
+                              softBorder: const Color(0xFFBDD3FA),
                               onTap: widget.onOpenServices,
                             ),
                           ],
@@ -252,17 +270,13 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
 
                       const SizedBox(height: 14),
 
-                      // Row 3: Editorial Hero Headline + Index Eyebrow
-                      Text(
-                        indexCode,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.6,
-                          color: palette.accent,
-                        ),
+                      // Row 3: Editorial Hero Headline + Bubble-Highlighted Curved-Rectangle Index Badge
+                      _BubbleHeroBadge(
+                        label: indexCode,
+                        accent: palette.accent,
+                        darkAccent: palette.accentDark,
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 8),
                       Text(
                         headline,
                         style: const TextStyle(
@@ -1592,55 +1606,292 @@ Widget _imgPlaceholder(String title) => Container(
       ),
     );
 
-class _WorldRailTab extends StatelessWidget {
+class _WorldRailTab extends StatefulWidget {
   final String label;
+  final IconData icon;
   final bool active;
   final Color accent;
+  final Color darkAccent;
+  final Color softBg;
+  final Color softBorder;
   final VoidCallback onTap;
 
   const _WorldRailTab({
     required this.label,
+    required this.icon,
     required this.active,
     required this.accent,
+    required this.darkAccent,
+    required this.softBg,
+    required this.softBorder,
     required this.onTap,
   });
 
   @override
+  State<_WorldRailTab> createState() => _WorldRailTabState();
+}
+
+class _WorldRailTabState extends State<_WorldRailTab> with SingleTickerProviderStateMixin {
+  late final AnimationController _bubbleCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _bubbleCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 4200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _bubbleCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final active = widget.active;
+    final bubbleColor = active
+        ? const Color(0xFFFCE7CA).withValues(alpha: 0.30)
+        : widget.accent.withValues(alpha: 0.16);
+
     return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(right: 20),
-        alignment: Alignment.center,
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        margin: const EdgeInsets.only(right: 8, top: 2, bottom: 2),
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: active ? accent : Colors.transparent,
-              width: 2.2,
+          borderRadius: BorderRadius.circular(14),
+          gradient: active
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [widget.accent, widget.darkAccent],
+                )
+              : null,
+          color: active ? null : widget.softBg,
+          border: Border.all(
+            color: active ? DZoneTheme.gold : widget.softBorder,
+            width: active ? 1.4 : 1.0,
+          ),
+          boxShadow: [
+            if (active)
+              BoxShadow(
+                color: widget.accent.withValues(alpha: 0.36),
+                blurRadius: 12,
+                offset: const Offset(0, 5),
+              )
+            else
+              BoxShadow(
+                color: DZoneTheme.wine.withValues(alpha: 0.08),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(13),
+          child: AnimatedBuilder(
+            animation: _bubbleCtrl,
+            builder: (context, child) {
+              final t = _bubbleCtrl.value * 2 * math.pi;
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Floating Bubble 1
+                  Positioned(
+                    left: -4 + math.sin(t) * 8,
+                    bottom: -6 + math.cos(t) * 6,
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: bubbleColor,
+                      ),
+                    ),
+                  ),
+                  // Floating Bubble 2
+                  Positioned(
+                    right: 2 + math.cos(t + 1.4) * 7,
+                    top: -5 + math.sin(t + 1.4) * 6,
+                    child: Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: bubbleColor,
+                      ),
+                    ),
+                  ),
+                  // Floating Bubble 3
+                  Positioned(
+                    left: 28 + math.sin(t * 1.2 + 2.2) * 10,
+                    bottom: 2 + math.cos(t * 1.2 + 2.2) * 5,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: bubbleColor,
+                      ),
+                    ),
+                  ),
+                  // Top Glossy Highlight Rim
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 16,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.white.withValues(alpha: active ? 0.28 : 0.42),
+                            Colors.white.withValues(alpha: 0.0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  child!,
+                ],
+              );
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: 14,
+                    color: active ? const Color(0xFFFCE7CA) : widget.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w800 : FontWeight.w700,
+                      color: active ? Colors.white : DZoneTheme.ink,
+                      letterSpacing: 0.1,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: active ? accent : const Color(0xFFCFC6B8),
-                shape: BoxShape.circle,
+      ),
+    );
+  }
+}
+
+class _BubbleHeroBadge extends StatefulWidget {
+  final String label;
+  final Color accent;
+  final Color darkAccent;
+
+  const _BubbleHeroBadge({
+    required this.label,
+    required this.accent,
+    required this.darkAccent,
+  });
+
+  @override
+  State<_BubbleHeroBadge> createState() => _BubbleHeroBadgeState();
+}
+
+class _BubbleHeroBadgeState extends State<_BubbleHeroBadge> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 4600),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [widget.accent, widget.darkAccent],
+        ),
+        border: Border.all(color: DZoneTheme.gold, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: widget.darkAccent.withValues(alpha: 0.28),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, child) {
+            final t = _ctrl.value * 2 * math.pi;
+            return Stack(
+              children: [
+                Positioned(
+                  left: -2 + math.sin(t) * 10,
+                  bottom: -6 + math.cos(t) * 4,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFFFCE7CA).withValues(alpha: 0.28),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 6 + math.cos(t + 1.5) * 9,
+                  top: -5 + math.sin(t + 1.5) * 4,
+                  child: Container(
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFFFCE7CA).withValues(alpha: 0.24),
+                    ),
+                  ),
+                ),
+                child!,
+              ],
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            child: Text(
+              widget.label,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.5,
+                color: Colors.white,
               ),
             ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w500,
-                color: active ? DZoneTheme.ink : DZoneTheme.muted,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -1278,8 +1278,8 @@ export function BuyerStorefront({
         heroCaption: 'Neighborhood Kirana · 15–45 mins',
         accentHex: '#047857',
         accentDarkHex: '#065F46',
-        accentSoftBg: '#ECFDF5',
-        accentBorder: '#A7F3D0',
+        accentSoftBg: '#EBF7F1',
+        accentBorder: '#9AD4BA',
         searchPlaceholder: 'Search atta, spices, cold-pressed oil, dairy...',
         shortWorld: 'Kirana',
       };
@@ -1294,9 +1294,9 @@ export function BuyerStorefront({
         heroAlt: 'Minimalist apothecary wellness essentials on pale warm marble',
         heroCaption: 'Licensed Pharmacies · 1–2 hrs',
         accentHex: '#9E1B32',
-        accentDarkHex: '#7D1427',
-        accentSoftBg: '#FFF1F2',
-        accentBorder: '#FECDD3',
+        accentDarkHex: '#620F15',
+        accentSoftBg: '#FCE8EE',
+        accentBorder: '#E5B2C1',
         searchPlaceholder: 'Search medicines, wellness, skincare, devices...',
         shortWorld: 'Pharmacy',
       };
@@ -1311,9 +1311,9 @@ export function BuyerStorefront({
         heroAlt: 'Artisanal saffron biryani in clay handi with raita and garlic naan',
         heroCaption: 'Live Local Kitchens · 20–45 mins',
         accentHex: '#C2410C',
-        accentDarkHex: '#9A3412',
-        accentSoftBg: '#FFF7ED',
-        accentBorder: '#FED7AA',
+        accentDarkHex: '#8A2C0A',
+        accentSoftBg: '#FDEEE2',
+        accentBorder: '#E8BC96',
         searchPlaceholder: 'Search biryani, masala dosa, pizza, bowls...',
         shortWorld: 'Dining',
       };
@@ -1326,10 +1326,10 @@ export function BuyerStorefront({
       heroImage: heroMarketplaceImg,
       heroAlt: 'Curated lifestyle headphones, linen garment, ceramic mug, and brass lamp on travertine stone',
       heroCaption: 'Verified Local & National Sellers',
-      accentHex: '#9E1B32',
-      accentDarkHex: '#7A1226',
-      accentSoftBg: '#FFF1F2',
-      accentBorder: '#F2C6CF',
+      accentHex: '#A6153A',
+      accentDarkHex: '#620F15',
+      accentSoftBg: '#FBEAD9',
+      accentBorder: '#DFB892',
       searchPlaceholder: 'Search apparel, headphones, mobiles, home, PIN...',
       shortWorld: 'Marketplace',
     };
@@ -1402,36 +1402,56 @@ export function BuyerStorefront({
   const walletPoints = userProfile?.loyaltyPoints ?? 50;
 
   return (
-    <main className="bg-[#F8F5EF] text-[#161311]">
-      {/* Zone A: Signature Atelier Bazaar Split Hero (Editorial Masthead + Command Deck + World Frame + Perforated Coupon Pass) */}
-      <section className="border-b border-[#E0D8CC] bg-[#F8F5EF]">
+    <main className="bg-[#FCF3E8] text-[#271215]">
+      {/* Zone A: Signature Atelier Bazaar Split Hero (Champagne-Ruby-Gold Canvas + Bubble Heading Badge) */}
+      <section
+        className="relative overflow-hidden border-b border-[#E4C5A3]"
+        style={{
+          background:
+            'radial-gradient(640px 280px at 8% 12%, rgba(251,211,183,0.65), transparent 65%), radial-gradient(560px 260px at 92% 4%, rgba(166,21,58,0.12), transparent 64%), #FCF3E8',
+        }}
+      >
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 lg:pt-10 pb-6 sm:pb-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 xl:gap-10 items-stretch">
             {/* Left 7 Columns: Editorial Typography + Unified Architectural Command Deck */}
             <div className="lg:col-span-7 flex flex-col justify-between gap-6">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p
-                    className="font-mono text-[10.5px] sm:text-[11px] font-medium uppercase tracking-[0.2em]"
-                    style={{ color: theme.accentHex }}
+                  <span
+                    className="nav-bubble-pill inline-flex items-center px-3.5 py-1.5 border font-mono text-[10.5px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-white"
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.accentHex} 0%, ${theme.accentDarkHex} 100%)`,
+                      borderColor: '#DFB892',
+                      boxShadow: '0 8px 20px -10px rgba(98,15,21,0.55)',
+                    }}
                   >
-                    {theme.indexCode}
-                  </p>
+                    <span
+                      aria-hidden="true"
+                      className="nav-bubble-orb nav-bubble-orb-1"
+                      style={{ backgroundColor: 'rgba(252,231,202,0.34)' }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="nav-bubble-orb nav-bubble-orb-2"
+                      style={{ backgroundColor: 'rgba(252,231,202,0.28)' }}
+                    />
+                    <span className="relative z-10">{theme.indexCode}</span>
+                  </span>
                   <button
                     type="button"
                     onClick={() => (onOpenProfile ? onOpenProfile() : onOpenAccount())}
-                    className="inline-flex items-center gap-2 text-[11px] font-medium text-[#574F47] hover:text-[#161311] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 text-[11px] font-medium text-[#6E5552] hover:text-[#271215] transition-colors cursor-pointer"
                   >
-                    <span className="font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#EFEAE0] text-[#161311]">
+                    <span className="font-mono tabular-nums px-2.5 py-1 rounded-xl border border-[#DFB892] bg-[#F7E1CA] text-[#271215] font-semibold">
                       Wallet {formatINR(walletPoints)}
                     </span>
-                    <span className="w-6 h-6 rounded-full bg-[#161311] text-[#F8F5EF] text-[10px] font-bold inline-flex items-center justify-center">
+                    <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#A6153A] to-[#620F15] border border-[#DFB892]/70 text-[#FCF3E8] text-[10px] font-bold inline-flex items-center justify-center">
                       {isSignedIn && profileInitials ? profileInitials : <UserIcon className="w-3 h-3" />}
                     </span>
                   </button>
                 </div>
 
-                <h1 className="font-editorial text-[2.35rem] sm:text-[3.1rem] xl:text-[3.65rem] font-semibold leading-[1.03] tracking-[-0.025em] text-[#161311] max-w-[16ch]">
+                <h1 className="font-editorial text-[2.35rem] sm:text-[3.1rem] xl:text-[3.65rem] font-semibold leading-[1.03] tracking-[-0.025em] text-[#271215] max-w-[16ch]">
                   {theme.headline}
                 </h1>
 

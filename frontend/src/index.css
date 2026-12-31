@@ -4,13 +4,15 @@
   --font-display: "Cormorant Garamond", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-atelier-paper: #F8F5EF;
-  --color-atelier-sand: #EFEAE0;
-  --color-atelier-line: #E0D8CC;
-  --color-atelier-ink: #161311;
-  --color-atelier-muted: #665E55;
-  --color-atelier-crimson: #9E1B32;
-  --color-atelier-brass: #A8824A;
+  --color-atelier-paper: #FCF3E8;
+  --color-atelier-sand: #F7E1CA;
+  --color-atelier-line: #E4C5A3;
+  --color-atelier-ink: #271215;
+  --color-atelier-muted: #6E5552;
+  --color-atelier-crimson: #A6153A;
+  --color-atelier-wine: #620F15;
+  --color-atelier-brass: #C08964;
+  --color-atelier-gold: #DFB892;
 }
 
 @layer base {
@@ -24,8 +26,12 @@
   html {
     font-family: var(--font-sans);
     font-size: clamp(13.5px, 0.28vw + 12.6px, 16px);
-    background-color: #F8F5EF;
-    color: #161311;
+    background-color: #FCF3E8;
+    background-image:
+      radial-gradient(900px 420px at 8% 0%, rgba(251, 211, 183, 0.42), transparent 62%),
+      radial-gradient(760px 380px at 94% 2%, rgba(166, 21, 58, 0.08), transparent 60%);
+    background-attachment: fixed;
+    color: #271215;
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
     overscroll-behavior-y: none;
@@ -438,7 +444,7 @@
 /* Atelier Bazaar perforated coupon ticket stub */
 .ticket-stub {
   position: relative;
-  --stub-notch: #F8F5EF;
+  --stub-notch: #FCF3E8;
 }
 
 .ticket-stub::before,
@@ -450,7 +456,7 @@
   height: 14px;
   border-radius: 9999px;
   background-color: var(--stub-notch);
-  border: 1px solid #E0D8CC;
+  border: 1px solid #E4C5A3;
   transform: translateY(-50%);
   pointer-events: none;
   z-index: 2;
@@ -464,6 +470,123 @@
   right: -8px;
 }
 
+/* Curved-edge Rectangle World Headings with Floating Bubble Animations */
+@keyframes navBubbleRise1 {
+  0%, 100% {
+    transform: translate3d(-4px, 6px, 0) scale(0.85);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(8px, -10px, 0) scale(1.22);
+    opacity: 0.72;
+  }
+}
+
+@keyframes navBubbleRise2 {
+  0%, 100% {
+    transform: translate3d(5px, -6px, 0) scale(0.9);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(-9px, 8px, 0) scale(1.26);
+    opacity: 0.62;
+  }
+}
+
+@keyframes navBubbleRise3 {
+  0%, 100% {
+    transform: translate3d(0, 7px, 0) scale(0.75);
+    opacity: 0.24;
+  }
+  50% {
+    transform: translate3d(4px, -8px, 0) scale(1.15);
+    opacity: 0.58;
+  }
+}
+
+.nav-bubble-pill {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 14px;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background 240ms ease;
+}
+
+.nav-bubble-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 48%;
+  border-radius: 13px 13px 60% 60%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.04) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.nav-bubble-pill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 245, 232, 0.45) 48%,
+    transparent 70%
+  );
+  transform: translateX(-140%);
+  transition: transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.nav-bubble-pill:hover::after,
+.nav-bubble-pill:focus-visible::after {
+  transform: translateX(140%);
+}
+
+.nav-bubble-pill:hover {
+  transform: translateY(-1px);
+}
+
+.nav-bubble-pill:active {
+  transform: scale(0.96);
+}
+
+.nav-bubble-orb {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.nav-bubble-orb-1 {
+  width: 24px;
+  height: 24px;
+  left: -4px;
+  bottom: -6px;
+  animation: navBubbleRise1 4.2s ease-in-out infinite;
+}
+
+.nav-bubble-orb-2 {
+  width: 18px;
+  height: 18px;
+  right: 4px;
+  top: -5px;
+  animation: navBubbleRise2 5.1s ease-in-out infinite;
+}
+
+.nav-bubble-orb-3 {
+  width: 10px;
+  height: 10px;
+  left: 52%;
+  bottom: 2px;
+  animation: navBubbleRise3 3.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gloss-btn::after,
   .gloss-card::before,
@@ -472,16 +595,21 @@
   .gloss-enter-sweep,
   .bubble-tile::before,
   .bubble-tile::after,
-  .delivery-bar-shimmer::after {
+  .delivery-bar-shimmer::after,
+  .nav-bubble-pill::after {
     transition: none;
     animation: none;
     display: none;
   }
   .bubble-orb-a,
-  .bubble-orb-b {
+  .bubble-orb-b,
+  .nav-bubble-orb-1,
+  .nav-bubble-orb-2,
+  .nav-bubble-orb-3 {
     animation: none;
   }
-  .gloss-btn:active:not(:disabled) {
+  .gloss-btn:active:not(:disabled),
+  .nav-bubble-pill:active {
     transform: none;
   }
 }

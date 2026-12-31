@@ -168,7 +168,7 @@ export function MobileBottomNav({
       },
     ];
   } else {
-    accentColor = activeView === 'services' ? '#1D4ED8' : '#9E1B32';
+    accentColor = activeView === 'services' ? '#1D4ED8' : '#A6153A';
     items = [
       {
         id: 'shop',
@@ -213,7 +213,7 @@ export function MobileBottomNav({
     <div className="md:hidden fixed bottom-0 inset-x-0 z-40 pointer-events-none px-3 pb-[max(0.65rem,env(safe-area-inset-bottom,0px))] safe-x">
       <nav
         aria-label="Mobile Navigation"
-        className="pointer-events-auto mx-auto max-w-md rounded-2xl bg-[#161311]/94 backdrop-blur-xl border border-white/12 shadow-[0_14px_34px_-10px_rgba(22,19,17,0.5)] px-1.5 py-1"
+        className="pointer-events-auto mx-auto max-w-md rounded-2xl bg-[#271215]/95 backdrop-blur-xl border border-[#DFB892]/35 shadow-[0_14px_34px_-10px_rgba(39,18,21,0.6)] px-1.5 py-1"
       >
         <div className="grid grid-cols-5 h-[54px] gap-0.5">
           {items.map((item) => {
@@ -230,7 +230,7 @@ export function MobileBottomNav({
                 }}
                 aria-current={item.active ? 'page' : undefined}
                 className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[46px] px-1 text-[10px] leading-tight transition-colors cursor-pointer select-none ${
-                  item.active ? 'text-[#F8F5EF] font-semibold' : 'text-[#C2B8AB] font-medium hover:text-white'
+                  item.active ? 'text-[#FCF3E8] font-semibold' : 'text-[#DFB892]/80 font-medium hover:text-[#FCF3E8]'
                 }`}
               >
                 {item.active && (
@@ -238,17 +238,17 @@ export function MobileBottomNav({
                     layoutId="mobile-dock-active-pill"
                     transition={{ type: 'spring', stiffness: 460, damping: 34 }}
                     style={{ backgroundColor: accentColor }}
-                    className="absolute inset-0 rounded-xl shadow-sm"
+                    className="absolute inset-0 rounded-xl shadow-sm border border-[#DFB892]/45"
                   />
                 )}
                 <span className="relative z-10 flex items-center justify-center">
                   <Icon className={`w-[18px] h-[18px] shrink-0 ${item.active ? 'stroke-[2.2]' : 'stroke-[1.7]'}`} />
                   {hasBadge && (
                     <span
-                      className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tabular-nums ring-2 ring-[#161311]"
+                      className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tabular-nums ring-2 ring-[#271215]"
                       style={{
-                        backgroundColor: item.active ? '#F8F5EF' : accentColor,
-                        color: item.active ? '#161311' : '#FFFFFF',
+                        backgroundColor: item.active ? '#FCF3E8' : accentColor,
+                        color: item.active ? '#271215' : '#FFFFFF',
                       }}
                     >
                       {item.badge! > 99 ? '99+' : item.badge}

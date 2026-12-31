@@ -22,6 +22,7 @@ public class AppProperties {
     private KeepAlive keepalive = new KeepAlive();
     private Kafka kafka = new Kafka();
     private Solr solr = new Solr();
+    private Affiliate affiliate = new Affiliate();
 
     public Auth getAuth() { return auth; }
     public void setAuth(Auth auth) { this.auth = auth; }
@@ -52,6 +53,8 @@ public class AppProperties {
     public void setKafka(Kafka kafka) { this.kafka = kafka; }
     public Solr getSolr() { return solr; }
     public void setSolr(Solr solr) { this.solr = solr; }
+    public Affiliate getAffiliate() { return affiliate; }
+    public void setAffiliate(Affiliate affiliate) { this.affiliate = affiliate; }
 
     public static class Kafka {
         private boolean enabled = false;
@@ -244,5 +247,45 @@ public class AppProperties {
 
         public String getAllowedOrigins() { return allowedOrigins; }
         public void setAllowedOrigins(String allowedOrigins) { this.allowedOrigins = allowedOrigins; }
+    }
+
+    public static class Affiliate {
+        private boolean enabled = true;
+        private String amazonTag = "dzone-21";
+        private String amazonAccessKey = "";
+        private String amazonSecretKey = "";
+        private String amazonRegion = "eu-west-1";
+        private String amazonHost = "webservices.amazon.in";
+        private String flipkartId = "dzone";
+        private String flipkartToken = "";
+        private String cuelinksToken = "";
+        private boolean refreshEnabled = false;
+        private String refreshCron = "0 0 */6 * * *";
+        private int snapshotRetentionDays = 180;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public String getAmazonTag() { return amazonTag; }
+        public void setAmazonTag(String amazonTag) { this.amazonTag = amazonTag; }
+        public String getAmazonAccessKey() { return amazonAccessKey; }
+        public void setAmazonAccessKey(String amazonAccessKey) { this.amazonAccessKey = amazonAccessKey; }
+        public String getAmazonSecretKey() { return amazonSecretKey; }
+        public void setAmazonSecretKey(String amazonSecretKey) { this.amazonSecretKey = amazonSecretKey; }
+        public String getAmazonRegion() { return amazonRegion; }
+        public void setAmazonRegion(String amazonRegion) { this.amazonRegion = amazonRegion; }
+        public String getAmazonHost() { return amazonHost; }
+        public void setAmazonHost(String amazonHost) { this.amazonHost = amazonHost; }
+        public String getFlipkartId() { return flipkartId; }
+        public void setFlipkartId(String flipkartId) { this.flipkartId = flipkartId; }
+        public String getFlipkartToken() { return flipkartToken; }
+        public void setFlipkartToken(String flipkartToken) { this.flipkartToken = flipkartToken; }
+        public String getCuelinksToken() { return cuelinksToken; }
+        public void setCuelinksToken(String cuelinksToken) { this.cuelinksToken = cuelinksToken; }
+        public boolean isRefreshEnabled() { return refreshEnabled; }
+        public void setRefreshEnabled(boolean refreshEnabled) { this.refreshEnabled = refreshEnabled; }
+        public String getRefreshCron() { return refreshCron; }
+        public void setRefreshCron(String refreshCron) { this.refreshCron = refreshCron; }
+        public int getSnapshotRetentionDays() { return snapshotRetentionDays; }
+        public void setSnapshotRetentionDays(int snapshotRetentionDays) { this.snapshotRetentionDays = snapshotRetentionDays; }
     }
 }

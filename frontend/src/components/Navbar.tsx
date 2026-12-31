@@ -56,15 +56,27 @@ const STOREFRONT_SECTION_TABS: readonly {
   dotColor: string;
   activeText: string;
   barColor: string;
+  gradientFrom: string;
+  gradientTo: string;
+  softBg: string;
+  softBorder: string;
+  bubbleColor: string;
+  activeShadow: string;
 }[] = [
   {
     id: 'marketplace',
     label: 'Marketplace',
     shortLabel: 'Shop',
     icon: LayoutGrid,
-    dotColor: '#9E1B32',
-    activeText: '#161311',
-    barColor: '#9E1B32',
+    dotColor: '#A6153A',
+    activeText: '#FFFFFF',
+    barColor: '#A6153A',
+    gradientFrom: '#A6153A',
+    gradientTo: '#620F15',
+    softBg: '#FBEAD9',
+    softBorder: '#DFB892',
+    bubbleColor: 'rgba(166, 21, 58, 0.22)',
+    activeShadow: '0 8px 20px -8px rgba(166, 21, 58, 0.55)',
   },
   {
     id: 'groceries',
@@ -72,8 +84,14 @@ const STOREFRONT_SECTION_TABS: readonly {
     shortLabel: 'Kirana',
     icon: ShoppingBasket,
     dotColor: '#047857',
-    activeText: '#047857',
+    activeText: '#FFFFFF',
     barColor: '#047857',
+    gradientFrom: '#047857',
+    gradientTo: '#065F46',
+    softBg: '#EBF7F1',
+    softBorder: '#9AD4BA',
+    bubbleColor: 'rgba(4, 120, 87, 0.2)',
+    activeShadow: '0 8px 20px -8px rgba(4, 120, 87, 0.5)',
   },
   {
     id: 'pharmacy',
@@ -81,8 +99,14 @@ const STOREFRONT_SECTION_TABS: readonly {
     shortLabel: 'Pharmacy',
     icon: HeartPulse,
     dotColor: '#9E1B32',
-    activeText: '#9E1B32',
+    activeText: '#FFFFFF',
     barColor: '#9E1B32',
+    gradientFrom: '#B81D4E',
+    gradientTo: '#620F15',
+    softBg: '#FCE8EE',
+    softBorder: '#E5B2C1',
+    bubbleColor: 'rgba(184, 29, 78, 0.2)',
+    activeShadow: '0 8px 20px -8px rgba(158, 27, 50, 0.52)',
   },
   {
     id: 'food',
@@ -90,22 +114,51 @@ const STOREFRONT_SECTION_TABS: readonly {
     shortLabel: 'Food',
     icon: UtensilsCrossed,
     dotColor: '#C2410C',
-    activeText: '#C2410C',
+    activeText: '#FFFFFF',
     barColor: '#C2410C',
+    gradientFrom: '#C2410C',
+    gradientTo: '#8A2C0A',
+    softBg: '#FDEEE2',
+    softBorder: '#E8BC96',
+    bubbleColor: 'rgba(194, 65, 12, 0.2)',
+    activeShadow: '0 8px 20px -8px rgba(194, 65, 12, 0.5)',
   },
 ];
 
-function DZoneMonogram({ accent = '#9E1B32' }: { accent?: string }) {
+function BubbleOrbs({ color }: { color: string }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="nav-bubble-orb nav-bubble-orb-1"
+        style={{ backgroundColor: color }}
+      />
+      <span
+        aria-hidden="true"
+        className="nav-bubble-orb nav-bubble-orb-2"
+        style={{ backgroundColor: color }}
+      />
+      <span
+        aria-hidden="true"
+        className="nav-bubble-orb nav-bubble-orb-3"
+        style={{ backgroundColor: color }}
+      />
+    </>
+  );
+}
+
+function DZoneMonogram({ accent = '#A6153A' }: { accent?: string }) {
   return (
     <svg
-      width="22"
-      height="22"
+      width="24"
+      height="24"
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
       className="shrink-0"
     >
-      <rect x="3" y="3" width="18" height="18" transform="rotate(45 12 12)" stroke="#161311" strokeWidth="1.5" />
+      <rect x="3" y="3" width="18" height="18" transform="rotate(45 12 12)" stroke="#C08964" strokeWidth="1.6" />
+      <rect x="6" y="6" width="12" height="12" transform="rotate(45 12 12)" stroke="#271215" strokeWidth="1" />
       <rect x="8.5" y="8.5" width="7" height="7" transform="rotate(45 12 12)" fill={accent} />
     </svg>
   );
@@ -143,14 +196,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   const activeAccent = isClassifiedsHome
     ? '#0F766E'
     : isVolunteerHome
-      ? '#9F1239'
+      ? '#A6153A'
       : isServicesHome
         ? '#1D4ED8'
         : storefrontSection === 'groceries'
           ? '#047857'
           : storefrontSection === 'food'
             ? '#C2410C'
-            : '#9E1B32';
+            : '#A6153A';
 
   const activeHeaderLabel = isClassifiedsHome
     ? 'ReUse Exchange'
@@ -170,7 +223,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#F8F5EF]/92 backdrop-blur-xl border-b border-[#E0D8CC] safe-top safe-x">
+      <header className="sticky top-0 z-40 bg-[#FCF3E8]/94 backdrop-blur-xl border-b border-[#E4C5A3] shadow-[0_6px_24px_-16px_rgba(98,15,21,0.22)] safe-top safe-x">
         <div className="max-w-[1440px] mx-auto h-14 sm:h-[68px] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Minimalist Masthead Mark + Menu Drawer Trigger */}
           <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 shrink-0">
@@ -181,7 +234,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 aria-label="Toggle left navigation menu"
                 aria-expanded={sidebarOpen}
                 title="Open navigation menu"
-                className="h-9 w-9 sm:h-10 sm:w-10 rounded-full border border-[#D8CFC2] bg-white/70 text-[#161311] hover:border-[#161311] hover:bg-white active:scale-95 transition-all inline-flex items-center justify-center shrink-0 cursor-pointer"
+                className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl border border-[#DFB892] bg-[#FFF8F1] text-[#271215] hover:border-[#A6153A] hover:bg-white active:scale-95 transition-all inline-flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -195,13 +248,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <DZoneMonogram accent={activeAccent} />
               <div className="flex items-baseline gap-2 min-w-0">
-                <span className="font-editorial text-xl sm:text-2xl tracking-[0.06em] font-semibold text-[#161311] group-hover:text-[#9E1B32] transition-colors whitespace-nowrap leading-none">
+                <span className="font-editorial text-xl sm:text-2xl tracking-[0.06em] font-semibold text-[#271215] group-hover:text-[#A6153A] transition-colors whitespace-nowrap leading-none">
                   D-Zone
                 </span>
                 {!choosingRole && (
                   <>
-                    <span className="hidden 2xl:inline h-3.5 w-px bg-[#CFC6B8]" aria-hidden="true" />
-                    <span className="hidden 2xl:inline font-mono text-[10px] uppercase tracking-[0.16em] text-[#665E55] truncate">
+                    <span className="hidden 2xl:inline h-3.5 w-px bg-[#DFB892]" aria-hidden="true" />
+                    <span className="hidden 2xl:inline font-mono text-[10px] uppercase tracking-[0.16em] text-[#6E5552] truncate">
                       {activeHeaderLabel}
                     </span>
                   </>
@@ -210,141 +263,165 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           </div>
 
-          {/* Center: Editorial Index Tabs with Animated Bottom Hairline Indicator (Desktop >= 1024px) */}
+          {/* Center: Highlighted Curved-Edge Rectangle Headings with Bubble Animations (Desktop >= 1024px) */}
           {!choosingRole && (
             <nav
               aria-label="Storefront worlds"
-              className="hidden lg:flex flex-1 items-center justify-center h-full min-w-0 max-w-full overflow-x-auto no-scrollbar gap-0.5 xl:gap-1.5 px-2"
+              className="hidden lg:flex flex-1 items-center justify-start xl:justify-center min-w-0 max-w-full overflow-x-auto no-scrollbar gap-1 xl:gap-1.5 2xl:gap-2 px-1 xl:px-2 py-2"
             >
               {STOREFRONT_SECTION_TABS.map((tab) => {
+                const Icon = tab.icon;
                 const isActive = isShopView && storefrontSection === tab.id;
                 const featureKey = tab.id === 'groceries' ? 'kirana' : tab.id;
                 const isSoon = featureStatusMap?.[featureKey] === 'COMING_SOON';
                 if (featureStatusMap?.[featureKey] === 'HIDDEN') return null;
                 return (
-                  <button
+                  <motion.button
                     key={tab.id}
                     type="button"
+                    whileHover={{ y: -1 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => onSelectStorefrontSection(tab.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className="relative h-full px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1.5 text-[12px] xl:text-[13px] tracking-[0.01em] transition-colors whitespace-nowrap shrink-0 cursor-pointer group"
+                    className="nav-bubble-pill h-9 px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-[0.01em] whitespace-nowrap shrink-0 cursor-pointer border"
                     style={{
-                      color: isActive ? tab.activeText : '#574F47',
-                      fontWeight: isActive ? 700 : 500,
+                      background: isActive
+                        ? `linear-gradient(135deg, ${tab.gradientFrom} 0%, ${tab.gradientTo} 100%)`
+                        : tab.softBg,
+                      borderColor: isActive ? '#DFB892' : tab.softBorder,
+                      color: isActive ? tab.activeText : '#271215',
+                      fontWeight: isActive ? 700 : 600,
+                      boxShadow: isActive
+                        ? `${tab.activeShadow}, inset 0 1px 0 rgba(255,255,255,0.38)`
+                        : 'inset 0 1px 0 rgba(255,255,255,0.85), 0 3px 10px -6px rgba(98,15,21,0.22)',
                     }}
                   >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full transition-transform duration-200 group-hover:scale-125 shrink-0"
-                      style={{
-                        backgroundColor: isActive ? tab.dotColor : '#CFC6B8',
-                      }}
+                    <BubbleOrbs
+                      color={isActive ? 'rgba(252, 231, 202, 0.34)' : tab.bubbleColor}
                     />
-                    <span className="hidden 2xl:inline">{tab.label}</span>
-                    <span className="2xl:hidden">{tab.shortLabel}</span>
+                    <Icon
+                      className="relative z-10 w-3.5 h-3.5 shrink-0"
+                      style={{ color: isActive ? '#FCE7CA' : tab.dotColor }}
+                    />
+                    <span className="relative z-10 hidden 2xl:inline">{tab.label}</span>
+                    <span className="relative z-10 2xl:hidden">{tab.shortLabel}</span>
                     {isSoon && (
-                      <span className="text-[9px] font-mono uppercase tracking-wider px-1 py-px bg-[#EFEAE0] text-[#7A5928]">
+                      <span
+                        className="relative z-10 hidden 2xl:inline text-[8.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md font-bold"
+                        style={{
+                          backgroundColor: isActive ? 'rgba(252,231,202,0.24)' : '#F5D6BA',
+                          color: isActive ? '#FCE7CA' : '#620F15',
+                        }}
+                      >
                         Soon
                       </span>
                     )}
-                    {isActive && (
-                      <motion.span
-                        layoutId="navbar-world-underline"
-                        transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                        className="absolute inset-x-1.5 bottom-0 h-[2.5px]"
-                        style={{ backgroundColor: tab.barColor }}
-                      />
-                    )}
-                  </button>
+                  </motion.button>
                 );
               })}
 
               {featureStatusMap?.home_services !== 'HIDDEN' && (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.96 }}
                   onClick={onSelectServices}
                   aria-current={isServicesHome ? 'page' : undefined}
-                  className="relative h-full px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1.5 text-[12px] xl:text-[13px] tracking-[0.01em] transition-colors whitespace-nowrap shrink-0 cursor-pointer group"
+                  className="nav-bubble-pill h-9 px-2 xl:px-2.5 2xl:px-3.5 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] tracking-[0.01em] whitespace-nowrap shrink-0 cursor-pointer border"
                   style={{
-                    color: isServicesHome ? '#1D4ED8' : '#574F47',
-                    fontWeight: isServicesHome ? 700 : 500,
+                    background: isServicesHome
+                      ? 'linear-gradient(135deg, #1D4ED8 0%, #1E3A8A 100%)'
+                      : '#EEF4FF',
+                    borderColor: isServicesHome ? '#DFB892' : '#BDD3FA',
+                    color: isServicesHome ? '#FFFFFF' : '#1E3A8A',
+                    fontWeight: isServicesHome ? 700 : 600,
+                    boxShadow: isServicesHome
+                      ? '0 8px 20px -8px rgba(29,78,216,0.5), inset 0 1px 0 rgba(255,255,255,0.38)'
+                      : 'inset 0 1px 0 rgba(255,255,255,0.85)',
                   }}
                 >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full transition-transform duration-200 group-hover:scale-125"
-                    style={{ backgroundColor: isServicesHome ? '#1D4ED8' : '#CFC6B8' }}
+                  <BubbleOrbs
+                    color={isServicesHome ? 'rgba(252,231,202,0.3)' : 'rgba(29,78,216,0.16)'}
                   />
-                  <span>Services</span>
+                  <Wrench
+                    className="relative z-10 w-3.5 h-3.5 shrink-0"
+                    style={{ color: isServicesHome ? '#FCE7CA' : '#1D4ED8' }}
+                  />
+                  <span className="relative z-10">Services</span>
                   {featureStatusMap?.home_services === 'COMING_SOON' && (
-                    <span className="text-[9px] font-mono uppercase tracking-wider px-1 py-px bg-[#EFEAE0] text-[#7A5928]">
+                    <span
+                      className="relative z-10 hidden 2xl:inline text-[8.5px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md font-bold"
+                      style={{
+                        backgroundColor: isServicesHome ? 'rgba(252,231,202,0.24)' : '#DCE8FF',
+                        color: isServicesHome ? '#FCE7CA' : '#1E3A8A',
+                      }}
+                    >
                       Soon
                     </span>
                   )}
-                  {isServicesHome && (
-                    <motion.span
-                      layoutId="navbar-world-underline"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                      className="absolute inset-x-2 bottom-0 h-[2.5px] bg-[#1D4ED8]"
-                    />
-                  )}
-                </button>
+                </motion.button>
               )}
 
-              <span className="w-px h-4 bg-[#D8CFC2] mx-1 shrink-0" aria-hidden="true" />
+              <span className="w-px h-5 bg-[#DFB892] mx-0.5 shrink-0" aria-hidden="true" />
 
               {featureStatusMap?.reuse !== 'HIDDEN' && (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.96 }}
                   onClick={onSelectClassifieds}
                   aria-current={isClassifiedsHome ? 'page' : undefined}
-                  className="relative h-full px-2 xl:px-2.5 inline-flex items-center gap-1.5 text-[12px] xl:text-[13px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="nav-bubble-pill h-9 px-2 xl:px-2.5 2xl:px-3 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] whitespace-nowrap shrink-0 cursor-pointer border"
                   style={{
-                    color: isClassifiedsHome ? '#0F766E' : '#0F766E',
+                    background: isClassifiedsHome
+                      ? 'linear-gradient(135deg, #0F766E 0%, #115E59 100%)'
+                      : '#EBF7F5',
+                    borderColor: isClassifiedsHome ? '#DFB892' : '#A6D9D2',
+                    color: isClassifiedsHome ? '#FFFFFF' : '#0F766E',
                     fontWeight: isClassifiedsHome ? 700 : 600,
                   }}
                 >
-                  <Tag className="w-3.5 h-3.5 shrink-0" />
-                  <span>ReUse</span>
+                  <BubbleOrbs
+                    color={isClassifiedsHome ? 'rgba(252,231,202,0.3)' : 'rgba(15,118,110,0.16)'}
+                  />
+                  <Tag className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                  <span className="relative z-10">ReUse</span>
                   {classifiedsUnreadCount > 0 && (
-                    <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#0F766E] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
+                    <span className="relative z-10 min-w-[16px] h-[16px] px-1 rounded-full bg-[#0F766E] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
                       {classifiedsUnreadCount}
                     </span>
                   )}
-                  {isClassifiedsHome && (
-                    <motion.span
-                      layoutId="navbar-world-underline"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                      className="absolute inset-x-1.5 bottom-0 h-[2.5px] bg-[#0F766E]"
-                    />
-                  )}
-                </button>
+                </motion.button>
               )}
 
               {featureStatusMap?.volunteer !== 'HIDDEN' && (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.96 }}
                   onClick={onSelectVolunteer}
                   aria-current={isVolunteerHome ? 'page' : undefined}
-                  className="relative h-full px-2 xl:px-2.5 inline-flex items-center gap-1.5 text-[12px] xl:text-[13px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="nav-bubble-pill h-9 px-2 xl:px-2.5 2xl:px-3 inline-flex items-center gap-1 xl:gap-1.5 text-[11.5px] xl:text-[12px] 2xl:text-[13px] whitespace-nowrap shrink-0 cursor-pointer border"
                   style={{
-                    color: '#9F1239',
+                    background: isVolunteerHome
+                      ? 'linear-gradient(135deg, #A6153A 0%, #620F15 100%)'
+                      : '#FCE8EE',
+                    borderColor: isVolunteerHome ? '#DFB892' : '#E5B2C1',
+                    color: isVolunteerHome ? '#FFFFFF' : '#A6153A',
                     fontWeight: isVolunteerHome ? 700 : 600,
                   }}
                 >
-                  <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
-                  <span>Volunteer</span>
+                  <BubbleOrbs
+                    color={isVolunteerHome ? 'rgba(252,231,202,0.3)' : 'rgba(166,21,58,0.18)'}
+                  />
+                  <HeartHandshake className="relative z-10 w-3.5 h-3.5 shrink-0" />
+                  <span className="relative z-10">Volunteer</span>
                   {volunteerUnreadCount > 0 && (
-                    <span className="min-w-[16px] h-[16px] px-1 rounded-full bg-[#BE123C] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
+                    <span className="relative z-10 min-w-[16px] h-[16px] px-1 rounded-full bg-[#A6153A] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
                       {volunteerUnreadCount}
                     </span>
                   )}
-                  {isVolunteerHome && (
-                    <motion.span
-                      layoutId="navbar-world-underline"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                      className="absolute inset-x-2 bottom-0 h-[2.5px] bg-[#9F1239]"
-                    />
-                  )}
-                </button>
+                </motion.button>
               )}
             </nav>
           )}
@@ -355,9 +432,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenRolePicker}
-                className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-full border border-[#D8CFC2] bg-white/75 text-xs font-medium text-[#161311] hover:border-[#161311] hover:bg-white active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl border border-[#DFB892] bg-[#FFF8F1] text-xs font-semibold text-[#271215] hover:border-[#A6153A] hover:bg-white active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <ArrowLeftRight className="w-3.5 h-3.5 text-[#9E1B32]" />
+                <ArrowLeftRight className="w-3.5 h-3.5 text-[#A6153A]" />
                 <span className="hidden sm:inline">Roles</span>
               </button>
             )}
@@ -367,9 +444,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onOpenBag}
                 aria-label="Shopping Bag"
-                className="relative h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-full border border-[#D8CFC2] bg-white text-xs font-semibold text-[#161311] hover:border-[#161311] active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                className="relative h-9 sm:h-10 px-2.5 sm:px-3.5 rounded-xl border border-[#DFB892] bg-white text-xs font-semibold text-[#271215] hover:border-[#A6153A] active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#620F15]" />
                 <span className="hidden sm:inline">Bag</span>
                 {bagCount > 0 && (
                   <span
@@ -386,9 +463,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="gloss-btn h-9 sm:h-10 px-3 sm:px-4 rounded-full bg-[#161311] text-[#F8F5EF] text-xs font-semibold hover:bg-[#9E1B32] active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="gloss-btn h-9 sm:h-10 px-3 sm:px-4 rounded-xl bg-gradient-to-r from-[#A6153A] to-[#620F15] border border-[#DFB892]/70 text-[#FCF3E8] text-xs font-semibold hover:brightness-110 active:scale-95 transition-all inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-[0_6px_16px_-8px_rgba(98,15,21,0.55)]"
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5 text-[#FCE7CA]" />
                 <span>Sign In</span>
               </button>
             )}
@@ -397,86 +474,113 @@ export const Navbar: React.FC<NavbarProps> = ({
         <GlossyScrollSheen />
       </header>
 
-      {/* Mobile & Tablet Typographic Rail (< 1024px) — clean underline index tabs instead of rounded capsules */}
+      {/* Mobile & Tablet Highlighted Curved-Edge Rectangle Rail with Bubble Animations (< 1024px) */}
       {!choosingRole && (
-        <div className="lg:hidden bg-[#F8F5EF] border-b border-[#E0D8CC] px-3 sm:px-6 flex items-stretch gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory touch-pan-x safe-x">
+        <div className="lg:hidden bg-[#FCF3E8] border-b border-[#E4C5A3] px-3 sm:px-6 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory touch-pan-x safe-x">
           {STOREFRONT_SECTION_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = isShopView && storefrontSection === tab.id;
             return (
-              <button
+              <motion.button
                 key={`mob-${tab.id}`}
                 type="button"
+                whileTap={{ scale: 0.94 }}
                 onClick={() => onSelectStorefrontSection(tab.id)}
-                className="relative py-2.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs transition-colors cursor-pointer"
+                className="nav-bubble-pill px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer"
                 style={{
-                  color: isActive ? tab.activeText : '#665E55',
-                  fontWeight: isActive ? 700 : 500,
+                  background: isActive
+                    ? `linear-gradient(135deg, ${tab.gradientFrom} 0%, ${tab.gradientTo} 100%)`
+                    : tab.softBg,
+                  borderColor: isActive ? '#DFB892' : tab.softBorder,
+                  color: isActive ? '#FFFFFF' : '#271215',
+                  fontWeight: isActive ? 700 : 600,
+                  boxShadow: isActive ? tab.activeShadow : 'inset 0 1px 0 rgba(255,255,255,0.85)',
                 }}
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{tab.shortLabel}</span>
-                {isActive && (
-                  <span
-                    className="absolute inset-x-0 bottom-0 h-[2px]"
-                    style={{ backgroundColor: tab.barColor }}
-                  />
-                )}
-              </button>
+                <BubbleOrbs
+                  color={isActive ? 'rgba(252,231,202,0.34)' : tab.bubbleColor}
+                />
+                <Icon
+                  className="relative z-10 w-3.5 h-3.5 shrink-0"
+                  style={{ color: isActive ? '#FCE7CA' : tab.dotColor }}
+                />
+                <span className="relative z-10">{tab.shortLabel}</span>
+              </motion.button>
             );
           })}
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.94 }}
             onClick={onSelectServices}
             aria-current={isServicesHome ? 'page' : undefined}
-            className="relative py-2.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs transition-colors cursor-pointer"
+            className="nav-bubble-pill px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer"
             style={{
-              color: isServicesHome ? '#1D4ED8' : '#665E55',
-              fontWeight: isServicesHome ? 700 : 500,
+              background: isServicesHome
+                ? 'linear-gradient(135deg, #1D4ED8 0%, #1E3A8A 100%)'
+                : '#EEF4FF',
+              borderColor: isServicesHome ? '#DFB892' : '#BDD3FA',
+              color: isServicesHome ? '#FFFFFF' : '#1E3A8A',
+              fontWeight: isServicesHome ? 700 : 600,
             }}
           >
-            <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span>Services</span>
-            {isServicesHome && <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#1D4ED8]" />}
-          </button>
-          <button
+            <BubbleOrbs
+              color={isServicesHome ? 'rgba(252,231,202,0.3)' : 'rgba(29,78,216,0.16)'}
+            />
+            <Wrench className="relative z-10 w-3.5 h-3.5 shrink-0" />
+            <span className="relative z-10">Services</span>
+          </motion.button>
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.94 }}
             onClick={onSelectClassifieds}
             aria-current={isClassifiedsHome ? 'page' : undefined}
-            className="relative py-2.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs transition-colors cursor-pointer"
+            className="nav-bubble-pill px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer"
             style={{
-              color: '#0F766E',
+              background: isClassifiedsHome
+                ? 'linear-gradient(135deg, #0F766E 0%, #115E59 100%)'
+                : '#EBF7F5',
+              borderColor: isClassifiedsHome ? '#DFB892' : '#A6D9D2',
+              color: isClassifiedsHome ? '#FFFFFF' : '#0F766E',
               fontWeight: isClassifiedsHome ? 700 : 600,
             }}
           >
-            <Tag className="w-3.5 h-3.5 shrink-0" />
-            <span>ReUse</span>
+            <BubbleOrbs
+              color={isClassifiedsHome ? 'rgba(252,231,202,0.3)' : 'rgba(15,118,110,0.16)'}
+            />
+            <Tag className="relative z-10 w-3.5 h-3.5 shrink-0" />
+            <span className="relative z-10">ReUse</span>
             {classifiedsUnreadCount > 0 && (
-              <span className="min-w-[15px] h-[15px] px-1 rounded-full bg-[#0F766E] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
+              <span className="relative z-10 min-w-[15px] h-[15px] px-1 rounded-full bg-[#0F766E] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
                 {classifiedsUnreadCount}
               </span>
             )}
-            {isClassifiedsHome && <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#0F766E]" />}
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.94 }}
             onClick={onSelectVolunteer}
             aria-current={isVolunteerHome ? 'page' : undefined}
-            className="relative py-2.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs transition-colors cursor-pointer"
+            className="nav-bubble-pill px-3 py-1.5 inline-flex items-center gap-1.5 shrink-0 snap-start whitespace-nowrap text-xs border cursor-pointer"
             style={{
-              color: '#9F1239',
+              background: isVolunteerHome
+                ? 'linear-gradient(135deg, #A6153A 0%, #620F15 100%)'
+                : '#FCE8EE',
+              borderColor: isVolunteerHome ? '#DFB892' : '#E5B2C1',
+              color: isVolunteerHome ? '#FFFFFF' : '#A6153A',
               fontWeight: isVolunteerHome ? 700 : 600,
             }}
           >
-            <HeartHandshake className="w-3.5 h-3.5 shrink-0" />
-            <span>Volunteer</span>
+            <BubbleOrbs
+              color={isVolunteerHome ? 'rgba(252,231,202,0.3)' : 'rgba(166,21,58,0.18)'}
+            />
+            <HeartHandshake className="relative z-10 w-3.5 h-3.5 shrink-0" />
+            <span className="relative z-10">Volunteer</span>
             {volunteerUnreadCount > 0 && (
-              <span className="min-w-[15px] h-[15px] px-1 rounded-full bg-[#BE123C] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
+              <span className="relative z-10 min-w-[15px] h-[15px] px-1 rounded-full bg-[#A6153A] text-white text-[9px] font-mono font-bold inline-flex items-center justify-center">
                 {volunteerUnreadCount}
               </span>
             )}
-            {isVolunteerHome && <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#9F1239]" />}
-          </button>
+          </motion.button>
         </div>
       )}
     </>
