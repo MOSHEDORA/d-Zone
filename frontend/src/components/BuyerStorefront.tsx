@@ -1147,7 +1147,14 @@ export function BuyerStorefront({
       return false;
     });
 
+    const isAffiliateOrExternal = (p: Product) =>
+      p.sellerId === '__affiliate_partner__' || p.sellerId === '__online_brand_catalog__';
+
     return [...list].sort((a, b) => {
+      const aExt = isAffiliateOrExternal(a) ? 1 : 0;
+      const bExt = isAffiliateOrExternal(b) ? 1 : 0;
+      if (aExt !== bExt) return aExt - bExt;
+
       if (sortBy === 'price-asc') return a.price - b.price;
       if (sortBy === 'price-desc') return b.price - a.price;
       if (sortBy === 'popular') return b.soldCount - a.soldCount;

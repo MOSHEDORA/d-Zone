@@ -129,12 +129,18 @@ export function PriceCompareSection({
         return hay.includes(effectiveQuery);
       }
       return true;
-    });
+    }).sort((a, b) => (a.internalMatch ? 0 : 1) - (b.internalMatch ? 0 : 1));
   }, [enrichedItems, showAllCats, effectiveQuery, storefrontSection, activeCategory, winnerFilter]);
 
   const fallbackAllWhenEmpty =
     filteredItems.length === 0 && !effectiveQuery && winnerFilter === 'all' && !showAllCats;
-  const displayedItems = fallbackAllWhenEmpty ? enrichedItems.slice(0, 8) : filteredItems;
+  const displayedItems = fallbackAllWhenEmpty
+    ? [...enrichedItems]
+        .sort((a, b) => (a.internalMatch ? 0 : 1) - (b.internalMatch ? 0 : 1))
+        .slice(0, 8)
+    : filteredItems;
+  const internalDisplayedItems = displayedItems.filter((x) => Boolean(x.internalMatch));
+  const affiliateOnlyDisplayedItems = displayedItems.filter((x) => !x.internalMatch);
 
   const amazonBestCount = enrichedItems.filter((x) => x.comparison.lowestStore === 'amazon').length;
   const flipkartBestCount = enrichedItems.filter((x) => x.comparison.lowestStore === 'flipkart').length;
@@ -300,10 +306,10 @@ export function PriceCompareSection({
                 {(
                   [
                     { id: 'all', label: `All Deals (${enrichedItems.length})` },
+                    { id: 'internal', label: `In D-Zone (${internalMatchCount})` },
                     { id: 'amazon', label: `Amazon (${amazonBestCount})` },
                     { id: 'flipkart', label: `Flipkart (${flipkartBestCount})` },
                     { id: 'other', label: `Myntra/Croma/BB (${otherBestCount})` },
-                    { id: 'internal', label: `In D-Zone (${internalMatchCount})` },
                   ] as Array<{ id: WinnerFilter; label: string }>
                 ).map((pill) => {
                   const active = winnerFilter === pill.id;
@@ -343,8 +349,8 @@ export function PriceCompareSection({
               </p>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {displayedItems.map(({ aff, internalMatch, comparison, deal }) => {
+            {(() => {
+              const renderDealCard = ({ aff, internalMatch, comparison, deal }: (typeof displayedItems)[number]) => {
                 const bestDiscount = getDiscountPercent(comparison.lowestPrice, aff.mrp);
                 const apparel = isApparelProduct({
                   category: aff.category,
@@ -497,8 +503,40 @@ export function PriceCompareSection({
                     </div>
                   </article>
                 );
-              })}
-            </div>
+              };
+
+              return (
+                <div className="space-y-8">
+                  {internalDisplayedItems.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#9E1B32]">
+                          Our D-Zone Products ({internalDisplayedItems.length})
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        {internalDisplayedItems.map(renderDealCard)}
+                      </div>
+                    </div>
+                  )}
+
+                  {affiliateOnlyDisplayedItems.length > 0 && (
+                    <div className="space-y-3">
+                      {internalDisplayedItems.length > 0 && (
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#DCD3C6]">
+                          <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#5C544B]">
+                            Affiliate Partner Products ({affiliateOnlyDisplayedItems.length})
+                          </p>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        {affiliateOnlyDisplayedItems.map(renderDealCard)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </>
         )}
 

@@ -578,19 +578,24 @@ class AppStore extends ChangeNotifier {
       return true;
     }).toList();
 
-    switch (sortKey) {
-      case 'price-asc':
-        list.sort((a, b) => a.price.compareTo(b.price));
-        break;
-      case 'price-desc':
-        list.sort((a, b) => b.price.compareTo(a.price));
-        break;
-      case 'discount-desc':
-        list.sort((a, b) => b.discountPercent.compareTo(a.discountPercent));
-        break;
-      default:
-        break;
-    }
+    bool isExternal(Product p) =>
+        p.sellerId == '__affiliate_partner__' || p.sellerId == '__online_brand_catalog__';
+
+    list.sort((a, b) {
+      final aExt = isExternal(a) ? 1 : 0;
+      final bExt = isExternal(b) ? 1 : 0;
+      if (aExt != bExt) return aExt.compareTo(bExt);
+      switch (sortKey) {
+        case 'price-asc':
+          return a.price.compareTo(b.price);
+        case 'price-desc':
+          return b.price.compareTo(a.price);
+        case 'discount-desc':
+          return b.discountPercent.compareTo(a.discountPercent);
+        default:
+          return 0;
+      }
+    });
     return list;
   }
 
