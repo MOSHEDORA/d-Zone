@@ -124,6 +124,7 @@ import { classifyGarmentSlot, isApparelProduct } from '../lib/outfitAdvisor';
 import {
   AFFILIATE_CATALOG,
   affiliateProductToProduct,
+  compareAffiliatePrices,
   compareInternalProductWithPartners,
   fetchAffiliateCatalog,
   type AffiliateProduct,
@@ -1235,6 +1236,153 @@ export function BuyerStorefront({
     [filteredProducts, visibleCount]
   );
 
+  type HeroSpotlightSlide = {
+    id: string;
+    eyebrow: string;
+    badgeLabel: string;
+    badgeTone: 'crimson' | 'gold' | 'partner';
+    title: string;
+    imageUrl: string;
+    price: number;
+    mrp: number;
+    discountPct: number;
+    kind: 'internal' | 'affiliate';
+    internalProduct?: Product;
+    affiliateUrl?: string;
+  };
+
+  const heroSpotlightSlides = useMemo<HeroSpotlightSlide[]>(() => {
+    const isExternal = (p: Product) =>
+      p.sellerId === '__affiliate_partner__' || p.sellerId === '__online_brand_catalog__';
+
+    const ownProducts = sectionProducts.filter((p) => !isExternal(p) && Boolean(p.imageUrl || p.imageUrls?.[0]));
+
+    const toMillis = (ts: unknown): number => {
+      if (!ts) return 0;
+      if (typeof ts === 'number') return ts;
+      if (typeof ts === 'string') {
+        const parsed = Date.parse(ts);
+        return Number.isNaN(parsed) ? 0 : parsed;
+      }
+      if (typeof ts === 'object' && ts !== null && 'toMillis' in ts && typeof (ts as { toMillis: () => number }).toMillis === 'function') {
+        return (ts as { toMillis: () => number }).toMillis();
+      }
+      if (typeof ts === 'object' && ts !== null && 'seconds' in ts && typeof (ts as { seconds: number }).seconds === 'number') {
+        return (ts as { seconds: number }).seconds * 1000;
+      }
+      return 0;
+    };
+
+    const usedIds = new Set<string>();
+    const slides: HeroSpotlightSlide[] = [];
+
+    // 1. Best-offer D-Zone products first
+    const bestOwnOffers = [...ownProducts]
+      .map((p) => ({ p, disc: getDiscountPercent(p.price, p.mrp) }))
+      .filter((x) => x.disc >= 10)
+      .sort((a, b) => b.disc - a.disc);
+
+    for (const { p, disc } of bestOwnOffers.slice(0, 3)) {
+      if (usedIds.has(p.productId)) continue;
+      usedIds.add(p.productId);
+      slides.push({
+        id: `own-offer-${p.productId}`,
+        eyebrow: `${p.brand || 'D-Zone'} · Best Offer`,
+        badgeLabel: `HOT OFFER · -${disc}%`,
+        badgeTone: 'crimson',
+        title: p.title,
+        imageUrl: p.imageUrls?.[0] || p.imageUrl || '',
+        price: p.price,
+        mrp: p.mrp,
+        discountPct: disc,
+        kind: 'internal',
+        internalProduct: p,
+      });
+    }
+
+    // 2. Latest D-Zone arrivals
+    const latestOwn = [...ownProducts].sort(
+      (a, b) =>
+        Math.max(toMillis(b.updatedAt), toMillis(b.createdAt)) -
+        Math.max(toMillis(a.updatedAt), toMillis(a.createdAt))
+    );
+
+    for (const p of latestOwn) {
+      if (slides.length >= 6) break;
+      if (usedIds.has(p.productId)) continue;
+      usedIds.add(p.productId);
+      const disc = getDiscountPercent(p.price, p.mrp);
+      slides.push({
+        id: `own-new-${p.productId}`,
+        eyebrow: `${p.brand || 'D-Zone'} · Latest Arrival`,
+        badgeLabel: disc >= 15 ? `NEW · -${disc}% OFF` : 'NEW ARRIVAL',
+        badgeTone: 'gold',
+        title: p.title,
+        imageUrl: p.imageUrls?.[0] || p.imageUrl || '',
+        price: p.price,
+        mrp: p.mrp,
+        discountPct: disc,
+        kind: 'internal',
+        internalProduct: p,
+      });
+    }
+
+    // 3. Top affiliate partner offers (Amazon, Flipkart, Meesho) only after our own products
+    if (slides.length < 6) {
+      const partnerCandidates = [...affiliateCatalog]
+        .filter((aff) => Boolean(aff.imageUrl))
+        .map((aff) => {
+          const cmp = compareAffiliatePrices(aff, null);
+          const disc = getDiscountPercent(cmp.lowestPrice, aff.mrp);
+          return { aff, cmp, disc };
+        })
+        .sort((a, b) => b.disc - a.disc);
+
+      for (const { aff, cmp, disc } of partnerCandidates) {
+        if (slides.length >= 6) break;
+        const affTargetUrl =
+          cmp.lowestStore === 'flipkart'
+            ? cmp.flipkartUrl
+            : cmp.amazonUrl;
+        slides.push({
+          id: `aff-offer-${aff.id}`,
+          eyebrow: `${aff.brand} · Partner Offer`,
+          badgeLabel: disc > 0 ? `DEAL · -${disc}% OFF` : 'PARTNER DEAL',
+          badgeTone: 'partner',
+          title: aff.title,
+          imageUrl: aff.imageUrl,
+          price: cmp.lowestPrice,
+          mrp: aff.mrp,
+          discountPct: disc,
+          kind: 'affiliate',
+          affiliateUrl: affTargetUrl,
+        });
+      }
+    }
+
+    return slides;
+  }, [sectionProducts, affiliateCatalog]);
+
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
+
+  useEffect(() => {
+    setHeroSlideIdx(0);
+  }, [storefrontSection]);
+
+  useEffect(() => {
+    if (heroPaused || heroSpotlightSlides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setHeroSlideIdx((prev) => (prev + 1) % heroSpotlightSlides.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [heroPaused, heroSpotlightSlides.length]);
+
+  const activeHeroSlide =
+    heroSpotlightSlides.length > 0
+      ? heroSpotlightSlides[heroSlideIdx % heroSpotlightSlides.length]
+      : null;
+
   const activeDepartmentMeta =
     storefrontSection === 'groceries'
       ? getCategoryMeta(GROCERIES_CATEGORY)
@@ -1708,33 +1856,162 @@ export function BuyerStorefront({
 
             {/* Right 5 Columns: Art-Directed World Photography Frame + Perforated Boarding-Pass Coupon Ticket */}
             <div className="lg:col-span-5 flex flex-col gap-3.5">
-              <div className="relative flex-1 min-h-[240px] sm:min-h-[290px] lg:min-h-[300px] rounded-2xl overflow-hidden border border-[#DCD3C6] bg-[#EFEAE0]">
-                <img
-                  src={theme.heroImage}
-                  alt={theme.heroAlt}
-                  className="w-full h-full object-cover transition-transform duration-700 hover:scale-[1.03]"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#161311]/78 via-[#161311]/12 to-transparent pointer-events-none" />
-                <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 flex items-end justify-between gap-3 text-[#F8F5EF]">
-                  <div className="min-w-0">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8D5B0]">
-                      {theme.heroCaption}
-                    </p>
-                    <p className="font-editorial text-xl sm:text-2xl font-medium leading-tight mt-0.5">
-                      {deliveryTabCounts.quick > 0
-                        ? `${deliveryTabCounts.quick} instant items ready nearby`
-                        : `${sectionProducts.length} curated items in live stock`}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={scrollToCatalog}
-                    className="h-9 px-3.5 rounded-full bg-[#F8F5EF] text-[#161311] hover:bg-[#D4AF6A] text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
-                  >
-                    <span>Browse</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+              <div
+                onMouseEnter={() => setHeroPaused(true)}
+                onMouseLeave={() => setHeroPaused(false)}
+                className="relative flex-1 min-h-[240px] sm:min-h-[290px] lg:min-h-[300px] rounded-2xl overflow-hidden border border-[#DCD3C6] bg-[#EFEAE0]"
+              >
+                {activeHeroSlide ? (
+                  <>
+                    <SmartImage
+                      src={activeHeroSlide.imageUrl}
+                      fallbackSrc={theme.heroImage}
+                      alt={activeHeroSlide.title}
+                      fallbackLabel={activeHeroSlide.title}
+                      className="w-full h-full object-cover transition-transform duration-700 hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#161311]/88 via-[#161311]/25 to-[#161311]/25 pointer-events-none" />
+
+                    {/* Top Bar: Badge + Slide Controls */}
+                    <div className="absolute inset-x-0 top-0 p-3.5 sm:p-4 flex items-center justify-between gap-2">
+                      <span
+                        className={`px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-[0.14em] inline-flex items-center gap-1 shadow-xs ${
+                          activeHeroSlide.badgeTone === 'crimson'
+                            ? 'bg-[#9E1B32] text-white'
+                            : activeHeroSlide.badgeTone === 'gold'
+                              ? 'bg-[#D4AF6A] text-[#161311]'
+                              : 'bg-[#161311]/85 text-[#E8D5B0] border border-white/15 backdrop-blur-sm'
+                        }`}
+                      >
+                        {activeHeroSlide.badgeTone === 'crimson' ? (
+                          <Flame className="w-3 h-3" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        <span>{activeHeroSlide.badgeLabel}</span>
+                      </span>
+
+                      {heroSpotlightSlides.length > 1 && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label="Previous featured product"
+                            onClick={() =>
+                              setHeroSlideIdx(
+                                (prev) => (prev - 1 + heroSpotlightSlides.length) % heroSpotlightSlides.length
+                              )
+                            }
+                            className="w-8 h-8 rounded-full bg-[#161311]/70 hover:bg-[#161311] text-white inline-flex items-center justify-center backdrop-blur-sm transition-colors cursor-pointer"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Next featured product"
+                            onClick={() =>
+                              setHeroSlideIdx((prev) => (prev + 1) % heroSpotlightSlides.length)
+                            }
+                            className="w-8 h-8 rounded-full bg-[#161311]/70 hover:bg-[#161311] text-white inline-flex items-center justify-center backdrop-blur-sm transition-colors cursor-pointer"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bottom Overlay: Product Info + CTA + Indicator Dots */}
+                    <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 text-[#F8F5EF] space-y-2.5">
+                      <div className="flex items-end justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8D5B0] truncate">
+                            {activeHeroSlide.eyebrow}
+                          </p>
+                          <p className="font-editorial text-xl sm:text-2xl font-medium leading-tight mt-0.5 line-clamp-2">
+                            {activeHeroSlide.title}
+                          </p>
+                          <div className="flex items-baseline gap-2 mt-1">
+                            <span className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+                              {formatINR(activeHeroSlide.price)}
+                            </span>
+                            {activeHeroSlide.mrp > activeHeroSlide.price && (
+                              <span className="font-mono text-xs text-white/70 line-through tabular-nums">
+                                {formatINR(activeHeroSlide.mrp)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {activeHeroSlide.kind === 'internal' && activeHeroSlide.internalProduct ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectProduct(activeHeroSlide.internalProduct!)}
+                            className="h-9 px-3.5 rounded-full bg-[#F8F5EF] text-[#161311] hover:bg-[#D4AF6A] text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                          >
+                            <span>View</span>
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </button>
+                        ) : (
+                          <a
+                            href={activeHeroSlide.affiliateUrl || '#dzone-affiliate-compare'}
+                            target={activeHeroSlide.affiliateUrl ? '_blank' : undefined}
+                            rel={activeHeroSlide.affiliateUrl ? 'noopener noreferrer sponsored' : undefined}
+                            className="h-9 px-3.5 rounded-full bg-[#F8F5EF] text-[#161311] hover:bg-[#D4AF6A] text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
+                          >
+                            <span>Offer</span>
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+
+                      {heroSpotlightSlides.length > 1 && (
+                        <div className="flex items-center gap-1.5">
+                          {heroSpotlightSlides.map((s, idx) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              aria-label={`Show featured slide ${idx + 1}`}
+                              onClick={() => setHeroSlideIdx(idx)}
+                              className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                                idx === heroSlideIdx % heroSpotlightSlides.length
+                                  ? 'w-6 bg-[#D4AF6A]'
+                                  : 'w-2 bg-white/45 hover:bg-white/75'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <img
+                      src={theme.heroImage}
+                      alt={theme.heroAlt}
+                      className="w-full h-full object-cover transition-transform duration-700 hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#161311]/78 via-[#161311]/12 to-transparent pointer-events-none" />
+                    <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 flex items-end justify-between gap-3 text-[#F8F5EF]">
+                      <div className="min-w-0">
+                        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8D5B0]">
+                          {theme.heroCaption}
+                        </p>
+                        <p className="font-editorial text-xl sm:text-2xl font-medium leading-tight mt-0.5">
+                          {deliveryTabCounts.quick > 0
+                            ? `${deliveryTabCounts.quick} instant items ready nearby`
+                            : `${sectionProducts.length} curated items in live stock`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={scrollToCatalog}
+                        className="h-9 px-3.5 rounded-full bg-[#F8F5EF] text-[#161311] hover:bg-[#D4AF6A] text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                      >
+                        <span>Browse</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Perforated Boarding-Pass Coupon Stub (Replaces JioMart 2-card '+' bento) */}
@@ -1930,73 +2207,6 @@ export function BuyerStorefront({
           </div>
         </div>
       </section>
-
-      {/* Zone B: Asymmetric Editorial Department Mosaic (Marketplace Only — Zero Cream-Ribbon Grid) */}
-      {storefrontSection === 'marketplace' && marketplaceTiles.length > 0 && (
-        <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-12">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">
-            <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#9E1B32]">
-                Curated Departments
-              </p>
-              <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#161311] mt-0.5">
-                Explore by Aisle
-              </h2>
-            </div>
-            {activeCategory !== 'All' && (
-              <button
-                type="button"
-                onClick={() => handleSelectTile('All')}
-                className="text-xs font-semibold text-[#9E1B32] hover:underline self-start sm:self-auto cursor-pointer"
-              >
-                Show all departments ×
-              </button>
-            )}
-          </div>
-
-          {/* Row 1: Two Featured Magazine Spreads (6 + 6 cols on desktop) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 mb-4">
-            {marketplaceTiles.slice(0, 2).map((tile, idx) => (
-              <div key={tile.id} className="lg:col-span-6">
-                <AtelierDepartmentCard
-                  tile={tile}
-                  icon={CATEGORY_ICONS[tile.id]}
-                  thumbnailUrl={categoryThumbnails[tile.id]?.imageUrl || tile.thumbnailUrl}
-                  thumbnailFallbackUrl={
-                    categoryThumbnails[tile.id]?.fallbackUrl || tile.thumbnailFallbackUrl
-                  }
-                  isSelected={activeCategory === tile.id}
-                  inStockCount={categoryStats[tile.id] ?? 0}
-                  minPrice={categoryMinPrices[tile.id]}
-                  index={idx}
-                  featured
-                  onSelect={() => handleSelectTile(tile.id)}
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* Row 2+: Clean 4-Column Architectural Gallery Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
-            {marketplaceTiles.slice(2).map((tile, idx) => (
-              <AtelierDepartmentCard
-                key={tile.id}
-                tile={tile}
-                icon={CATEGORY_ICONS[tile.id]}
-                thumbnailUrl={categoryThumbnails[tile.id]?.imageUrl || tile.thumbnailUrl}
-                thumbnailFallbackUrl={
-                  categoryThumbnails[tile.id]?.fallbackUrl || tile.thumbnailFallbackUrl
-                }
-                isSelected={activeCategory === tile.id}
-                inStockCount={categoryStats[tile.id] ?? 0}
-                minPrice={categoryMinPrices[tile.id]}
-                index={idx + 2}
-                onSelect={() => handleSelectTile(tile.id)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
 
       {/* Zone C1: Dedicated Assisted Upload Concierge Strip (Groceries & Pharmacy Only) */}
       {(storefrontSection === 'groceries' || storefrontSection === 'pharmacy') && (

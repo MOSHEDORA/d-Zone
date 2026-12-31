@@ -480,24 +480,33 @@ export function PriceCompareSection({
                         </button>
                       )}
 
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-3 gap-1.5">
                         <a
                           href={comparison.amazonUrl}
                           target="_blank"
                           rel="noopener noreferrer sponsored"
-                          className="min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors border bg-[#FFFBEB] border-[#FDE68A] text-[#92400E] hover:border-[#B45309]"
+                          className="min-h-[34px] px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-0.5 transition-colors border bg-[#FFFBEB] border-[#FDE68A] text-[#92400E] hover:border-[#B45309]"
                         >
                           <span>Amazon</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                         </a>
                         <a
                           href={comparison.flipkartUrl}
                           target="_blank"
                           rel="noopener noreferrer sponsored"
-                          className="min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors border bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF] hover:border-[#1D4ED8]"
+                          className="min-h-[34px] px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-0.5 transition-colors border bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF] hover:border-[#1D4ED8]"
                         >
                           <span>Flipkart</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
+                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                        </a>
+                        <a
+                          href={buildPartnerSearchUrl('meesho', aff.amazonSearchQuery || aff.title)}
+                          target="_blank"
+                          rel="noopener noreferrer sponsored"
+                          className="min-h-[34px] px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-0.5 transition-colors border bg-[#FDF2F8] border-[#FBCFE8] text-[#9F2089] hover:border-[#9F2089]"
+                        >
+                          <span>Meesho</span>
+                          <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                         </a>
                       </div>
                     </div>

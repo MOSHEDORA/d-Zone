@@ -2,6 +2,7 @@ package com.dzone.app.controller;
 
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
+import com.dzone.app.service.AffiliateDiscoverySchedulerService;
 import com.dzone.app.service.AffiliatePriceService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -9,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -17,10 +19,16 @@ import java.util.Map;
 public class AffiliatePriceController {
 
     private final AffiliatePriceService affiliateService;
+    private final AffiliateDiscoverySchedulerService discoveryService;
     private final AuthHelper authHelper;
 
-    public AffiliatePriceController(AffiliatePriceService affiliateService, AuthHelper authHelper) {
+    public AffiliatePriceController(
+            AffiliatePriceService affiliateService,
+            AffiliateDiscoverySchedulerService discoveryService,
+            AuthHelper authHelper
+    ) {
         this.affiliateService = affiliateService;
+        this.discoveryService = discoveryService;
         this.authHelper = authHelper;
     }
 
@@ -39,7 +47,9 @@ public class AffiliatePriceController {
 
     @GetMapping("/affiliate/status")
     public Map<String, Object> getStatus() {
-        return affiliateService.getStatus();
+        Map<String, Object> out = new LinkedHashMap<>(affiliateService.getStatus());
+        out.put("discovery", discoveryService.getDiscoveryStatus());
+        return out;
     }
 
     @GetMapping("/affiliate/programs")
@@ -135,6 +145,13 @@ public class AffiliatePriceController {
         authHelper.requireAdmin();
         String feedName = body.get("feedName") instanceof String s ? s : "";
         return affiliateService.getAmazonFeedUrl(feedName);
+    }
+
+    @PostMapping("/affiliate/admin/discovery/run")
+    public Map<String, Object> runAffiliateDiscovery() {
+        AuthUserPrincipal admin = authHelper.requirePrincipal();
+        authHelper.requireAdmin();
+        return discoveryService.runDiscoveryCycle("admin:" + (admin.email() == null ? admin.uid() : admin.email()));
     }
 
     @GetMapping("/price-history/{productId}")

@@ -277,6 +277,9 @@ public class AppProperties {
         private String jiomartPartnerId = "";
         private boolean refreshEnabled = false;
         private String refreshCron = "0 0 */6 * * *";
+        private boolean discoveryEnabled = true;
+        private String discoveryCron = "0 */15 * * * *";
+        private int maxAffiliateProducts = 120;
         private int snapshotRetentionDays = 180;
 
         public boolean isEnabled() { return enabled; }
@@ -333,6 +336,12 @@ public class AppProperties {
         public void setRefreshEnabled(boolean refreshEnabled) { this.refreshEnabled = refreshEnabled; }
         public String getRefreshCron() { return refreshCron; }
         public void setRefreshCron(String refreshCron) { this.refreshCron = refreshCron; }
+        public boolean isDiscoveryEnabled() { return discoveryEnabled; }
+        public void setDiscoveryEnabled(boolean discoveryEnabled) { this.discoveryEnabled = discoveryEnabled; }
+        public String getDiscoveryCron() { return discoveryCron; }
+        public void setDiscoveryCron(String discoveryCron) { this.discoveryCron = discoveryCron; }
+        public int getMaxAffiliateProducts() { return maxAffiliateProducts; }
+        public void setMaxAffiliateProducts(int maxAffiliateProducts) { this.maxAffiliateProducts = maxAffiliateProducts; }
         public int getSnapshotRetentionDays() { return snapshotRetentionDays; }
         public void setSnapshotRetentionDays(int snapshotRetentionDays) { this.snapshotRetentionDays = snapshotRetentionDays; }
     }

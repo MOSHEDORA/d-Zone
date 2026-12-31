@@ -510,6 +510,10 @@ public class RuntimeSettingsService {
                 "Enable scheduled affiliate price history snapshots.",
                 () -> String.valueOf(p.getAffiliate().isRefreshEnabled()),
                 v -> p.getAffiliate().setRefreshEnabled(Boolean.parseBoolean(v))));
+        list.add(new SettingMeta("AFFILIATE_DISCOVERY_ENABLED", "Auto 15-Min Product Discovery", "affiliate", "boolean", false, false,
+                "Automatically rotate and discover Amazon, Flipkart & Meesho affiliate products every 15 minutes.",
+                () -> String.valueOf(p.getAffiliate().isDiscoveryEnabled()),
+                v -> p.getAffiliate().setDiscoveryEnabled(Boolean.parseBoolean(v))));
         list.add(new SettingMeta("AFFILIATE_SNAPSHOT_RETENTION_DAYS", "Price History Retention (days)", "affiliate", "number", false, false,
                 "Number of days to keep historical price snapshots (default: 180).",
                 () -> String.valueOf(p.getAffiliate().getSnapshotRetentionDays()),
