@@ -343,6 +343,32 @@ class AmazonCreatorsApiTests {
         assertEquals("Bearer mock-creators-token-1, Version 2.2", lastCatalogAuthHeader.get());
     }
 
+    @Test
+    void resolveAffiliateRedirectUsesOnDemandCreatorsApiAndPersistsDirectUrl() throws Exception {
+        AffiliateProductEntity item = new AffiliateProductEntity();
+        item.setProductId("test-ondemand-amz");
+        item.setBrand("Apple");
+        item.setTitle("Apple iPhone 15 Test");
+        item.setCategory("Mobiles & Tablets");
+        item.setAmazonSearchQuery("Apple iPhone 15 128 GB");
+        item.setAmazonPrice(57999);
+        item.setFlipkartPrice(56999);
+        item.setActive(true);
+        productRepo.save(item);
+
+        mockMvc.perform(get("/api/affiliate/go/amazon")
+                        .param("productId", "test-ondemand-amz")
+                        .param("format", "json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isDirectProduct").value(true))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("/dp/B0CHX1W1XY")))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("tag=doraapps777-21")));
+
+        AffiliateProductEntity saved = productRepo.findById("test-ondemand-amz").orElseThrow();
+        assertEquals("B0CHX1W1XY", saved.getAmazonAsin());
+        assertTrue(saved.getAmazonDirectUrl().contains("/dp/B0CHX1W1XY"));
+    }
+
     private static boolean handleCommonCatalogHeaders(HttpExchange ex) throws IOException {
         lastCatalogAuthHeader.set(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
         lastMarketplaceHeader.set(String.valueOf(ex.getRequestHeaders().getFirst("x-marketplace")));

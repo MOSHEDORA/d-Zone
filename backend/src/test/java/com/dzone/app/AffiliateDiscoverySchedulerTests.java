@@ -87,6 +87,19 @@ class AffiliateDiscoverySchedulerTests {
             assertEquals(Boolean.TRUE, run3.get("ok"));
             assertTrue(String.valueOf(run3.get("batch")).contains("Meesho"));
             assertEquals(initialCount + 9, productRepo.count());
+            mockMvc.perform(get("/api/affiliate/go/meesho")
+                            .param("productId", "disc-fash-anarkali")
+                            .param("format", "json"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isDirectProduct").value(true))
+                    .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("https://www.meesho.com/")))
+                    .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("/p/gnh4rj")));
+            mockMvc.perform(get("/api/affiliate/go/meesho")
+                            .param("productId", "disc-fash-saree")
+                            .param("format", "json"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isDirectProduct").value(true))
+                    .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("/p/gkzl0z")));
         } finally {
             SecurityContextHolder.clearContext();
         }

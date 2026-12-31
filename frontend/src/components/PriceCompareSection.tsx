@@ -500,7 +500,15 @@ export function PriceCompareSection({
                           <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                         </a>
                         <a
-                          href={buildPartnerSearchUrl('meesho', aff.amazonSearchQuery || aff.title)}
+                          href={
+                            comparison.quotes.find((q) => q.store === 'meesho')?.url ||
+                            buildPartnerSearchUrl(
+                              'meesho',
+                              aff.amazonSearchQuery || aff.title,
+                              aff.extraStores?.find((e) => e.store === 'meesho')?.url,
+                              aff.id
+                            )
+                          }
                           target="_blank"
                           rel="noopener noreferrer sponsored"
                           className="min-h-[34px] px-1.5 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center gap-0.5 transition-colors border bg-[#FDF2F8] border-[#FBCFE8] text-[#9F2089] hover:border-[#9F2089]"

@@ -59,8 +59,8 @@ class AffiliateProduct {
     this.extraStores = const [],
   });
 
-  String get amazonUrl => buildPartnerSearchUrl('amazon', searchQuery);
-  String get flipkartUrl => buildPartnerSearchUrl('flipkart', searchQuery);
+  String get amazonUrl => buildPartnerSearchUrl('amazon', searchQuery, productId: id);
+  String get flipkartUrl => buildPartnerSearchUrl('flipkart', searchQuery, productId: id);
 
   List<StoreQuoteEntry> buildAllQuotes({Product? internalMatch}) {
     final list = <StoreQuoteEntry>[];
@@ -95,7 +95,7 @@ class AffiliateProduct {
         store: ex.store,
         label: ex.label,
         price: ex.price,
-        url: buildPartnerSearchUrl(ex.store, searchQuery),
+        url: buildPartnerSearchUrl(ex.store, searchQuery, productId: id),
         accent: ex.accent,
         subtitle: '★ ${ex.rating.toStringAsFixed(1)}',
       ));
@@ -152,10 +152,14 @@ const List<({String id, String label})> kAllAffiliateStores = [
 /// Routes every outbound partner store open through the backend Affiliate
 /// Program Router (`/api/affiliate/go/{store}`) so no raw untagged links are
 /// emitted by the mobile client.
-String buildPartnerSearchUrl(String store, String query, {String? baseUrl}) {
+String buildPartnerSearchUrl(String store, String query, {String? baseUrl, String? productId}) {
   final cleanBase = (baseUrl ?? AffiliateConfig.defaultBaseUrl).trim().replaceAll(RegExp(r'/+$'), '');
   final st = store.trim().toLowerCase();
   final q = Uri.encodeQueryComponent(query.trim());
+  final pid = productId?.trim() ?? '';
+  if (pid.isNotEmpty) {
+    return '$cleanBase/api/affiliate/go/$st?productId=${Uri.encodeQueryComponent(pid)}&q=$q';
+  }
   return '$cleanBase/api/affiliate/go/$st?q=$q';
 }
 

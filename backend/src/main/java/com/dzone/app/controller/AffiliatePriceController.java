@@ -98,7 +98,7 @@ public class AffiliatePriceController {
                 capturedDate = LocalDate.now();
             }
         }
-        return affiliateService.updateProductPrices(productId, amazonPrice, flipkartPrice, capturedDate, eventLabel, "admin_override");
+        return affiliateService.updateProductPrices(productId, amazonPrice, flipkartPrice, capturedDate, eventLabel, "admin_override", body);
     }
 
     @GetMapping("/affiliate/admin/amazon/search")

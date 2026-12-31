@@ -279,7 +279,7 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
                                   Text(formatINR(q.price), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                                   const SizedBox(width: 8),
                                   GestureDetector(
-                                    onTap: () => _launch(buildPartnerSearchUrl(q.store, aff.searchQuery, baseUrl: widget.baseUrl)),
+                                    onTap: () => _launch(buildPartnerSearchUrl(q.store, aff.searchQuery, baseUrl: widget.baseUrl, productId: aff.id)),
                                     child: const Text('Open ↗', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
                                   ),
                                 ],

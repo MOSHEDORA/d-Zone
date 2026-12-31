@@ -172,6 +172,72 @@ class AffiliatePriceIntelligenceTests {
         assertTrue(productRepo.existsById(pid));
     }
 
+    @Test
+    void directProductUrlsResolveWithAffiliateTagsAndRespectAdminOverrides() throws Exception {
+        // Flipkart direct URL resolved from stored product entity even when no url param is passed
+        mockMvc.perform(get("/api/affiliate/go/flipkart")
+                        .param("productId", "aff-aud-sonywh1000")
+                        .param("format", "json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isDirectProduct").value(true))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("/p/itm96f759ebab85d")))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("affid=")));
+
+        // Direct Amazon URL gets Store ID tag=doraapps777-21 appended
+        mockMvc.perform(get("/api/affiliate/go/amazon")
+                        .param("url", "https://www.amazon.in/dp/B0CHX1W1XY")
+                        .param("format", "json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isDirectProduct").value(true))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("https://www.amazon.in/dp/B0CHX1W1XY")))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("tag=doraapps777-21")));
+
+        // Stored direct URL wins over a non-direct search URL
+        mockMvc.perform(get("/api/affiliate/go/myntra")
+                        .param("productId", "aff-app-levis-jeans")
+                        .param("url", "https://www.myntra.com/levis-jeans?rawQuery=levis")
+                        .param("format", "json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isDirectProduct").value(true))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("/31284359/buy")));
+
+        // BigBasket direct URL resolves from extraStores
+        mockMvc.perform(get("/api/affiliate/go/bigbasket")
+                        .param("productId", "aff-groc-fortune")
+                        .param("format", "json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isDirectProduct").value(true))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("/pd/274148/")));
+
+        // Admin override persists exact Amazon ASIN/direct URL, and backfillDirectUrls never overwrites it
+        affiliateService.updateProductPrices(
+                "aff-mob-iphone15",
+                null,
+                null,
+                LocalDate.now(),
+                "",
+                "admin_override",
+                Map.of(
+                        "amazonAsin", "b0chx1w1xy",
+                        "amazonDirectUrl", "https://www.amazon.in/dp/B0CHX1W1XY",
+                        "flipkartDirectUrl", "https://www.flipkart.com/custom-iphone/p/itmcustom123"
+                )
+        );
+        affiliateService.backfillDirectUrls();
+
+        mockMvc.perform(get("/api/affiliate/go/amazon")
+                        .param("productId", "aff-mob-iphone15")
+                        .param("format", "json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isDirectProduct").value(true))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("/dp/B0CHX1W1XY")))
+                .andExpect(jsonPath("$.url").value(org.hamcrest.Matchers.containsString("tag=doraapps777-21")));
+        assertEquals(
+                "https://www.flipkart.com/custom-iphone/p/itmcustom123",
+                productRepo.findById("aff-mob-iphone15").orElseThrow().getFlipkartDirectUrl()
+        );
+    }
+
     private void setAuth(String uid, String email) {
         AuthUserPrincipal p = new AuthUserPrincipal(uid, email, "Buyer", true);
         SecurityContextHolder.getContext().setAuthentication(

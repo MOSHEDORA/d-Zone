@@ -49,6 +49,7 @@ export interface AffiliateProduct {
     label: string;
     price: number;
     rating: number;
+    url?: string;
   }>;
   highlights: string[];
   matchKeywords: string[];
@@ -144,9 +145,11 @@ const STORE_COLORS: Record<PartnerStoreId, string> = {
 export function buildAffiliateRouterUrl(
   store: Exclude<PartnerStoreId, 'dzone'>,
   query: string,
-  directUrl?: string
+  directUrl?: string,
+  productId?: string
 ): string {
   const params = new URLSearchParams();
+  if (productId?.trim()) params.set('productId', productId.trim());
   if (query.trim()) params.set('q', query.trim());
   if (directUrl?.trim()) params.set('url', directUrl.trim());
   return `/api/affiliate/go/${encodeURIComponent(store)}?${params.toString()}`;
@@ -156,31 +159,35 @@ export function buildAmazonAffiliateUrl(input: {
   query: string;
   asin?: string;
   directUrl?: string;
+  productId?: string;
 }): string {
   if (input.asin && !input.directUrl) {
     const direct = `${appConfig.affiliate.amazonDomain}/dp/${encodeURIComponent(input.asin)}`;
-    return buildAffiliateRouterUrl('amazon', input.query, direct);
+    return buildAffiliateRouterUrl('amazon', input.query, direct, input.productId);
   }
-  return buildAffiliateRouterUrl('amazon', input.query, input.directUrl);
+  return buildAffiliateRouterUrl('amazon', input.query, input.directUrl, input.productId);
 }
 
 export function buildFlipkartAffiliateUrl(input: {
   query: string;
   pid?: string;
   directUrl?: string;
+  productId?: string;
 }): string {
   if (input.pid && !input.directUrl) {
     const direct = `${appConfig.affiliate.flipkartDomain}/p/itm?pid=${encodeURIComponent(input.pid)}`;
-    return buildAffiliateRouterUrl('flipkart', input.query, direct);
+    return buildAffiliateRouterUrl('flipkart', input.query, direct, input.productId);
   }
-  return buildAffiliateRouterUrl('flipkart', input.query, input.directUrl);
+  return buildAffiliateRouterUrl('flipkart', input.query, input.directUrl, input.productId);
 }
 
 export function buildPartnerSearchUrl(
   store: Exclude<PartnerStoreId, 'dzone'>,
-  query: string
+  query: string,
+  directUrl?: string,
+  productId?: string
 ): string {
-  return buildAffiliateRouterUrl(store, query);
+  return buildAffiliateRouterUrl(store, query, directUrl, productId);
 }
 
 export function parseQueryFromPastedUrl(rawInput: string): {
@@ -955,16 +962,22 @@ export function compareAffiliatePrices(
     query: qBase,
     asin: aff.amazonAsin,
     directUrl: aff.amazonDirectUrl,
+    productId: aff.id,
   });
   const flipkartUrl = buildFlipkartAffiliateUrl({
     query: aff.flipkartSearchQuery || aff.title,
     pid: aff.flipkartPid,
     directUrl: aff.flipkartDirectUrl,
+    productId: aff.id,
   });
-  const myntraUrl = buildPartnerSearchUrl('myntra', qBase);
-  const cromaUrl = buildPartnerSearchUrl('croma', qBase);
-  const ajioUrl = buildPartnerSearchUrl('ajio', qBase);
-  const bigbasketUrl = buildPartnerSearchUrl('bigbasket', qBase);
+  const extraUrlByStore = new Map<string, string>();
+  for (const ex of aff.extraStores || []) {
+    if (ex.url?.trim()) extraUrlByStore.set(ex.store, ex.url.trim());
+  }
+  const myntraUrl = buildPartnerSearchUrl('myntra', qBase, extraUrlByStore.get('myntra'), aff.id);
+  const cromaUrl = buildPartnerSearchUrl('croma', qBase, extraUrlByStore.get('croma'), aff.id);
+  const ajioUrl = buildPartnerSearchUrl('ajio', qBase, extraUrlByStore.get('ajio'), aff.id);
+  const bigbasketUrl = buildPartnerSearchUrl('bigbasket', qBase, extraUrlByStore.get('bigbasket'), aff.id);
 
   const rawQuotes: Array<Omit<StorePriceQuote, 'isLowest' | 'savingsVsHighest'>> = [];
   if (internalMatch && internalMatch.price > 0) {
@@ -1002,7 +1015,7 @@ export function compareAffiliatePrices(
         store: ex.store,
         label: ex.label,
         price: ex.price,
-        url: buildPartnerSearchUrl(ex.store, qBase),
+        url: buildPartnerSearchUrl(ex.store, qBase, ex.url, aff.id),
         inStock: true,
         badgeText: `★ ${ex.rating.toFixed(1)}`,
         accentColor: STORE_COLORS[ex.store],

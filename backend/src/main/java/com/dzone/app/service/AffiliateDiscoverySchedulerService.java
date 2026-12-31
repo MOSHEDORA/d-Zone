@@ -59,7 +59,9 @@ public class AffiliateDiscoverySchedulerService {
             String imageUrl,
             String query,
             List<String> highlights,
-            List<String> keywords
+            List<String> keywords,
+            String flipkartDirectUrl,
+            String meeshoUrl
     ) {}
 
     private static final List<DiscoveryBatch> BATCHES = List.of(
@@ -370,13 +372,18 @@ public class AffiliateDiscoverySchedulerService {
         p.setImageUrl(trunc(s.imageUrl(), 600));
         p.setAmazonSearchQuery(trunc(s.query(), 260));
         p.setFlipkartSearchQuery(trunc(s.query(), 260));
-        List<Map<String, Object>> extras = List.of(Map.of(
-                "store", "meesho",
-                "label", "Meesho",
-                "price", roundMoney(s.meeshoPrice()),
-                "rating", s.meeshoRating()
-        ));
-        p.setExtraStoresJson(toJson(extras));
+        if (isNonBlank(s.flipkartDirectUrl())) {
+            p.setFlipkartDirectUrl(trunc(s.flipkartDirectUrl(), 600));
+        }
+        Map<String, Object> meeshoEntry = new LinkedHashMap<>();
+        meeshoEntry.put("store", "meesho");
+        meeshoEntry.put("label", "Meesho");
+        meeshoEntry.put("price", roundMoney(s.meeshoPrice()));
+        meeshoEntry.put("rating", s.meeshoRating());
+        if (isNonBlank(s.meeshoUrl())) {
+            meeshoEntry.put("url", trunc(s.meeshoUrl(), 600));
+        }
+        p.setExtraStoresJson(toJson(List.of(meeshoEntry)));
         p.setHighlightsJson(toJson(s.highlights()));
         p.setMatchKeywordsJson(toJson(s.keywords()));
         p.setReferencePrice(true);
@@ -412,7 +419,18 @@ public class AffiliateDiscoverySchedulerService {
             String img, String query, List<String> highlights, List<String> keywords
     ) {
         return new CuratedDiscoverySeed(id, brand, title, category, subCategory, desc,
-                mrp, amz, fk, meesho, amzR, fkR, meeshoR, img, query, highlights, keywords);
+                mrp, amz, fk, meesho, amzR, fkR, meeshoR, img, query, highlights, keywords, "", "");
+    }
+
+    private static CuratedDiscoverySeed itemWithUrls(
+            String id, String brand, String title, String category, String subCategory, String desc,
+            double mrp, double amz, double fk, double meesho, double amzR, double fkR, double meeshoR,
+            String img, String query, List<String> highlights, List<String> keywords,
+            String flipkartDirectUrl, String meeshoUrl
+    ) {
+        return new CuratedDiscoverySeed(id, brand, title, category, subCategory, desc,
+                mrp, amz, fk, meesho, amzR, fkR, meeshoR, img, query, highlights, keywords,
+                flipkartDirectUrl, meeshoUrl);
     }
 
     private static List<CuratedDiscoverySeed> buildDiscoveryPool() {
@@ -464,13 +482,15 @@ public class AffiliateDiscoverySchedulerService {
                         List.of("boat stone", "bluetooth speaker")),
 
                 // Batch 2: Ethnic & Fashion (Meesho star category!)
-                item("disc-fash-anarkali", "Libas", "Women's Cotton Printed Anarkali Kurta Set with Dupatta", "Apparel & Fashion", "Ethnic Wear",
+                itemWithUrls("disc-fash-anarkali", "Libas", "Women's Cotton Printed Anarkali Kurta Set with Dupatta", "Apparel & Fashion", "Ethnic Wear",
                         "Breathable pure cotton flared Anarkali kurta paired with matching palazzo and printed dupatta.",
                         2799, 1199, 1099, 749, 4.2, 4.3, 4.3,
                         "https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=640&q=80",
                         "Cotton Printed Anarkali Kurta Set Dupatta",
                         List.of("Pure Cotton", "3-Piece Set", "Festive Ready"),
-                        List.of("anarkali kurta", "ethnic wear", "meesho fashion")),
+                        List.of("anarkali kurta", "ethnic wear", "meesho fashion"),
+                        "",
+                        "https://www.meesho.com/women-floral-printed-cotton-anarkali-kurta-pant-dupatta-set-vneck-34-sleeves-ethnic-wear-for-women/p/gnh4rj"),
                 item("disc-fash-linen-shirt", "Allen Solly", "Men's Slim Fit Cotton Linen Casual Shirt", "Apparel & Fashion", "Men's Casual Shirt",
                         "Crisp breathable cotton-linen blend shirt suited for summer office and weekend outings.",
                         2299, 1299, 1199, 649, 4.2, 4.2, 4.1,
@@ -478,13 +498,15 @@ public class AffiliateDiscoverySchedulerService {
                         "Men Slim Fit Cotton Linen Casual Shirt",
                         List.of("Cotton Linen", "Breathable", "Slim Fit"),
                         List.of("linen shirt", "mens shirt")),
-                item("disc-fash-saree", "Kanchipuram Weave", "Soft Silk Zari Woven Festive Saree with Blouse Piece", "Apparel & Fashion", "Sarees",
+                itemWithUrls("disc-fash-saree", "Kanchipuram Weave", "Soft Silk Zari Woven Festive Saree with Blouse Piece", "Apparel & Fashion", "Sarees",
                         "Rich zari border festive soft silk saree with lightweight drape and unstitched contrast blouse.",
                         3999, 1499, 1349, 899, 4.1, 4.2, 4.3,
                         "https://images.unsplash.com/photo-1583391733956-6c78276477e2?auto=format&fit=crop&w=640&q=80",
                         "Soft Silk Zari Woven Festive Saree",
                         List.of("Zari Border", "Blouse Included", "Festive"),
-                        List.of("silk saree", "festive saree")),
+                        List.of("silk saree", "festive saree"),
+                        "",
+                        "https://www.meesho.com/royal-jacquard-zari-weave-soft-silk-saree-party-festive-wear/p/gkzl0z"),
 
                 // Batch 3: Kitchen Appliances
                 item("disc-kit-airfryer", "Philips", "Philips HD9200/90 Rapid Air Digital Air Fryer (4.1L)", "Home & Kitchen", "Air Fryer",

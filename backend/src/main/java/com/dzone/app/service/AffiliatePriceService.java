@@ -82,10 +82,81 @@ public class AffiliatePriceService {
                     recordProductSnapshots(p, today, "", "seeded_reference");
                 }
                 log.info("Seeded {} multi-store affiliate reference products with initial daily snapshots.", seeded.size());
+            } else {
+                int updated = backfillDirectUrls();
+                if (updated > 0) {
+                    log.info("Backfilled verified direct product URLs on {} seeded affiliate product(s).", updated);
+                }
             }
         } catch (Exception e) {
             log.warn("Skipped affiliate seed initialization: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Non-destructively fills blank direct product URLs, ASINs, PIDs, and missing extraStore URLs
+     * from the curated seed catalog without overwriting any admin-edited or live-API values.
+     */
+    @Transactional
+    public int backfillDirectUrls() {
+        int updated = 0;
+        for (AffiliateProductEntity seed : buildSeedCatalog()) {
+            Optional<AffiliateProductEntity> existingOpt = productRepo.findById(seed.getProductId());
+            if (existingOpt.isEmpty()) continue;
+            AffiliateProductEntity existing = existingOpt.get();
+            boolean changed = false;
+
+            if (!isNonBlank(existing.getAmazonAsin()) && isNonBlank(seed.getAmazonAsin())) {
+                existing.setAmazonAsin(seed.getAmazonAsin());
+                changed = true;
+            }
+            if (!isNonBlank(existing.getAmazonDirectUrl()) && isNonBlank(seed.getAmazonDirectUrl())) {
+                existing.setAmazonDirectUrl(seed.getAmazonDirectUrl());
+                changed = true;
+            }
+            if (!isNonBlank(existing.getFlipkartPid()) && isNonBlank(seed.getFlipkartPid())) {
+                existing.setFlipkartPid(seed.getFlipkartPid());
+                changed = true;
+            }
+            if (!isNonBlank(existing.getFlipkartDirectUrl()) && isNonBlank(seed.getFlipkartDirectUrl())) {
+                existing.setFlipkartDirectUrl(seed.getFlipkartDirectUrl());
+                changed = true;
+            }
+
+            List<Map<String, Object>> seedExtras = parseListOfMaps(seed.getExtraStoresJson());
+            Map<String, String> seedUrls = new HashMap<>();
+            for (Map<String, Object> sx : seedExtras) {
+                String st = str(sx.get("store"), 32).toLowerCase(Locale.ROOT);
+                String u = str(sx.get("url"), 600);
+                if (!st.isEmpty() && isNonBlank(u)) {
+                    seedUrls.put(st, u);
+                }
+            }
+            if (!seedUrls.isEmpty()) {
+                List<Map<String, Object>> existingExtras = new ArrayList<>();
+                boolean extraChanged = false;
+                for (Map<String, Object> ex : parseListOfMaps(existing.getExtraStoresJson())) {
+                    Map<String, Object> copy = new LinkedHashMap<>(ex);
+                    String st = str(copy.get("store"), 32).toLowerCase(Locale.ROOT);
+                    String currentUrl = str(copy.get("url"), 600);
+                    if (!isNonBlank(currentUrl) && seedUrls.containsKey(st)) {
+                        copy.put("url", seedUrls.get(st));
+                        extraChanged = true;
+                    }
+                    existingExtras.add(copy);
+                }
+                if (extraChanged) {
+                    existing.setExtraStoresJson(toJson(existingExtras));
+                    changed = true;
+                }
+            }
+
+            if (changed) {
+                productRepo.save(existing);
+                updated++;
+            }
+        }
+        return updated;
     }
 
     public List<Map<String, Object>> listProducts(String category, String query) {
@@ -194,94 +265,186 @@ public class AffiliatePriceService {
 
         AppProperties.Affiliate cfg = properties.getAffiliate();
         String query = queryRaw == null ? "" : queryRaw.trim();
-        if (query.isEmpty() && isNonBlank(productId)) {
-            query = productRepo.findById(productId.trim())
-                    .map(p -> isNonBlank(p.getAmazonSearchQuery()) ? p.getAmazonSearchQuery() : p.getTitle())
-                    .orElse("");
+        Optional<AffiliateProductEntity> productOpt = isNonBlank(productId)
+                ? productRepo.findById(productId.trim())
+                : Optional.empty();
+
+        if (query.isEmpty() && productOpt.isPresent()) {
+            AffiliateProductEntity p = productOpt.get();
+            query = switch (store) {
+                case "flipkart" -> firstNonBlank(p.getFlipkartSearchQuery(), p.getTitle());
+                default -> firstNonBlank(p.getAmazonSearchQuery(), p.getTitle());
+            };
         }
+
+        String targetUrl = sanitizeStoreUrl(directUrlRaw, allowedHost);
+        boolean isDirectProduct = isDirectProductUrl(store, targetUrl);
+
+        // If caller did not pass a direct product URL, prefer the saved direct product URL on the entity.
+        if (!isDirectProduct && productOpt.isPresent()) {
+            String storedDirect = findStoredDirectUrl(productOpt.get(), store, allowedHost);
+            if (isNonBlank(storedDirect)) {
+                targetUrl = storedDirect;
+                isDirectProduct = isDirectProductUrl(store, targetUrl);
+            }
+        }
+
+        // If Amazon Creators API is live and we still don't have a direct product URL, fetch the exact top product URL on demand.
+        if (!isDirectProduct && "amazon".equals(store) && isNonBlank(query) && creatorsClient.isConfigured()) {
+            try {
+                AmazonCreatorsApiClient.SearchResponse sr = creatorsClient.searchItems(query, null, 1, 1, null, null);
+                if (!sr.items().isEmpty()) {
+                    AmazonCreatorsApiClient.CreatorsCatalogItem top = sr.items().get(0);
+                    String resolvedDirect = sanitizeStoreUrl(top.detailPageUrl(), allowedHost);
+                    if (resolvedDirect.isEmpty() && isNonBlank(top.asin())) {
+                        resolvedDirect = "https://www.amazon.in/dp/" + URLEncoder.encode(top.asin().trim().toUpperCase(Locale.ROOT), StandardCharsets.UTF_8);
+                    }
+                    if (isNonBlank(resolvedDirect)) {
+                        targetUrl = resolvedDirect;
+                        isDirectProduct = true;
+                        // Persist exact ASIN + direct URL back to the entity for future clicks.
+                        if (productOpt.isPresent()) {
+                            AffiliateProductEntity p = productOpt.get();
+                            if (!isNonBlank(p.getAmazonAsin()) && isNonBlank(top.asin())) {
+                                p.setAmazonAsin(str(top.asin(), 32));
+                            }
+                            if (!isNonBlank(p.getAmazonDirectUrl())) {
+                                p.setAmazonDirectUrl(str(resolvedDirect, 600));
+                            }
+                            productRepo.save(p);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("On-demand Amazon Creators direct URL lookup skipped for '{}': {}", query, e.getMessage());
+            }
+        }
+
         if (query.isEmpty()) query = "best deals";
 
         String encodedQ = URLEncoder.encode(query, StandardCharsets.UTF_8);
         String slug = query.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
-        String targetUrl = sanitizeStoreUrl(directUrlRaw, allowedHost);
-        String mode = "tagged_search";
-        String partnerTag = "";
+        String mode = isDirectProduct ? "direct_product" : "tagged_search";
+        String partnerTag = resolveStorePartnerTag(cfg, store);
 
         if (targetUrl.isEmpty()) {
             switch (store) {
-                case "amazon" -> {
-                    partnerTag = firstNonBlank(cfg.getAmazonTag(), "doraapps777-21");
-                    targetUrl = "https://www.amazon.in/s?k=" + encodedQ + "&tag=" + URLEncoder.encode(partnerTag, StandardCharsets.UTF_8) + "&ref=dzone_aff";
-                    mode = "direct_program";
-                }
-                case "flipkart" -> {
-                    partnerTag = firstNonBlank(cfg.getFlipkartId(), "dzone");
-                    targetUrl = "https://www.flipkart.com/search?q=" + encodedQ + "&affid=" + URLEncoder.encode(partnerTag, StandardCharsets.UTF_8) + "&affExtParam1=dzone";
-                    mode = "direct_program";
-                }
-                case "meesho" -> {
-                    partnerTag = cfg.getMeeshoPartnerId();
-                    targetUrl = "https://www.meesho.com/search?q=" + encodedQ;
-                }
-                case "myntra" -> {
-                    partnerTag = cfg.getMyntraPartnerId();
-                    targetUrl = "https://www.myntra.com/" + (slug.isEmpty() ? "fashion" : slug) + "?rawQuery=" + encodedQ;
-                }
-                case "croma" -> {
-                    partnerTag = cfg.getCromaPartnerId();
-                    targetUrl = "https://www.croma.com/searchB?q=" + encodedQ + "%3Arelevance&text=" + encodedQ;
-                }
-                case "ajio" -> {
-                    partnerTag = cfg.getAjioPartnerId();
-                    targetUrl = "https://www.ajio.com/search/?text=" + encodedQ;
-                }
-                case "bigbasket" -> {
-                    partnerTag = cfg.getBigbasketPartnerId();
-                    targetUrl = "https://www.bigbasket.com/ps/?q=" + encodedQ;
-                }
-                case "nykaa" -> {
-                    partnerTag = cfg.getNykaaPartnerId();
-                    targetUrl = "https://www.nykaa.com/search/result/?q=" + encodedQ;
-                }
-                case "tatacliq" -> {
-                    partnerTag = cfg.getTatacliqPartnerId();
-                    targetUrl = "https://www.tatacliq.com/search/?searchCategory=all&text=" + encodedQ;
-                }
-                case "jiomart" -> {
-                    partnerTag = cfg.getJiomartPartnerId();
-                    targetUrl = "https://www.jiomart.com/search/" + encodedQ;
-                }
+                case "amazon" -> targetUrl = "https://www.amazon.in/s?k=" + encodedQ;
+                case "flipkart" -> targetUrl = "https://www.flipkart.com/search?q=" + encodedQ;
+                case "meesho" -> targetUrl = "https://www.meesho.com/search?q=" + encodedQ;
+                case "myntra" -> targetUrl = "https://www.myntra.com/" + (slug.isEmpty() ? "fashion" : slug) + "?rawQuery=" + encodedQ;
+                case "croma" -> targetUrl = "https://www.croma.com/searchB?q=" + encodedQ + "%3Arelevance&text=" + encodedQ;
+                case "ajio" -> targetUrl = "https://www.ajio.com/search/?text=" + encodedQ;
+                case "bigbasket" -> targetUrl = "https://www.bigbasket.com/ps/?q=" + encodedQ;
+                case "nykaa" -> targetUrl = "https://www.nykaa.com/search/result/?q=" + encodedQ;
+                case "tatacliq" -> targetUrl = "https://www.tatacliq.com/search/?searchCategory=all&text=" + encodedQ;
+                case "jiomart" -> targetUrl = "https://www.jiomart.com/search/" + encodedQ;
             }
         }
 
         String finalUrl = targetUrl;
-        if (!"amazon".equals(store) && !"flipkart".equals(store)) {
-            if (isNonBlank(partnerTag)) {
-                String sep = targetUrl.contains("?") ? "&" : "?";
-                finalUrl = targetUrl + sep + "aff_id=" + URLEncoder.encode(partnerTag.trim(), StandardCharsets.UTF_8) + "&utm_source=dzone_affiliate&utm_medium=affiliate";
-                mode = "direct_program";
-            } else if (isNonBlank(cfg.getCuelinksChannelId())) {
-                finalUrl = "https://linksredirect.com/?cid=" + URLEncoder.encode(cfg.getCuelinksChannelId().trim(), StandardCharsets.UTF_8)
-                        + "&source=linkkit&url=" + URLEncoder.encode(targetUrl, StandardCharsets.UTF_8);
-                mode = "cuelinks_network";
+        if ("amazon".equals(store)) {
+            finalUrl = appendQueryParamIfMissing(finalUrl, "tag", partnerTag);
+            finalUrl = appendQueryParamIfMissing(finalUrl, "ref", "dzone_aff");
+            mode = isDirectProduct ? "direct_product" : "direct_program";
+        } else if ("flipkart".equals(store)) {
+            finalUrl = appendQueryParamIfMissing(finalUrl, "affid", partnerTag);
+            finalUrl = appendQueryParamIfMissing(finalUrl, "affExtParam1", "dzone");
+            mode = isDirectProduct ? "direct_product" : "direct_program";
+        } else if (isNonBlank(partnerTag)) {
+            finalUrl = appendQueryParamIfMissing(finalUrl, "aff_id", partnerTag.trim());
+            finalUrl = appendQueryParamIfMissing(finalUrl, "utm_source", "dzone_affiliate");
+            finalUrl = appendQueryParamIfMissing(finalUrl, "utm_medium", "affiliate");
+            mode = isDirectProduct ? "direct_product" : "direct_program";
+        } else if (isNonBlank(cfg.getCuelinksChannelId())) {
+            finalUrl = "https://linksredirect.com/?cid=" + URLEncoder.encode(cfg.getCuelinksChannelId().trim(), StandardCharsets.UTF_8)
+                    + "&source=linkkit&url=" + URLEncoder.encode(targetUrl, StandardCharsets.UTF_8);
+            mode = isDirectProduct ? "cuelinks_direct_product" : "cuelinks_network";
+        } else {
+            finalUrl = appendQueryParamIfMissing(finalUrl, "utm_source", "dzone_affiliate");
+            finalUrl = appendQueryParamIfMissing(finalUrl, "utm_medium", "affiliate");
+            finalUrl = appendQueryParamIfMissing(finalUrl, "utm_campaign", "dzone_" + store);
+            if (isNonBlank(cfg.getEarnkaroId())) {
+                finalUrl = appendQueryParamIfMissing(finalUrl, "ek_id", cfg.getEarnkaroId().trim());
+                mode = isDirectProduct ? "earnkaro_direct_product" : "earnkaro_network";
             } else {
-                String sep = targetUrl.contains("?") ? "&" : "?";
-                finalUrl = targetUrl + sep + "utm_source=dzone_affiliate&utm_medium=affiliate&utm_campaign=dzone_" + store;
-                if (isNonBlank(cfg.getEarnkaroId())) {
-                    finalUrl += "&ek_id=" + URLEncoder.encode(cfg.getEarnkaroId().trim(), StandardCharsets.UTF_8);
-                    mode = "earnkaro_network";
-                } else {
-                    mode = "pending_program_id";
-                }
+                mode = isDirectProduct ? "direct_product_pending_program_id" : "pending_program_id";
             }
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("store", store);
         out.put("mode", mode);
+        out.put("isDirectProduct", isDirectProduct);
         out.put("url", finalUrl);
         out.put("query", query);
         return out;
+    }
+
+    private String findStoredDirectUrl(AffiliateProductEntity p, String store, String allowedHost) {
+        if ("amazon".equals(store)) {
+            String direct = sanitizeStoreUrl(p.getAmazonDirectUrl(), allowedHost);
+            if (isNonBlank(direct)) return direct;
+            if (isNonBlank(p.getAmazonAsin())) {
+                return "https://www.amazon.in/dp/" + URLEncoder.encode(p.getAmazonAsin().trim().toUpperCase(Locale.ROOT), StandardCharsets.UTF_8);
+            }
+            return "";
+        }
+        if ("flipkart".equals(store)) {
+            String direct = sanitizeStoreUrl(p.getFlipkartDirectUrl(), allowedHost);
+            if (isNonBlank(direct)) return direct;
+            if (isNonBlank(p.getFlipkartPid())) {
+                return "https://www.flipkart.com/p/itm?pid=" + URLEncoder.encode(p.getFlipkartPid().trim(), StandardCharsets.UTF_8);
+            }
+            return "";
+        }
+        for (Map<String, Object> ex : parseListOfMaps(p.getExtraStoresJson())) {
+            String exStore = str(ex.get("store"), 32).toLowerCase(Locale.ROOT);
+            if (store.equals(exStore)) {
+                String exUrl = sanitizeStoreUrl(str(ex.get("url"), 600), allowedHost);
+                if (isNonBlank(exUrl)) return exUrl;
+            }
+        }
+        return "";
+    }
+
+    private static String resolveStorePartnerTag(AppProperties.Affiliate cfg, String store) {
+        return switch (store) {
+            case "amazon" -> firstNonBlank(cfg.getAmazonTag(), "doraapps777-21");
+            case "flipkart" -> firstNonBlank(cfg.getFlipkartId(), "dzone");
+            case "meesho" -> cfg.getMeeshoPartnerId();
+            case "myntra" -> cfg.getMyntraPartnerId();
+            case "croma" -> cfg.getCromaPartnerId();
+            case "ajio" -> cfg.getAjioPartnerId();
+            case "bigbasket" -> cfg.getBigbasketPartnerId();
+            case "nykaa" -> cfg.getNykaaPartnerId();
+            case "tatacliq" -> cfg.getTatacliqPartnerId();
+            case "jiomart" -> cfg.getJiomartPartnerId();
+            default -> "";
+        };
+    }
+
+    private static String appendQueryParamIfMissing(String url, String key, String value) {
+        if (!isNonBlank(url) || !isNonBlank(value)) return url;
+        String lower = url.toLowerCase(Locale.ROOT);
+        String k = key.toLowerCase(Locale.ROOT);
+        if (lower.contains("?" + k + "=") || lower.contains("&" + k + "=")) {
+            return url;
+        }
+        String sep = url.contains("?") ? "&" : "?";
+        return url + sep + URLEncoder.encode(key, StandardCharsets.UTF_8) + "=" + URLEncoder.encode(value.trim(), StandardCharsets.UTF_8);
+    }
+
+    private static boolean isDirectProductUrl(String store, String url) {
+        if (!isNonBlank(url)) return false;
+        String l = url.toLowerCase(Locale.ROOT);
+        return switch (store) {
+            case "amazon" -> l.contains("/dp/") || l.contains("/gp/product/");
+            case "flipkart" -> l.contains("/p/") || l.contains("pid=");
+            case "meesho" -> l.contains("/p/");
+            case "myntra" -> l.endsWith("/buy") || l.contains("/buy?");
+            default -> !l.contains("/search") && !l.contains("/ps/?");
+        };
     }
 
     private String sanitizeStoreUrl(String raw, String allowedHost) {
@@ -471,17 +634,78 @@ public class AffiliatePriceService {
             String eventLabel,
             String source
     ) {
+        return updateProductPrices(productId, amazonPrice, flipkartPrice, capturedDate, eventLabel, source, null);
+    }
+
+    @Transactional
+    public Map<String, Object> updateProductPrices(
+            String productId,
+            Double amazonPrice,
+            Double flipkartPrice,
+            LocalDate capturedDate,
+            String eventLabel,
+            String source,
+            Map<String, Object> extraFields
+    ) {
         AffiliateProductEntity p = productRepo.findById(productId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Affiliate product not found."));
-        if (amazonPrice != null && amazonPrice > 0) p.setAmazonPrice(roundMoney(amazonPrice));
-        if (flipkartPrice != null && flipkartPrice > 0) p.setFlipkartPrice(roundMoney(flipkartPrice));
-        p.setReferencePrice(false);
-        p.setSource(isNonBlank(source) ? source : "admin_override");
+        boolean priceUpdated = false;
+        if (amazonPrice != null && amazonPrice > 0) {
+            p.setAmazonPrice(roundMoney(amazonPrice));
+            priceUpdated = true;
+        }
+        if (flipkartPrice != null && flipkartPrice > 0) {
+            p.setFlipkartPrice(roundMoney(flipkartPrice));
+            priceUpdated = true;
+        }
+        if (extraFields != null) {
+            if (extraFields.containsKey("amazonAsin")) {
+                p.setAmazonAsin(str(extraFields.get("amazonAsin"), 32).toUpperCase(Locale.ROOT));
+            }
+            if (extraFields.containsKey("amazonDirectUrl")) {
+                String raw = str(extraFields.get("amazonDirectUrl"), 600);
+                p.setAmazonDirectUrl(raw.isEmpty() ? "" : sanitizeStoreUrl(raw, STORE_ALLOWED_HOSTS.get("amazon")));
+            }
+            if (extraFields.containsKey("flipkartPid")) {
+                p.setFlipkartPid(str(extraFields.get("flipkartPid"), 64));
+            }
+            if (extraFields.containsKey("flipkartDirectUrl")) {
+                String raw = str(extraFields.get("flipkartDirectUrl"), 600);
+                p.setFlipkartDirectUrl(raw.isEmpty() ? "" : sanitizeStoreUrl(raw, STORE_ALLOWED_HOSTS.get("flipkart")));
+            }
+            if (extraFields.get("extraStores") instanceof List<?> rawExtras) {
+                List<Map<String, Object>> cleaned = new ArrayList<>();
+                for (Object item : rawExtras) {
+                    if (!(item instanceof Map<?, ?> m)) continue;
+                    String st = str(m.get("store"), 32).toLowerCase(Locale.ROOT);
+                    String allowed = STORE_ALLOWED_HOSTS.get(st);
+                    if (allowed == null) continue;
+                    Map<String, Object> entry = new LinkedHashMap<>();
+                    entry.put("store", st);
+                    entry.put("label", firstNonBlank(str(m.get("label"), 64), st));
+                    entry.put("price", roundMoney(dbl(m.get("price"))));
+                    entry.put("rating", dbl(m.get("rating")));
+                    String rawUrl = str(m.get("url"), 600);
+                    if (isNonBlank(rawUrl)) {
+                        String safe = sanitizeStoreUrl(rawUrl, allowed);
+                        if (isNonBlank(safe)) entry.put("url", safe);
+                    }
+                    cleaned.add(entry);
+                }
+                p.setExtraStoresJson(toJson(cleaned));
+            }
+        }
+        if (priceUpdated) {
+            p.setReferencePrice(false);
+            p.setSource(isNonBlank(source) ? source : "admin_override");
+        }
         productRepo.save(p);
 
         LocalDate date = capturedDate != null ? capturedDate : LocalDate.now();
-        recordProductSnapshots(p, date, str(eventLabel, 80), p.getSource());
-        int triggered = evaluateAndTriggerAlerts(productId);
+        if (priceUpdated) {
+            recordProductSnapshots(p, date, str(eventLabel, 80), p.getSource());
+        }
+        int triggered = priceUpdated ? evaluateAndTriggerAlerts(productId) : 0;
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
@@ -1201,6 +1425,22 @@ public class AffiliatePriceService {
         return Map.of("store", store, "label", label, "price", price, "rating", rating);
     }
 
+    private Map<String, Object> extra(String store, String label, double price, double rating, String url) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("store", store);
+        m.put("label", label);
+        m.put("price", price);
+        m.put("rating", rating);
+        if (isNonBlank(url)) m.put("url", url);
+        return m;
+    }
+
+    private AffiliateProductEntity withFlipkartDirect(AffiliateProductEntity p, String pid, String url) {
+        if (isNonBlank(pid)) p.setFlipkartPid(pid);
+        if (isNonBlank(url)) p.setFlipkartDirectUrl(url);
+        return p;
+    }
+
     private List<AffiliateProductEntity> buildSeedCatalog() {
         return List.of(
                 seed("aff-mob-iphone15", "Apple", "Apple iPhone 15 (128 GB) — Black", "Mobiles & Tablets", "5G Smartphone",
@@ -1219,7 +1459,7 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 42499, 4.4)),
                         List.of("Galaxy AI", "120Hz AMOLED", "50MP OIS"),
                         List.of("galaxy s24", "samsung s24", "s24 fe")),
-                seed("aff-mob-oneplus13r", "OnePlus", "OnePlus Nord 4 5G (8 GB / 256 GB)", "Mobiles & Tablets", "5G Smartphone",
+                withFlipkartDirect(seed("aff-mob-oneplus13r", "OnePlus", "OnePlus Nord 4 5G (8 GB / 256 GB)", "Mobiles & Tablets", "5G Smartphone",
                         "Metal unibody design, Snapdragon 7+ Gen 3, 100W SUPERVOOC fast charge & 5500mAh battery.",
                         32999, 28999, 29490, 4.4, 4.3,
                         "https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=640&q=80",
@@ -1227,7 +1467,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 29999, 4.4)),
                         List.of("Snapdragon 7+ Gen 3", "100W Charge", "5500mAh"),
                         List.of("oneplus nord 4", "nord 4")),
-                seed("aff-aud-sonywh1000", "Sony", "Sony WH-1000XM5 Wireless ANC Headphones", "Electronics & Audio", "Headphones",
+                        "MOBH3YA8PDNXWUGA",
+                        "https://www.flipkart.com/oneplus-nord-4-5g-obsidian-midnight-256-gb/p/itm185d724e01e41?pid=MOBH3YA8PDNXWUGA"),
+                withFlipkartDirect(seed("aff-aud-sonywh1000", "Sony", "Sony WH-1000XM5 Wireless ANC Headphones", "Electronics & Audio", "Headphones",
                         "Industry-leading noise cancellation, 30-hour battery, crystal-clear hands-free calling.",
                         34990, 27990, 28499, 4.5, 4.5,
                         "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=640&q=80",
@@ -1235,7 +1477,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 27490, 4.6)),
                         List.of("Active ANC", "30 Hr Battery", "Multipoint BT"),
                         List.of("sony wh-1000xm5", "xm5", "anc headphones")),
-                seed("aff-aud-boatairdopes", "boAt", "boAt Airdopes 141 ANC TWS Earbuds", "Electronics & Audio", "Earbuds",
+                        "ACCHGBCBFWQFSGJY",
+                        "https://www.flipkart.com/sony-wh-1000xm5-wireless-noise-cancellation-ai-reduction-bluetooth-wired/p/itm96f759ebab85d?pid=ACCHGBCBFWQFSGJY"),
+                withFlipkartDirect(seed("aff-aud-boatairdopes", "boAt", "boAt Airdopes 141 ANC TWS Earbuds", "Electronics & Audio", "Earbuds",
                         "Up to 42 hours playback, 32dB Active Noise Cancellation, ASAP fast charge & ENx tech.",
                         4490, 1299, 1199, 4.1, 4.2,
                         "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=640&q=80",
@@ -1243,7 +1487,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 1349, 4.1)),
                         List.of("42 Hr Playback", "32dB ANC", "IPX5"),
                         List.of("boat airdopes", "airdopes 141", "tws earbuds")),
-                seed("aff-lap-macbook", "Apple", "Apple MacBook Air 13\" M3 (16 GB / 256 GB)", "Electronics & Audio", "Laptop",
+                        "",
+                        "https://www.flipkart.com/boat-airdopes-141-anc-bluetooth/p/itm06ead082b1c78"),
+                withFlipkartDirect(seed("aff-lap-macbook", "Apple", "Apple MacBook Air 13\" M3 (16 GB / 256 GB)", "Electronics & Audio", "Laptop",
                         "Supercharged by Apple M3 chip with 18-hour battery life and Liquid Retina display.",
                         114900, 99990, 98990, 4.7, 4.7,
                         "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=640&q=80",
@@ -1251,7 +1497,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 101990, 4.7)),
                         List.of("M3 Chip", "16GB Unified RAM", "18 Hr Battery"),
                         List.of("macbook air m3", "macbook air")),
-                seed("aff-app-linen-shirt", "Allen Solly", "Men White Slim-Fit Linen Casual Shirt", "Apparel & Fashion", "Shirt",
+                        "",
+                        "https://www.flipkart.com/apple-m3-16-gb-256-gb-ssd-macos-sequoia-mc8k4hn-a/p/itmf3ae9017ad837"),
+                withFlipkartDirect(seed("aff-app-linen-shirt", "Allen Solly", "Men White Slim-Fit Linen Casual Shirt", "Apparel & Fashion", "Shirt",
                         "Crisp breathable white linen shirt ideal with indigo denim or sand tailored chinos.",
                         2799, 1599, 1499, 4.2, 4.1,
                         "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=640&q=80",
@@ -1259,15 +1507,19 @@ public class AffiliatePriceService {
                         List.of(extra("myntra", "Myntra", 1399, 4.3), extra("ajio", "Ajio", 1549, 4.1)),
                         List.of("Pure Linen", "Slim Fit", "Full Sleeve"),
                         List.of("white linen shirt", "linen shirt", "allen solly shirt")),
-                seed("aff-app-levis-jeans", "Levi's", "Levi's 511 Slim Fit Indigo Denim Jeans", "Apparel & Fashion", "Jeans",
+                        "",
+                        "https://www.flipkart.com/allen-solly-men-solid-casual-white-shirt/p/itm7b0db904a70fa"),
+                withFlipkartDirect(seed("aff-app-levis-jeans", "Levi's", "Levi's 511 Slim Fit Indigo Denim Jeans", "Apparel & Fashion", "Jeans",
                         "Classic mid-rise stretch indigo denim jeans built for everyday versatility.",
                         3999, 2399, 2249, 4.3, 4.2,
                         "https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=640&q=80",
                         "Indigo", "Cotton Stretch Denim", "Levis 511 Slim Fit Indigo Jeans",
-                        List.of(extra("myntra", "Myntra", 2199, 4.4), extra("ajio", "Ajio", 2299, 4.2)),
+                        List.of(extra("myntra", "Myntra", 2199, 4.4, "https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-stretchable-jeans/31284359/buy"), extra("ajio", "Ajio", 2299, 4.2)),
                         List.of("511 Slim Fit", "Stretch Denim", "5-Pocket"),
                         List.of("levis 511", "indigo jeans", "denim jeans")),
-                seed("aff-app-olive-shirt", "U.S. Polo Assn.", "Men Olive Solid Cotton Oxford Shirt", "Apparel & Fashion", "Shirt",
+                        "JEAHDPF2RSDBQFFS",
+                        "https://www.flipkart.com/levi-s-511-slim-men-blue-jeans/p/itme886904b75681?pid=JEAHDPF2RSDBQFFS"),
+                withFlipkartDirect(seed("aff-app-olive-shirt", "U.S. Polo Assn.", "Men Olive Solid Cotton Oxford Shirt", "Apparel & Fashion", "Shirt",
                         "Structured olive oxford weave shirt with button-down collar for smart casual looks.",
                         2499, 1399, 1449, 4.2, 4.3,
                         "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=640&q=80",
@@ -1275,23 +1527,29 @@ public class AffiliatePriceService {
                         List.of(extra("myntra", "Myntra", 1499, 4.3), extra("ajio", "Ajio", 1349, 4.2)),
                         List.of("Cotton Oxford", "Button-Down", "Smart Casual"),
                         List.of("olive shirt", "oxford shirt", "us polo shirt")),
-                seed("aff-app-beige-chinos", "Van Heusen", "Men Beige Tapered Fit Cotton Chinos Pant", "Apparel & Fashion", "Chinos",
+                        "",
+                        "https://www.flipkart.com/u-s-polo-assn-men-s-solid-casual-green-shirt/p/itmf3x62gfuzhwqh"),
+                withFlipkartDirect(seed("aff-app-beige-chinos", "Van Heusen", "Men Beige Tapered Fit Cotton Chinos Pant", "Apparel & Fashion", "Chinos",
                         "Wrinkle-resistant stretch beige chinos that pair effortlessly with navy, olive, or white tops.",
                         2999, 1649, 1599, 4.3, 4.2,
                         "https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?auto=format&fit=crop&w=640&q=80",
                         "Beige", "Stretch Cotton Twill", "Van Heusen Men Beige Tapered Chinos",
-                        List.of(extra("myntra", "Myntra", 1549, 4.2), extra("ajio", "Ajio", 1699, 4.1)),
+                        List.of(extra("myntra", "Myntra", 1549, 4.2, "https://www.myntra.com/trousers/vanheusensport/van-heusen-sport-men-beige-slim-fit-chinos-trousers/20971708/buy"), extra("ajio", "Ajio", 1699, 4.1)),
                         List.of("Tapered Fit", "Stretch Twill", "Easy Care"),
                         List.of("beige chinos", "khaki pant", "van heusen chinos")),
-                seed("aff-app-nike-shoes", "Nike", "Nike Revolution 7 Road Running Shoes", "Apparel & Fashion", "Footwear",
+                        "TROGFBYVP4GKM78Y",
+                        "https://www.flipkart.com/van-heusen-regular-fit-men-beige-trousers/p/itm1f29ca5d56ada?pid=TROGFBYVP4GKM78Y"),
+                withFlipkartDirect(seed("aff-app-nike-shoes", "Nike", "Nike Revolution 7 Road Running Shoes", "Apparel & Fashion", "Footwear",
                         "Soft foam midsole, breathable mesh upper & reliable traction for daily runs.",
                         3695, 2899, 2749, 4.3, 4.4,
                         "https://static.nike.com/a/images/t_PDP_1728_v1/f_auto,q_auto:eco/583324fa-7cd9-483c-9b5d-0c9c8d4c4303/revolution-7-road-running-shoes-dC34tK.png",
                         "Black", "Engineered Mesh", "Nike Revolution 7 Running Shoes",
-                        List.of(extra("myntra", "Myntra", 2699, 4.4), extra("ajio", "Ajio", 2799, 4.3)),
+                        List.of(extra("myntra", "Myntra", 2699, 4.4, "https://www.myntra.com/sports-shoes/nike/nike-revolution-7-mens-road-running-shoes/43102956/buy"), extra("ajio", "Ajio", 2799, 4.3)),
                         List.of("Foam Cushion", "Breathable Mesh", "Daily Run"),
                         List.of("nike revolution 7", "running shoes")),
-                seed("aff-home-airfryer", "Philips", "Philips Digital Air Fryer HD9252/90 (4.1 L)", "Home & Kitchen", "Kitchen Appliance",
+                        "",
+                        "https://www.flipkart.com/nike-revolution-7-running-shoes-men/p/itm96dd3ba58e201"),
+                withFlipkartDirect(seed("aff-home-airfryer", "Philips", "Philips Digital Air Fryer HD9252/90 (4.1 L)", "Home & Kitchen", "Kitchen Appliance",
                         "Rapid Air technology cooks crisp dishes with up to 90% less fat & 7 touch presets.",
                         9995, 6999, 6799, 4.5, 4.5,
                         "https://images.unsplash.com/photo-1585515320310-259814833e62?auto=format&fit=crop&w=640&q=80",
@@ -1299,7 +1557,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 6990, 4.4)),
                         List.of("4.1L Capacity", "Rapid Air", "Touch Panel"),
                         List.of("philips air fryer", "air fryer")),
-                seed("aff-home-mixer", "Preethi", "Preethi Zodiac MG-218 750W Mixer Grinder", "Home & Kitchen", "Mixer Grinder",
+                        "AFRG6FGVVAAZVNXS",
+                        "https://www.flipkart.com/philips-hd9252-90-touch-panel-uses-up-90-less-fat-7-pre-set-menu-1400w-4-1-ltr-rapid-air-technology-fryer/p/itm413e15d99af88?pid=AFRG6FGVVAAZVNXS"),
+                withFlipkartDirect(seed("aff-home-mixer", "Preethi", "Preethi Zodiac MG-218 750W Mixer Grinder", "Home & Kitchen", "Mixer Grinder",
                         "Heavy-duty 750W Vega W5 motor with 5 jars including Master Chef food processor.",
                         11299, 7899, 8099, 4.4, 4.5,
                         "https://images.unsplash.com/photo-1570222094114-d054a817e56b?auto=format&fit=crop&w=640&q=80",
@@ -1307,7 +1567,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 7999, 4.4)),
                         List.of("750W Motor", "5 Jars", "2 Yr Warranty"),
                         List.of("preethi zodiac", "mixer grinder")),
-                seed("aff-tv-samsung55", "Samsung", "Samsung 55\" Crystal 4K Vivid Pro Smart TV", "TVs & Appliances", "4K Smart TV",
+                        "MIXFTHGHYUPZEXFG",
+                        "https://www.flipkart.com/preethi-mg-218-zodiac-750-juicer-mixer-grinder-5-jars-black-grey/p/itm7e3a2f64b39b7?pid=MIXFTHGHYUPZEXFG"),
+                withFlipkartDirect(seed("aff-tv-samsung55", "Samsung", "Samsung 55\" Crystal 4K Vivid Pro Smart TV", "TVs & Appliances", "4K Smart TV",
                         "Crystal Processor 4K, HDR, PurColor, Q-Symphony sound & built-in voice assistants.",
                         64900, 43990, 42990, 4.4, 4.4,
                         "https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=640&q=80",
@@ -1315,7 +1577,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 43490, 4.5)),
                         List.of("55\" 4K UHD", "HDR10+", "20W Sound"),
                         List.of("samsung 55", "crystal 4k", "smart tv")),
-                seed("aff-beauty-minimalist", "Minimalist", "Minimalist 10% Niacinamide Face Serum (30 ml)", "Beauty & Personal Care", "Skincare",
+                        "TVSGEAGPH9HPFFGC",
+                        "https://www.flipkart.com/samsung-crystal-4k-neo-series-138-cm-55-inch-ultra-hd-4k-led-smart-tizen-tv-voice-search/p/itm92a951fdc7ddf?pid=TVSGEAGPH9HPFFGC"),
+                withFlipkartDirect(seed("aff-beauty-minimalist", "Minimalist", "Minimalist 10% Niacinamide Face Serum (30 ml)", "Beauty & Personal Care", "Skincare",
                         "Reduces blemishes, balances oil & refines pores with Zinc for clear daily skin.",
                         599, 549, 569, 4.3, 4.4,
                         "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=640&q=80",
@@ -1323,6 +1587,8 @@ public class AffiliatePriceService {
                         List.of(extra("myntra", "Myntra", 539, 4.5)),
                         List.of("10% Niacinamide", "Fragrance Free", "All Skin"),
                         List.of("niacinamide serum", "minimalist serum")),
+                        "",
+                        "https://www.flipkart.com/minimalist-10-niacinamide-face-serum-acne-marks-blemishes-prone-skin/p/itm50b8203a314d8"),
                 seed("aff-sports-watch", "Noise", "Noise ColorFit Pro 5 Max AMOLED Smartwatch", "Sports & Mobility", "Smartwatch",
                         "1.96\" AMOLED display, BT calling, 100+ sports modes & comprehensive health tracking.",
                         9999, 3499, 3299, 4.2, 4.3,
@@ -1339,14 +1605,16 @@ public class AffiliatePriceService {
                         List.of(),
                         List.of("Bestseller", "320 Pages", "Self-Growth"),
                         List.of("atomic habits", "james clear")),
-                seed("aff-groc-fortune", "Fortune", "Fortune Sunlite Refined Sunflower Oil (5 L Jar)", "Groceries & Essentials", "Cooking Oil",
+                withFlipkartDirect(seed("aff-groc-fortune", "Fortune", "Fortune Sunlite Refined Sunflower Oil (5 L Jar)", "Groceries & Essentials", "Cooking Oil",
                         "Light, healthy refined sunflower oil rich in Vitamins A, D & E for everyday cooking.",
                         865, 679, 665, 4.5, 4.4,
                         "https://m.media-amazon.com/images/I/91Lj2AJXfOL.jpg",
                         "Gold", "5L Jar", "Fortune Sunlite Refined Sunflower Oil 5L",
-                        List.of(extra("bigbasket", "BigBasket", 659, 4.4)),
+                        List.of(extra("bigbasket", "BigBasket", 659, 4.4, "https://www.bigbasket.com/pd/274148/fortune-sun-lite-sunflower-refined-oil-5-l-can/")),
                         List.of("5 Litre Jar", "Vitamin A & D", "Everyday Pack"),
-                        List.of("fortune sunlite", "sunflower oil"))
+                        List.of("fortune sunlite", "sunflower oil")),
+                        "EDOHJ4DAGBY8GFZW",
+                        "https://www.flipkart.com/fortune-sunflower-oil-jar/p/itmf1c2ef52cdea0?pid=EDOHJ4DAGBY8GFZW")
         );
     }
 
