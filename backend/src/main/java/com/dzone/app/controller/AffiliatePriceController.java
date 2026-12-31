@@ -91,6 +91,52 @@ public class AffiliatePriceController {
         return affiliateService.updateProductPrices(productId, amazonPrice, flipkartPrice, capturedDate, eventLabel, "admin_override");
     }
 
+    @GetMapping("/affiliate/admin/amazon/search")
+    public Map<String, Object> searchAmazonCatalog(
+            @RequestParam(required = false, name = "q") String keywords,
+            @RequestParam(required = false) String searchIndex,
+            @RequestParam(required = false, defaultValue = "10") Integer itemCount,
+            @RequestParam(required = false, defaultValue = "1") Integer itemPage,
+            @RequestParam(required = false) String brand,
+            @RequestParam(required = false) String browseNodeId
+    ) {
+        authHelper.requireAdmin();
+        return affiliateService.searchAmazonCatalog(keywords, searchIndex, itemCount, itemPage, brand, browseNodeId);
+    }
+
+    @PostMapping("/affiliate/admin/amazon/import")
+    public Map<String, Object> importAmazonCatalog(@RequestBody Map<String, Object> body) {
+        authHelper.requireAdmin();
+        List<String> asins = new java.util.ArrayList<>();
+        if (body.get("asins") instanceof List<?> rawList) {
+            for (Object o : rawList) {
+                if (o != null) {
+                    String s = String.valueOf(o).trim();
+                    if (!s.isEmpty()) asins.add(s);
+                }
+            }
+        }
+        String keywords = body.get("keywords") instanceof String s ? s : "";
+        String searchIndex = body.get("searchIndex") instanceof String s ? s : "";
+        Integer limit = body.get("limit") instanceof Number n ? n.intValue() : 10;
+        String target = body.get("target") instanceof String s ? s : "both";
+        String category = body.get("category") instanceof String s ? s : "";
+        return affiliateService.importAmazonItems(asins, keywords, searchIndex, limit, target, category);
+    }
+
+    @GetMapping("/affiliate/admin/amazon/feeds")
+    public Map<String, Object> listAmazonFeeds() {
+        authHelper.requireAdmin();
+        return affiliateService.listAmazonFeeds();
+    }
+
+    @PostMapping("/affiliate/admin/amazon/feeds/url")
+    public Map<String, Object> getAmazonFeedUrl(@RequestBody Map<String, Object> body) {
+        authHelper.requireAdmin();
+        String feedName = body.get("feedName") instanceof String s ? s : "";
+        return affiliateService.getAmazonFeedUrl(feedName);
+    }
+
     @GetMapping("/price-history/{productId}")
     public Map<String, Object> getPriceHistory(
             @PathVariable String productId,

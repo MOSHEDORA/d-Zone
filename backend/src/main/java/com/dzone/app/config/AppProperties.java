@@ -251,7 +251,13 @@ public class AppProperties {
 
     public static class Affiliate {
         private boolean enabled = true;
-        private String amazonTag = "dzone-21";
+        private String amazonTag = "doraapps777-21";
+        private String amazonCredentialId = "";
+        private String amazonCredentialSecret = "";
+        private String amazonCredentialVersion = "3.2";
+        private String amazonMarketplace = "www.amazon.in";
+        private String amazonCreatorsBaseUrl = "https://creatorsapi.amazon";
+        private String amazonAuthEndpoint = "";
         private String amazonAccessKey = "";
         private String amazonSecretKey = "";
         private String amazonRegion = "eu-west-1";
@@ -277,6 +283,18 @@ public class AppProperties {
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public String getAmazonTag() { return amazonTag; }
         public void setAmazonTag(String amazonTag) { this.amazonTag = amazonTag; }
+        public String getAmazonCredentialId() { return amazonCredentialId; }
+        public void setAmazonCredentialId(String amazonCredentialId) { this.amazonCredentialId = amazonCredentialId; }
+        public String getAmazonCredentialSecret() { return amazonCredentialSecret; }
+        public void setAmazonCredentialSecret(String amazonCredentialSecret) { this.amazonCredentialSecret = amazonCredentialSecret; }
+        public String getAmazonCredentialVersion() { return amazonCredentialVersion; }
+        public void setAmazonCredentialVersion(String amazonCredentialVersion) { this.amazonCredentialVersion = amazonCredentialVersion; }
+        public String getAmazonMarketplace() { return amazonMarketplace; }
+        public void setAmazonMarketplace(String amazonMarketplace) { this.amazonMarketplace = amazonMarketplace; }
+        public String getAmazonCreatorsBaseUrl() { return amazonCreatorsBaseUrl; }
+        public void setAmazonCreatorsBaseUrl(String amazonCreatorsBaseUrl) { this.amazonCreatorsBaseUrl = amazonCreatorsBaseUrl; }
+        public String getAmazonAuthEndpoint() { return amazonAuthEndpoint; }
+        public void setAmazonAuthEndpoint(String amazonAuthEndpoint) { this.amazonAuthEndpoint = amazonAuthEndpoint; }
         public String getAmazonAccessKey() { return amazonAccessKey; }
         public void setAmazonAccessKey(String amazonAccessKey) { this.amazonAccessKey = amazonAccessKey; }
         public String getAmazonSecretKey() { return amazonSecretKey; }

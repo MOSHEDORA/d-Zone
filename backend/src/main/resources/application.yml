@@ -92,7 +92,13 @@ dzone:
     core: ${DZONE_SOLR_CORE:dzone_products}
   affiliate:
     enabled: ${AFFILIATE_ENABLED:true}
-    amazon-tag: ${AMAZON_AFFILIATE_TAG:dzone-21}
+    amazon-tag: ${AMAZON_AFFILIATE_TAG:doraapps777-21}
+    amazon-credential-id: ${AMAZON_CREATORS_CREDENTIAL_ID:}
+    amazon-credential-secret: ${AMAZON_CREATORS_CREDENTIAL_SECRET:}
+    amazon-credential-version: ${AMAZON_CREATORS_CREDENTIAL_VERSION:3.2}
+    amazon-marketplace: ${AMAZON_CREATORS_MARKETPLACE:www.amazon.in}
+    amazon-creators-base-url: ${AMAZON_CREATORS_BASE_URL:https://creatorsapi.amazon}
+    amazon-auth-endpoint: ${AMAZON_CREATORS_AUTH_ENDPOINT:}
     amazon-access-key: ${AMAZON_PAAPI_ACCESS_KEY:}
     amazon-secret-key: ${AMAZON_PAAPI_SECRET_KEY:}
     amazon-region: ${AMAZON_PAAPI_REGION:eu-west-1}

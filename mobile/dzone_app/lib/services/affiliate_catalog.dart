@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dzone_models.dart';
 
 class AffiliateConfig {
-  static const String amazonTag = String.fromEnvironment('AMAZON_AFFILIATE_TAG', defaultValue: 'dzone-21');
+  static const String amazonTag = String.fromEnvironment('AMAZON_AFFILIATE_TAG', defaultValue: 'doraapps777-21');
   static const String flipkartId = String.fromEnvironment('FLIPKART_AFFILIATE_ID', defaultValue: 'dzone');
   static const String defaultBaseUrl = 'https://dzone-marketplace.onrender.com';
 }

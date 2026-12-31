@@ -2,9 +2,11 @@ package com.dzone.app.service;
 
 import com.dzone.app.config.AppProperties;
 import com.dzone.app.model.AffiliateProductEntity;
+import com.dzone.app.model.CatalogItemEntity;
 import com.dzone.app.model.PriceDropAlertEntity;
 import com.dzone.app.model.PriceHistorySnapshotEntity;
 import com.dzone.app.repository.AffiliateProductRepository;
+import com.dzone.app.repository.CatalogItemRepository;
 import com.dzone.app.repository.PriceDropAlertRepository;
 import com.dzone.app.repository.PriceHistorySnapshotRepository;
 import com.dzone.app.security.AuthUserPrincipal;
@@ -40,24 +42,30 @@ public class AffiliatePriceService {
     private static final Set<String> VALID_CHANNELS = Set.of("browser", "email", "whatsapp");
 
     private final AffiliateProductRepository productRepo;
+    private final CatalogItemRepository catalogItemRepo;
     private final PriceHistorySnapshotRepository snapshotRepo;
     private final PriceDropAlertRepository alertRepo;
     private final AppProperties properties;
     private final ObjectMapper objectMapper;
+    private final AmazonCreatorsApiClient creatorsClient;
     private final HttpClient httpClient;
 
     public AffiliatePriceService(
             AffiliateProductRepository productRepo,
+            CatalogItemRepository catalogItemRepo,
             PriceHistorySnapshotRepository snapshotRepo,
             PriceDropAlertRepository alertRepo,
             AppProperties properties,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            AmazonCreatorsApiClient creatorsClient
     ) {
         this.productRepo = productRepo;
+        this.catalogItemRepo = catalogItemRepo;
         this.snapshotRepo = snapshotRepo;
         this.alertRepo = alertRepo;
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.creatorsClient = creatorsClient;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(6))
                 .build();
@@ -107,6 +115,7 @@ public class AffiliatePriceService {
 
     public Map<String, Object> getStatus() {
         AppProperties.Affiliate cfg = properties.getAffiliate();
+        boolean amazonCreatorsReady = creatorsClient.isConfigured();
         boolean amazonPaapiReady = isNonBlank(cfg.getAmazonAccessKey()) && isNonBlank(cfg.getAmazonSecretKey());
         boolean flipkartApiReady = isNonBlank(cfg.getFlipkartId()) && isNonBlank(cfg.getFlipkartToken());
         boolean cuelinksReady = isNonBlank(cfg.getCuelinksToken()) || isNonBlank(cfg.getCuelinksChannelId());
@@ -114,6 +123,9 @@ public class AffiliatePriceService {
         status.put("enabled", cfg.isEnabled());
         status.put("refreshEnabled", cfg.isRefreshEnabled());
         status.put("amazonTagConfigured", isNonBlank(cfg.getAmazonTag()));
+        status.put("amazonCreatorsConfigured", amazonCreatorsReady);
+        status.put("amazonCreatorsVersion", creatorsClient.getEffectiveVersion());
+        status.put("amazonMarketplace", creatorsClient.getEffectiveMarketplace());
         status.put("amazonPaapiConfigured", amazonPaapiReady);
         status.put("flipkartAffiliateIdConfigured", isNonBlank(cfg.getFlipkartId()));
         status.put("flipkartApiConfigured", flipkartApiReady);
@@ -144,8 +156,10 @@ public class AffiliatePriceService {
         AppProperties.Affiliate cfg = properties.getAffiliate();
         boolean cuelinksChannel = isNonBlank(cfg.getCuelinksChannelId());
         boolean earnkaro = isNonBlank(cfg.getEarnkaroId());
+        boolean amazonLiveReady = creatorsClient.isConfigured()
+                || (isNonBlank(cfg.getAmazonAccessKey()) && isNonBlank(cfg.getAmazonSecretKey()));
         return List.of(
-                programEntry("amazon", "Amazon India", "Amazon Associates", isNonBlank(cfg.getAmazonTag()) ? "direct_program" : "pending_credentials", isNonBlank(cfg.getAmazonAccessKey()) && isNonBlank(cfg.getAmazonSecretKey()), "AMAZON_AFFILIATE_TAG"),
+                programEntry("amazon", "Amazon India", "Amazon Associates", isNonBlank(cfg.getAmazonTag()) ? "direct_program" : "pending_credentials", amazonLiveReady, "AMAZON_CREATORS_CREDENTIAL_ID, AMAZON_CREATORS_CREDENTIAL_SECRET"),
                 programEntry("flipkart", "Flipkart", "Flipkart Affiliate", isNonBlank(cfg.getFlipkartId()) ? "direct_program" : "pending_credentials", isNonBlank(cfg.getFlipkartToken()), "FLIPKART_AFFILIATE_ID"),
                 programEntry("meesho", "Meesho", "Meesho / Affiliate Network", isNonBlank(cfg.getMeeshoPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "MEESHO_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
                 programEntry("myntra", "Myntra", "Myntra / Affiliate Network", isNonBlank(cfg.getMyntraPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "MYNTRA_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
@@ -196,7 +210,7 @@ public class AffiliatePriceService {
         if (targetUrl.isEmpty()) {
             switch (store) {
                 case "amazon" -> {
-                    partnerTag = firstNonBlank(cfg.getAmazonTag(), "dzone-21");
+                    partnerTag = firstNonBlank(cfg.getAmazonTag(), "doraapps777-21");
                     targetUrl = "https://www.amazon.in/s?k=" + encodedQ + "&tag=" + URLEncoder.encode(partnerTag, StandardCharsets.UTF_8) + "&ref=dzone_aff";
                     mode = "direct_program";
                 }
@@ -523,24 +537,67 @@ public class AffiliatePriceService {
         List<AffiliateProductEntity> products = productRepo.findByActiveTrueOrderByCategoryAscTitleAsc();
         LocalDate today = LocalDate.now();
         int liveUpdates = 0;
+        int amazonCreatorsUpdates = 0;
+        String amazonCreatorsStatus = "not_configured";
+        String amazonCreatorsError = "";
         int snapshotsRecorded = 0;
 
         boolean flipkartConfigured = isNonBlank(cfg.getFlipkartId()) && isNonBlank(cfg.getFlipkartToken());
-        boolean amazonConfigured = isNonBlank(cfg.getAmazonAccessKey()) && isNonBlank(cfg.getAmazonSecretKey());
+        boolean amazonCreatorsConfigured = creatorsClient.isConfigured();
+        boolean amazonPaapiConfigured = isNonBlank(cfg.getAmazonAccessKey()) && isNonBlank(cfg.getAmazonSecretKey());
         boolean cuelinksConfigured = isNonBlank(cfg.getCuelinksToken());
 
+        Map<String, AmazonCreatorsApiClient.CreatorsCatalogItem> amazonLiveByAsin = Map.of();
+        if (amazonCreatorsConfigured) {
+            List<String> asinsToFetch = products.stream()
+                    .map(AffiliateProductEntity::getAmazonAsin)
+                    .filter(AffiliatePriceService::isNonBlank)
+                    .map(a -> a.trim().toUpperCase(Locale.ROOT))
+                    .distinct()
+                    .toList();
+            if (!asinsToFetch.isEmpty()) {
+                try {
+                    amazonLiveByAsin = creatorsClient.getItemsByAsins(asinsToFetch);
+                    amazonCreatorsStatus = "configured_live";
+                } catch (Exception e) {
+                    amazonCreatorsStatus = "error";
+                    amazonCreatorsError = e.getMessage() == null ? "Creators API fetch failed" : e.getMessage();
+                    log.warn("Amazon Creators API batch refresh failed: {}", amazonCreatorsError);
+                }
+            } else {
+                amazonCreatorsStatus = "configured_no_asins";
+            }
+        }
+
         for (AffiliateProductEntity p : products) {
+            boolean modified = false;
             String source = p.isReferencePrice() ? "seeded_reference" : p.getSource();
+
+            if (!amazonLiveByAsin.isEmpty() && isNonBlank(p.getAmazonAsin())) {
+                AmazonCreatorsApiClient.CreatorsCatalogItem liveAmz =
+                        amazonLiveByAsin.get(p.getAmazonAsin().trim().toUpperCase(Locale.ROOT));
+                if (liveAmz != null && applyCreatorsItemToProduct(p, liveAmz)) {
+                    modified = true;
+                    source = "live_api";
+                    liveUpdates++;
+                    amazonCreatorsUpdates++;
+                }
+            }
+
             if (flipkartConfigured && isNonBlank(p.getFlipkartPid())) {
                 Double liveFk = tryFetchFlipkartPrice(p.getFlipkartPid(), cfg.getFlipkartId(), cfg.getFlipkartToken());
                 if (liveFk != null && liveFk > 0) {
                     p.setFlipkartPrice(roundMoney(liveFk));
                     p.setReferencePrice(false);
                     p.setSource("live_api");
+                    modified = true;
                     source = "live_api";
-                    productRepo.save(p);
                     liveUpdates++;
                 }
+            }
+
+            if (modified) {
+                productRepo.save(p);
             }
             snapshotsRecorded += recordProductSnapshots(p, today, "", source);
         }
@@ -552,21 +609,348 @@ public class AffiliatePriceService {
             prunedSnapshots = snapshotRepo.deleteByCapturedDateBefore(cutoff);
         }
 
+        Map<String, Object> providers = new LinkedHashMap<>();
+        providers.put("amazonCreatorsApi", amazonCreatorsStatus);
+        if (!amazonCreatorsError.isEmpty()) {
+            providers.put("amazonCreatorsError", amazonCreatorsError);
+        }
+        providers.put("flipkartFeedApi", flipkartConfigured ? "configured" : "not_configured");
+        providers.put("amazonPaapi5", amazonPaapiConfigured ? "deprecated_use_creators_api" : "not_configured");
+        providers.put("cuelinksApi", cuelinksConfigured ? "configured_adapter_pending" : "not_configured");
+
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("ok", true);
         result.put("triggeredBy", triggeredBy);
         result.put("productsChecked", products.size());
         result.put("liveApiUpdates", liveUpdates);
+        result.put("amazonCreatorsUpdates", amazonCreatorsUpdates);
         result.put("snapshotsRecorded", snapshotsRecorded);
         result.put("triggeredAlerts", triggeredAlerts);
         result.put("prunedSnapshots", prunedSnapshots);
-        result.put("providers", Map.of(
-                "flipkartFeedApi", flipkartConfigured ? "configured" : "not_configured",
-                "amazonPaapi5", amazonConfigured ? "configured_sigv4_adapter_pending" : "not_configured",
-                "cuelinksApi", cuelinksConfigured ? "configured_adapter_pending" : "not_configured"
-        ));
+        result.put("providers", providers);
         result.put("refreshedAt", Instant.now().toString());
         return result;
+    }
+
+    public Map<String, Object> searchAmazonCatalog(
+            String keywords,
+            String searchIndex,
+            Integer itemCount,
+            Integer itemPage,
+            String brand,
+            String browseNodeId
+    ) {
+        if (!creatorsClient.isConfigured()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Amazon Creators API is not configured. Add AMAZON_CREATORS_CREDENTIAL_ID and AMAZON_CREATORS_CREDENTIAL_SECRET in Admin Env Settings.");
+        }
+        if (!isNonBlank(keywords) && !isNonBlank(brand) && !isNonBlank(browseNodeId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Provide at least one of keywords, brand, or browseNodeId.");
+        }
+        try {
+            AmazonCreatorsApiClient.SearchResponse resp =
+                    creatorsClient.searchItems(keywords, searchIndex, itemCount, itemPage, brand, browseNodeId);
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (AmazonCreatorsApiClient.CreatorsCatalogItem item : resp.items()) {
+                Map<String, Object> dto = toCreatorsItemDto(item);
+                String pid = amazonProductId(item.asin());
+                dto.put("alreadyInAffiliate", productRepo.existsById(pid));
+                dto.put("alreadyInCatalog", catalogItemRepo.existsById(pid));
+                items.add(dto);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("marketplace", creatorsClient.getEffectiveMarketplace());
+            out.put("totalResultCount", resp.totalResultCount());
+            out.put("searchUrl", resp.searchUrl());
+            out.put("items", items);
+            if (!resp.errors().isEmpty()) {
+                out.put("errors", resp.errors());
+            }
+            return out;
+        } catch (AmazonCreatorsApiClient.CreatorsApiException e) {
+            int httpCode = e.getStatusCode() == 429 ? 429 : (e.getStatusCode() >= 400 && e.getStatusCode() < 500 ? 400 : 502);
+            throw new ResponseStatusException(HttpStatus.valueOf(httpCode), e.getMessage());
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> importAmazonItems(
+            List<String> asins,
+            String keywords,
+            String searchIndex,
+            Integer limit,
+            String targetRaw,
+            String categoryOverride
+    ) {
+        if (!creatorsClient.isConfigured()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Amazon Creators API is not configured. Add AMAZON_CREATORS_CREDENTIAL_ID and AMAZON_CREATORS_CREDENTIAL_SECRET in Admin Env Settings.");
+        }
+
+        String target = isNonBlank(targetRaw) ? targetRaw.trim().toLowerCase(Locale.ROOT) : "both";
+        if (!Set.of("both", "affiliate", "catalog").contains(target)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "target must be one of: both, affiliate, catalog.");
+        }
+
+        List<AmazonCreatorsApiClient.CreatorsCatalogItem> fetched;
+        try {
+            if (asins != null && !asins.isEmpty()) {
+                fetched = new ArrayList<>(creatorsClient.getItemsByAsins(asins).values());
+            } else if (isNonBlank(keywords)) {
+                int count = limit == null ? 10 : Math.max(1, Math.min(10, limit));
+                fetched = creatorsClient.searchItems(keywords, searchIndex, count, 1, null, null).items();
+            } else {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Provide either a list of asins or keywords to search and import.");
+            }
+        } catch (AmazonCreatorsApiClient.CreatorsApiException e) {
+            int httpCode = e.getStatusCode() == 429 ? 429 : (e.getStatusCode() >= 400 && e.getStatusCode() < 500 ? 400 : 502);
+            throw new ResponseStatusException(HttpStatus.valueOf(httpCode), e.getMessage());
+        }
+
+        boolean writeAffiliate = "both".equals(target) || "affiliate".equals(target);
+        boolean writeCatalog = "both".equals(target) || "catalog".equals(target);
+        LocalDate today = LocalDate.now();
+        int affiliateSaved = 0;
+        int catalogSaved = 0;
+        int snapshotsRecorded = 0;
+        int triggeredAlerts = 0;
+        List<Map<String, Object>> importedSummaries = new ArrayList<>();
+
+        for (AmazonCreatorsApiClient.CreatorsCatalogItem item : fetched) {
+            String pid = amazonProductId(item.asin());
+            String category = isNonBlank(categoryOverride) ? categoryOverride.trim() : item.suggestedCategory();
+
+            if (writeAffiliate) {
+                AffiliateProductEntity aff = upsertAffiliateFromCreators(pid, item, category);
+                affiliateSaved++;
+                snapshotsRecorded += recordProductSnapshots(aff, today, "", "amazon_creators_api");
+                triggeredAlerts += evaluateAndTriggerAlerts(pid);
+            }
+            if (writeCatalog) {
+                upsertCatalogItemFromCreators(pid, item, category);
+                catalogSaved++;
+            }
+
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("id", pid);
+            summary.put("asin", item.asin());
+            summary.put("title", item.title());
+            summary.put("category", category);
+            summary.put("price", item.price());
+            summary.put("mrp", item.mrp());
+            summary.put("imageUrl", item.imageUrl());
+            summary.put("detailPageUrl", item.detailPageUrl());
+            importedSummaries.add(summary);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("target", target);
+        out.put("marketplace", creatorsClient.getEffectiveMarketplace());
+        out.put("fetchedCount", fetched.size());
+        out.put("affiliateSaved", affiliateSaved);
+        out.put("catalogSaved", catalogSaved);
+        out.put("snapshotsRecorded", snapshotsRecorded);
+        out.put("triggeredAlerts", triggeredAlerts);
+        out.put("items", importedSummaries);
+        out.put("importedAt", Instant.now().toString());
+        return out;
+    }
+
+    public Map<String, Object> listAmazonFeeds() {
+        if (!creatorsClient.isConfigured()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Amazon Creators API is not configured.");
+        }
+        try {
+            List<AmazonCreatorsApiClient.FeedInfo> feeds = creatorsClient.listFeeds();
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("marketplace", creatorsClient.getEffectiveMarketplace());
+            out.put("feeds", feeds);
+            return out;
+        } catch (AmazonCreatorsApiClient.CreatorsApiException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, e.getMessage());
+        }
+    }
+
+    public Map<String, Object> getAmazonFeedUrl(String feedName) {
+        if (!creatorsClient.isConfigured()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Amazon Creators API is not configured.");
+        }
+        if (!isNonBlank(feedName)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "feedName is required.");
+        }
+        try {
+            String url = creatorsClient.getFeedUrl(feedName);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("feedName", feedName.trim());
+            out.put("url", url);
+            return out;
+        } catch (AmazonCreatorsApiClient.CreatorsApiException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, e.getMessage());
+        }
+    }
+
+    private boolean applyCreatorsItemToProduct(AffiliateProductEntity p, AmazonCreatorsApiClient.CreatorsCatalogItem item) {
+        boolean changed = false;
+        if (item.price() > 0) {
+            p.setAmazonPrice(roundMoney(item.price()));
+            p.setReferencePrice(false);
+            p.setSource("live_api");
+            changed = true;
+        }
+        if (item.mrp() > 0 && (p.getMrp() <= 0 || item.mrp() >= item.price())) {
+            p.setMrp(roundMoney(Math.max(item.mrp(), p.getAmazonPrice())));
+            changed = true;
+        }
+        if (item.starRating() > 0) {
+            p.setAmazonRating(item.starRating());
+            changed = true;
+        }
+        if (isNonBlank(item.detailPageUrl())) {
+            p.setAmazonDirectUrl(str(item.detailPageUrl(), 600));
+            changed = true;
+        }
+        if (isNonBlank(item.imageUrl()) && !isNonBlank(p.getImageUrl())) {
+            p.setImageUrl(str(item.imageUrl(), 600));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private AffiliateProductEntity upsertAffiliateFromCreators(
+            String productId,
+            AmazonCreatorsApiClient.CreatorsCatalogItem item,
+            String category
+    ) {
+        AffiliateProductEntity p = productRepo.findById(productId).orElseGet(() -> {
+            AffiliateProductEntity fresh = new AffiliateProductEntity();
+            fresh.setProductId(productId);
+            fresh.setActive(true);
+            return fresh;
+        });
+        String brand = firstNonBlank(item.brand(), "Amazon");
+        String title = firstNonBlank(item.title(), item.asin());
+        String subCat = firstNonBlank(item.browseNodeName(), firstNonBlank(item.productGroup(), category));
+        String desc = !item.features().isEmpty()
+                ? String.join(" • ", item.features().subList(0, Math.min(3, item.features().size())))
+                : title;
+
+        p.setBrand(str(brand, 120));
+        p.setTitle(str(title, 260));
+        p.setCategory(str(category, 100));
+        p.setSubCategory(str(subCat, 100));
+        p.setDescription(desc.length() > 1500 ? desc.substring(0, 1500) : desc);
+        p.setMrp(roundMoney(item.mrp() > 0 ? item.mrp() : item.price()));
+        if (item.price() > 0) {
+            p.setAmazonPrice(roundMoney(item.price()));
+        }
+        if (item.starRating() > 0) {
+            p.setAmazonRating(item.starRating());
+        }
+        if (isNonBlank(item.imageUrl())) {
+            p.setImageUrl(str(item.imageUrl(), 600));
+        }
+        p.setAmazonAsin(str(item.asin(), 32));
+        p.setAmazonSearchQuery(str(title, 260));
+        if (!isNonBlank(p.getFlipkartSearchQuery())) {
+            p.setFlipkartSearchQuery(str(title, 260));
+        }
+        if (isNonBlank(item.detailPageUrl())) {
+            p.setAmazonDirectUrl(str(item.detailPageUrl(), 600));
+        }
+        List<String> highlights = item.features().stream()
+                .map(f -> str(f, 120))
+                .limit(5)
+                .toList();
+        if (!highlights.isEmpty()) {
+            p.setHighlightsJson(toJson(highlights));
+        }
+        List<String> keywords = buildMatchKeywords(brand, title, item.asin());
+        p.setMatchKeywordsJson(toJson(keywords));
+        p.setReferencePrice(item.price() <= 0);
+        p.setSource("amazon_creators_api");
+        p.setActive(true);
+        return productRepo.save(p);
+    }
+
+    private CatalogItemEntity upsertCatalogItemFromCreators(
+            String productId,
+            AmazonCreatorsApiClient.CreatorsCatalogItem item,
+            String category
+    ) {
+        CatalogItemEntity c = catalogItemRepo.findById(productId).orElseGet(CatalogItemEntity::new);
+        String brand = firstNonBlank(item.brand(), "Amazon");
+        String title = firstNonBlank(item.title(), item.asin());
+        String subCat = firstNonBlank(item.browseNodeName(), firstNonBlank(item.productGroup(), category));
+        String detailLabel = firstNonBlank(item.availability(), firstNonBlank(item.condition(), "Amazon Verified"));
+        String desc = !item.features().isEmpty()
+                ? String.join(" • ", item.features().subList(0, Math.min(4, item.features().size())))
+                : title;
+
+        c.setId(str(productId, 128));
+        c.setCategory(str(category, 64));
+        c.setBrand(str(brand, 80));
+        c.setTitle(str(title, 160));
+        c.setSubCategory(str(subCat, 80));
+        c.setDetailLabel(str(detailLabel, 120));
+        c.setMrp(roundMoney(item.mrp() > 0 ? item.mrp() : item.price()));
+        c.setDescription(str(desc, 1000));
+        c.setSourceName("Amazon Creators API");
+        c.setSourceUrl(str(firstNonBlank(item.detailPageUrl(), "https://www.amazon.in/dp/" + item.asin()), 400));
+        c.setImageUrl(str(item.imageUrl(), 500));
+        c.setMarketplaces(new ArrayList<>(List.of("Amazon")));
+        c.setLastRefreshedAt(Instant.now().toString());
+        c.setMatchKeywords(new ArrayList<>(buildMatchKeywords(brand, title, item.asin())));
+        return catalogItemRepo.save(c);
+    }
+
+    private Map<String, Object> toCreatorsItemDto(AmazonCreatorsApiClient.CreatorsCatalogItem item) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("asin", item.asin());
+        if (isNonBlank(item.parentAsin())) m.put("parentAsin", item.parentAsin());
+        m.put("title", item.title());
+        m.put("brand", item.brand());
+        m.put("suggestedCategory", item.suggestedCategory());
+        m.put("price", item.price());
+        m.put("mrp", item.mrp());
+        m.put("currency", item.currency());
+        m.put("availability", item.availability());
+        m.put("condition", item.condition());
+        m.put("buyBoxWinner", item.buyBoxWinner());
+        m.put("merchantName", item.merchantName());
+        m.put("starRating", item.starRating());
+        m.put("reviewCount", item.reviewCount());
+        m.put("imageUrl", item.imageUrl());
+        m.put("detailPageUrl", item.detailPageUrl());
+        m.put("browseNodeName", item.browseNodeName());
+        m.put("productGroup", item.productGroup());
+        m.put("features", item.features());
+        return m;
+    }
+
+    private static List<String> buildMatchKeywords(String brand, String title, String asin) {
+        LinkedHashSet<String> kw = new LinkedHashSet<>();
+        if (isNonBlank(asin)) kw.add(asin.trim().toLowerCase(Locale.ROOT));
+        if (isNonBlank(brand)) kw.add(brand.trim().toLowerCase(Locale.ROOT));
+        if (isNonBlank(title)) {
+            for (String token : title.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
+                if (token.length() >= 3 && kw.size() < 12) {
+                    kw.add(token);
+                }
+            }
+        }
+        return new ArrayList<>(kw);
+    }
+
+    private static String amazonProductId(String asin) {
+        return "amz-" + asin.trim().toLowerCase(Locale.ROOT);
     }
 
     private Double tryFetchFlipkartPrice(String pid, String affid, String token) {

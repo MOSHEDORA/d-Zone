@@ -419,23 +419,39 @@ public class RuntimeSettingsService {
                 () -> String.valueOf(p.getAffiliate().isEnabled()),
                 v -> p.getAffiliate().setEnabled(Boolean.parseBoolean(v))));
         list.add(new SettingMeta("AMAZON_AFFILIATE_TAG", "Amazon Associates Tag", "affiliate", "string", false, false,
-                "Your approved Amazon.in Associates tracking tag (e.g. dzone-21).",
+                "Your approved Amazon.in Associates tracking tag (e.g. doraapps777-21).",
                 () -> p.getAffiliate().getAmazonTag(),
                 v -> p.getAffiliate().setAmazonTag(v)));
-        list.add(new SettingMeta("AMAZON_PAAPI_ACCESS_KEY", "Amazon PA-API Access Key", "affiliate", "secret", true, false,
-                "Optional Product Advertising API 5.0 access key for live Amazon pricing.",
+        list.add(new SettingMeta("AMAZON_CREATORS_CREDENTIAL_ID", "Amazon Creators API Credential ID", "affiliate", "secret", true, false,
+                "OAuth 2.0 Credential ID from Associates Central → Tools → Creators API.",
+                () -> p.getAffiliate().getAmazonCredentialId(),
+                v -> p.getAffiliate().setAmazonCredentialId(v)));
+        list.add(new SettingMeta("AMAZON_CREATORS_CREDENTIAL_SECRET", "Amazon Creators API Credential Secret", "affiliate", "secret", true, false,
+                "OAuth 2.0 Credential Secret from Associates Central → Tools → Creators API (shown once on creation).",
+                () -> p.getAffiliate().getAmazonCredentialSecret(),
+                v -> p.getAffiliate().setAmazonCredentialSecret(v)));
+        list.add(new SettingMeta("AMAZON_CREATORS_CREDENTIAL_VERSION", "Amazon Creators API Version", "affiliate", "string", false, false,
+                "Credential version for OAuth endpoint: 3.2 (LWA India/EU default), 2.2 (Cognito India/EU), 3.1/2.1 (NA), 3.3/2.3 (FE).",
+                () -> p.getAffiliate().getAmazonCredentialVersion(),
+                v -> p.getAffiliate().setAmazonCredentialVersion(v)));
+        list.add(new SettingMeta("AMAZON_CREATORS_MARKETPLACE", "Amazon Creators Marketplace", "affiliate", "string", false, false,
+                "Target Amazon locale header (x-marketplace). Default: www.amazon.in.",
+                () -> p.getAffiliate().getAmazonMarketplace(),
+                v -> p.getAffiliate().setAmazonMarketplace(v)));
+        list.add(new SettingMeta("AMAZON_PAAPI_ACCESS_KEY", "Amazon PA-API Access Key (Legacy)", "affiliate", "secret", true, false,
+                "Deprecated PA-API 5.0 access key — use Amazon Creators API credentials above instead.",
                 () -> p.getAffiliate().getAmazonAccessKey(),
                 v -> p.getAffiliate().setAmazonAccessKey(v)));
-        list.add(new SettingMeta("AMAZON_PAAPI_SECRET_KEY", "Amazon PA-API Secret Key", "affiliate", "secret", true, false,
-                "Optional Product Advertising API 5.0 secret key.",
+        list.add(new SettingMeta("AMAZON_PAAPI_SECRET_KEY", "Amazon PA-API Secret Key (Legacy)", "affiliate", "secret", true, false,
+                "Deprecated PA-API 5.0 secret key — use Amazon Creators API credentials above instead.",
                 () -> p.getAffiliate().getAmazonSecretKey(),
                 v -> p.getAffiliate().setAmazonSecretKey(v)));
-        list.add(new SettingMeta("AMAZON_PAAPI_REGION", "Amazon PA-API Region", "affiliate", "string", false, false,
-                "Default: eu-west-1 for Amazon India.",
+        list.add(new SettingMeta("AMAZON_PAAPI_REGION", "Amazon PA-API Region (Legacy)", "affiliate", "string", false, false,
+                "Legacy PA-API 5.0 region (default: eu-west-1 for Amazon India).",
                 () -> p.getAffiliate().getAmazonRegion(),
                 v -> p.getAffiliate().setAmazonRegion(v)));
-        list.add(new SettingMeta("AMAZON_PAAPI_HOST", "Amazon PA-API Host", "affiliate", "string", false, false,
-                "Default: webservices.amazon.in.",
+        list.add(new SettingMeta("AMAZON_PAAPI_HOST", "Amazon PA-API Host (Legacy)", "affiliate", "string", false, false,
+                "Legacy PA-API 5.0 host (default: webservices.amazon.in).",
                 () -> p.getAffiliate().getAmazonHost(),
                 v -> p.getAffiliate().setAmazonHost(v)));
         list.add(new SettingMeta("FLIPKART_AFFILIATE_ID", "Flipkart Affiliate ID", "affiliate", "string", false, false,

@@ -64,7 +64,7 @@ export const appConfig = {
   },
   affiliate: {
     enabled: readViteEnv(import.meta.env.VITE_AFFILIATE_ENABLED, 'true') !== 'false',
-    amazonTag: readViteEnv(import.meta.env.VITE_AMAZON_AFFILIATE_TAG, 'dzone-21'),
+    amazonTag: readViteEnv(import.meta.env.VITE_AMAZON_AFFILIATE_TAG, 'doraapps777-21'),
     flipkartId: readViteEnv(import.meta.env.VITE_FLIPKART_AFFILIATE_ID, 'dzone'),
     amazonDomain: 'https://www.amazon.in',
     flipkartDomain: 'https://www.flipkart.com',
