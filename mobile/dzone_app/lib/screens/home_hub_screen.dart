@@ -3,11 +3,12 @@ import 'package:flutter/services.dart';
 import '../services/app_store.dart';
 import '../services/feature_availability.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/atelier_widgets.dart';
 import '../widgets/quick_tile_switcher.dart';
 
-/// All-Tiles Home Hub shown first when a customer opens or logs into D-Zone.
-/// Displays Groceries, Marketplace, Food, Pharmacy, Services, Old Products
-/// (D-Zone ReUse), and Volunteer & Care in separate visual tiles.
+/// All-Tiles Home Hub styled with the web app's Divine ruby-gold Atelier Bazaar
+/// design system: warm cream paper canvas, triple-rotated diamond monogram,
+/// curved glossy bubble nav pills, editorial serif headings, and gold trims.
 class HomeHubScreen extends StatelessWidget {
   final AppStore store;
   final FeatureAvailability features;
@@ -40,49 +41,71 @@ class HomeHubScreen extends StatelessWidget {
         : features.launchCity;
 
     String badgeFor(AppDestination dest, String activeLabel) =>
-        features.isDestinationComingSoon(dest) ? 'Coming Soon' : activeLabel;
+        features.isDestinationComingSoon(dest) ? 'Soon' : activeLabel;
 
     final primaryTiles = [
       _HubTile(
+        indexCode: '01',
+        title: 'Marketplace',
+        subtitle: 'Mobiles, fashion, home & electronics',
+        badgeText: badgeFor(AppDestination.marketplace, 'Live · Retail'),
+        icon: Icons.storefront_rounded,
+        colors: const [DZoneTheme.crimson, DZoneTheme.wine],
+        softBg: const Color(0xFFFBEAD9),
+        borderColor: DZoneTheme.gold,
+        dest: AppDestination.marketplace,
+      ),
+      _HubTile(
+        indexCode: '02',
         title: 'Groceries',
         subtitle: 'Kirana staples, fresh dairy & list upload',
         badgeText: badgeFor(AppDestination.groceries, 'Live · Quick'),
         icon: Icons.shopping_basket_rounded,
-        colors: const [Color(0xFF047857), Color(0xFF059669)],
-        softBg: const Color(0xFFECFDF5),
-        borderColor: const Color(0xFFA7F3D0),
+        colors: const [DZoneTheme.emerald, Color(0xFF065F46)],
+        softBg: const Color(0xFFEBF7F1),
+        borderColor: const Color(0xFF9AD4BA),
         dest: AppDestination.groceries,
       ),
       _HubTile(
+        indexCode: '03',
+        title: 'Pharmacy',
+        subtitle: 'Medicines, wellness & Rx upload',
+        badgeText: badgeFor(AppDestination.pharmacy, 'Care'),
+        highlightBadge: features.isDestinationComingSoon(AppDestination.pharmacy),
+        icon: Icons.medical_services_rounded,
+        colors: const [Color(0xFFB81D4E), DZoneTheme.wine],
+        softBg: const Color(0xFFFCE8EE),
+        borderColor: const Color(0xFFE5B2C1),
+        dest: AppDestination.pharmacy,
+      ),
+      _HubTile(
+        indexCode: '04',
+        title: 'Food & Dining',
+        subtitle: 'Fresh meals, biryani, tiffins & bowls',
+        badgeText: badgeFor(AppDestination.food, 'Hot Delivery'),
+        highlightBadge: features.isDestinationComingSoon(AppDestination.food),
+        icon: Icons.restaurant_rounded,
+        colors: const [DZoneTheme.orange, Color(0xFF8A2C0A)],
+        softBg: const Color(0xFFFDEEE2),
+        borderColor: const Color(0xFFE8BC96),
+        dest: AppDestination.food,
+      ),
+      _HubTile(
+        indexCode: '05',
         title: 'Services',
         subtitle: 'Electrician, AC, mechanic & nearby pros',
         badgeText: badgeFor(AppDestination.services, 'GPS Pros'),
         highlightBadge: features.isDestinationComingSoon(AppDestination.services),
-        icon: Icons.build_rounded,
-        colors: const [Color(0xFF1D4ED8), Color(0xFF2563EB)],
-        softBg: const Color(0xFFEFF6FF),
-        borderColor: const Color(0xFFBFDBFE),
+        icon: Icons.handyman_rounded,
+        colors: const [DZoneTheme.sapphire, Color(0xFF1E3A8A)],
+        softBg: const Color(0xFFEEF4FF),
+        borderColor: const Color(0xFFBDD3FA),
         dest: AppDestination.services,
       ),
       _HubTile(
-        title: 'Volunteer',
-        subtitle: 'Blood donors, food donation & helpers',
-        badgeText: badgeFor(
-          AppDestination.volunteer,
-          volunteerBadge > 0
-              ? '$volunteerBadge Alert${volunteerBadge == 1 ? '' : 's'}'
-              : (volunteerOpenCount > 0 ? '$volunteerOpenCount Open' : 'Care Hub'),
-        ),
-        highlightBadge: features.isDestinationComingSoon(AppDestination.volunteer) || volunteerBadge > 0,
-        icon: Icons.volunteer_activism_rounded,
-        colors: const [Color(0xFF9F1239), Color(0xFFBE123C)],
-        softBg: const Color(0xFFFFF1F2),
-        borderColor: const Color(0xFFFECDD3),
-        dest: AppDestination.volunteer,
-      ),
-      _HubTile(
-        title: 'Old Products',
-        subtitle: 'Buy & sell pre-owned nearby · D-Zone ReUse',
+        indexCode: '06',
+        title: 'ReUse Market',
+        subtitle: 'Buy & sell pre-owned nearby · Zero Fee',
         badgeText: badgeFor(
           AppDestination.reuse,
           reuseBadge > 0
@@ -91,262 +114,217 @@ class HomeHubScreen extends StatelessWidget {
         ),
         highlightBadge: reuseBadge > 0,
         icon: Icons.sell_rounded,
-        colors: const [Color(0xFF0F766E), Color(0xFF0D9488)],
-        softBg: const Color(0xFFF0FDFA),
-        borderColor: const Color(0xFF99F6E4),
+        colors: const [Color(0xFF0F766E), Color(0xFF115E59)],
+        softBg: const Color(0xFFEBF7F6),
+        borderColor: const Color(0xFF99D6CE),
         dest: AppDestination.reuse,
       ),
       _HubTile(
-        title: 'Marketplace',
-        subtitle: 'Mobiles, fashion, home & electronics',
-        badgeText: badgeFor(AppDestination.marketplace, 'Live · Retail'),
-        icon: Icons.storefront_rounded,
-        colors: const [Color(0xFF9E1B32), Color(0xFFC92A49)],
-        softBg: const Color(0xFFFFF1F2),
-        borderColor: const Color(0xFFF2C6CF),
-        dest: AppDestination.marketplace,
+        indexCode: '07',
+        title: 'Care Hub',
+        subtitle: 'Blood donors, food sharing & helpers',
+        badgeText: badgeFor(
+          AppDestination.volunteer,
+          volunteerBadge > 0
+              ? '$volunteerBadge Alert${volunteerBadge == 1 ? '' : 's'}'
+              : (volunteerOpenCount > 0 ? '$volunteerOpenCount Open' : 'Volunteer'),
+        ),
+        highlightBadge: features.isDestinationComingSoon(AppDestination.volunteer) || volunteerBadge > 0,
+        icon: Icons.volunteer_activism_rounded,
+        colors: const [DZoneTheme.crimson, DZoneTheme.wine],
+        softBg: const Color(0xFFFCE8EE),
+        borderColor: const Color(0xFFE5B2C1),
+        dest: AppDestination.volunteer,
       ),
       _HubTile(
-        title: 'Food & Dining',
-        subtitle: 'Fresh meals, biryani, tiffins & bowls',
-        badgeText: badgeFor(AppDestination.food, 'Hot Delivery'),
-        highlightBadge: features.isDestinationComingSoon(AppDestination.food),
-        icon: Icons.restaurant_rounded,
-        colors: const [Color(0xFFC2410C), Color(0xFFEA580C)],
-        softBg: const Color(0xFFFFF7ED),
-        borderColor: const Color(0xFFFED7AA),
-        dest: AppDestination.food,
-      ),
-      _HubTile(
-        title: 'Pharmacy',
-        subtitle: 'Medicines, wellness & Rx upload',
-        badgeText: badgeFor(AppDestination.pharmacy, 'Care'),
-        highlightBadge: features.isDestinationComingSoon(AppDestination.pharmacy),
-        icon: Icons.medical_services_rounded,
-        colors: const [Color(0xFF881337), Color(0xFF9E1B32)],
-        softBg: const Color(0xFFFFF1F2),
-        borderColor: const Color(0xFFFECDD3),
-        dest: AppDestination.pharmacy,
-      ),
-      _HubTile(
+        indexCode: '08',
         title: 'My Orders',
         subtitle: 'Track live deliveries & past orders',
         badgeText: store.orders.isNotEmpty ? '${store.orders.length}' : 'Track',
         icon: Icons.receipt_long_rounded,
-        colors: const [Color(0xFF334155), Color(0xFF475569)],
-        softBg: const Color(0xFFF1F5F9),
-        borderColor: const Color(0xFFCBD5E1),
+        colors: const [DZoneTheme.ink, DZoneTheme.wine],
+        softBg: const Color(0xFFFFF8F1),
+        borderColor: DZoneTheme.border,
         dest: AppDestination.orders,
+      ),
+      _HubTile(
+        indexCode: '09',
+        title: 'Price Compare',
+        subtitle: '90-day history & 10 affiliate stores',
+        badgeText: '10 Apps',
+        highlightBadge: true,
+        icon: Icons.show_chart_rounded,
+        colors: const [Color(0xFF9F2089), DZoneTheme.wine],
+        softBg: const Color(0xFFFDF2FA),
+        borderColor: const Color(0xFFE7BEE0),
+        dest: AppDestination.priceCompare,
       ),
     ];
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: DZoneTheme.topBarDark),
+      value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: DZoneTheme.paper),
       child: Scaffold(
-        backgroundColor: DZoneTheme.cream,
-        body: RefreshIndicator(
-          color: DZoneTheme.crimson,
-          onRefresh: () => store.refreshAll(),
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-            slivers: [
-              SliverToBoxAdapter(
-                child: Container(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    MediaQuery.paddingOf(context).top + 14,
-                    16,
-                    22,
-                  ),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [Color(0xFF171514), Color(0xFF2B141A), Color(0xFF4A1824)],
+        backgroundColor: DZoneTheme.paper,
+        body: AtelierPaperBackdrop(
+          child: RefreshIndicator(
+            color: DZoneTheme.crimson,
+            onRefresh: () => store.refreshAll(),
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+              slivers: [
+                // Atelier Masthead matching web Navbar.tsx
+                SliverToBoxAdapter(
+                  child: Container(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      MediaQuery.paddingOf(context).top + 10,
+                      16,
+                      12,
                     ),
-                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(11),
-                              border: Border.all(color: Colors.white24),
-                            ),
-                            alignment: Alignment.center,
-                            child: const Text(
-                              'D',
+                    decoration: const BoxDecoration(
+                      border: Border(bottom: BorderSide(color: DZoneTheme.border, width: 1)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const DZoneMonogram(accent: DZoneTheme.crimson, size: 26),
+                            const SizedBox(width: 10),
+                            const Text(
+                              'D-Zone',
                               style: TextStyle(
-                                color: Color(0xFFF7E7C6),
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
                                 fontFamily: 'serif',
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.6,
+                                color: DZoneTheme.ink,
+                                height: 1.0,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'D-ZONE HUB',
-                                  style: TextStyle(
-                                    color: Color(0xFFF7E7C6),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.4,
-                                  ),
+                            const Spacer(),
+                            // Wallet Pill
+                            InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () => onSelectDestination(AppDestination.account),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: DZoneTheme.sand,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.7)),
                                 ),
-                                Row(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(Icons.location_on_rounded, size: 12, color: Colors.white70),
-                                    const SizedBox(width: 3),
-                                    Expanded(
-                                      child: Text(
-                                        cityText,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(color: Colors.white70, fontSize: 11.5),
-                                      ),
+                                    const Icon(Icons.account_balance_wallet_outlined, size: 13, color: DZoneTheme.crimson),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      formatINR(store.walletPoints),
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: DZoneTheme.ink),
                                     ),
                                   ],
                                 ),
-                              ],
-                            ),
-                          ),
-                          IconButton.filledTonal(
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.white.withValues(alpha: 0.14),
-                              foregroundColor: Colors.white,
-                            ),
-                            tooltip: 'Switch Screen',
-                            onPressed: () => QuickTileSwitcher.show(
-                              context,
-                              current: AppDestination.hub,
-                              onSelect: onSelectDestination,
-                              bagCount: store.bagCount,
-                              reuseBadge: reuseBadge,
-                              volunteerBadge: volunteerBadge,
-                            ),
-                            icon: const Icon(Icons.swap_horiz_rounded),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        'Hello, $name',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          fontFamily: 'serif',
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Choose a tile below to shop, book services, buy & sell old items, or volunteer.',
-                        style: TextStyle(color: Color(0xFFE7DDD2), fontSize: 12.5, height: 1.35),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
-                sliver: SliverToBoxAdapter(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'All D-Zone Tiles',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: DZoneTheme.ink,
-                        ),
-                      ),
-                      TextButton.icon(
-                        onPressed: () => QuickTileSwitcher.show(
-                          context,
-                          current: AppDestination.hub,
-                          onSelect: onSelectDestination,
-                          bagCount: store.bagCount,
-                          reuseBadge: reuseBadge,
-                          volunteerBadge: volunteerBadge,
-                        ),
-                        icon: const Icon(Icons.apps_rounded, size: 16),
-                        label: const Text('Quick Switch'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    (ctx, i) {
-                      final t = primaryTiles[i];
-                      return _HubTileCard(
-                        tile: t,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          onSelectDestination(t.dest);
-                        },
-                      );
-                    },
-                    childCount: primaryTiles.length,
-                  ),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: MediaQuery.sizeOf(context).width >= 720 ? 4 : 2,
-                    crossAxisSpacing: 11,
-                    mainAxisSpacing: 11,
-                    childAspectRatio: 1.12,
-                  ),
-                ),
-              ),
-              // Separate Community Note Banner
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(14, 16, 14, 10),
-                sliver: SliverToBoxAdapter(
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: DZoneTheme.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0FDFA),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.verified_user_rounded, color: Color(0xFF0F766E)),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Isolated Community Tiles',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
                               ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Old Products (D-Zone ReUse) and Volunteer & Care run completely separately from your shopping bag and orders.',
-                                style: TextStyle(fontSize: 11.2, color: DZoneTheme.muted, height: 1.3),
+                            ),
+                            const SizedBox(width: 8),
+                            // Quick Switch Icon Button matching web header menu pill
+                            InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => QuickTileSwitcher.show(
+                                context,
+                                current: AppDestination.hub,
+                                onSelect: onSelectDestination,
+                                bagCount: store.bagCount,
+                                reuseBadge: reuseBadge,
+                                volunteerBadge: volunteerBadge,
+                              ),
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFF8F1),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: DZoneTheme.gold),
+                                ),
+                                child: const Icon(Icons.apps_rounded, size: 18, color: DZoneTheme.ink),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        // Curved-edge bubble pill rail matching web Navbar worlds strip
+                        SizedBox(
+                          height: 40,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            physics: const BouncingScrollPhysics(),
+                            children: [
+                              AtelierBubblePill(
+                                label: 'Shop',
+                                icon: Icons.grid_view_rounded,
+                                active: true,
+                                accent: DZoneTheme.crimson,
+                                darkAccent: DZoneTheme.wine,
+                                softBg: const Color(0xFFFBEAD9),
+                                softBorder: DZoneTheme.gold,
+                                onTap: () => onSelectDestination(AppDestination.marketplace),
+                              ),
+                              const SizedBox(width: 8),
+                              AtelierBubblePill(
+                                label: 'Kirana',
+                                icon: Icons.shopping_basket_rounded,
+                                active: false,
+                                accent: DZoneTheme.emerald,
+                                darkAccent: const Color(0xFF065F46),
+                                softBg: const Color(0xFFEBF7F1),
+                                softBorder: const Color(0xFF9AD4BA),
+                                onTap: () => onSelectDestination(AppDestination.groceries),
+                              ),
+                              const SizedBox(width: 8),
+                              AtelierBubblePill(
+                                label: 'Services',
+                                icon: Icons.handyman_rounded,
+                                active: false,
+                                accent: DZoneTheme.sapphire,
+                                darkAccent: const Color(0xFF1E3A8A),
+                                softBg: const Color(0xFFEEF4FF),
+                                softBorder: const Color(0xFFBDD3FA),
+                                onTap: () => onSelectDestination(AppDestination.services),
+                              ),
+                              const SizedBox(width: 8),
+                              AtelierBubblePill(
+                                label: 'ReUse',
+                                icon: Icons.sell_rounded,
+                                active: false,
+                                accent: const Color(0xFF0F766E),
+                                darkAccent: const Color(0xFF115E59),
+                                softBg: const Color(0xFFEBF7F6),
+                                softBorder: const Color(0xFF99D6CE),
+                                onTap: () => onSelectDestination(AppDestination.reuse),
+                              ),
+                              const SizedBox(width: 8),
+                              AtelierBubblePill(
+                                label: 'Care',
+                                icon: Icons.volunteer_activism_rounded,
+                                active: false,
+                                accent: DZoneTheme.crimson,
+                                darkAccent: DZoneTheme.wine,
+                                softBg: const Color(0xFFFCE8EE),
+                                softBorder: const Color(0xFFE5B2C1),
+                                onTap: () => onSelectDestination(AppDestination.volunteer),
+                              ),
+                              const SizedBox(width: 8),
+                              AtelierBubblePill(
+                                label: 'Compare',
+                                icon: Icons.show_chart_rounded,
+                                active: false,
+                                accent: const Color(0xFF9F2089),
+                                darkAccent: DZoneTheme.wine,
+                                softBg: const Color(0xFFFDF2FA),
+                                softBorder: const Color(0xFFE7BEE0),
+                                badge: '10',
+                                onTap: () => onSelectDestination(AppDestination.priceCompare),
                               ),
                             ],
                           ),
@@ -355,35 +333,221 @@ class HomeHubScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-              // Quick Account / Bag Actions
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 28),
-                sliver: SliverToBoxAdapter(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _MiniShortcut(
-                          icon: Icons.shopping_bag_rounded,
-                          label: store.bagCount > 0 ? 'Bag (${store.bagCount})' : 'Shopping Bag',
-                          color: DZoneTheme.crimson,
-                          onTap: () => onSelectDestination(AppDestination.bag),
-                        ),
+
+                // Divine Ruby-Gold Welcome Banner
+                SliverToBoxAdapter(
+                  child: Container(
+                    margin: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [DZoneTheme.ink, Color(0xFF4A101D), DZoneTheme.wine],
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _MiniShortcut(
-                          icon: store.isSignedIn ? Icons.person_rounded : Icons.login_rounded,
-                          label: store.isSignedIn ? 'Account & Partner' : 'Sign In / Join',
-                          color: DZoneTheme.ink,
-                          onTap: () => onSelectDestination(AppDestination.account),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.45), width: 1.1),
+                      boxShadow: [
+                        BoxShadow(
+                          color: DZoneTheme.wine.withValues(alpha: 0.24),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.location_on_rounded, size: 13, color: DZoneTheme.gold),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                cityText.toUpperCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: DZoneTheme.gold,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.1,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.4)),
+                              ),
+                              child: const Text(
+                                'ATELIER BAZAAR',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFFCE7CA),
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Namaste, $name',
+                          style: const TextStyle(
+                            color: DZoneTheme.paper,
+                            fontSize: 28,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: 'serif',
+                            height: 1.08,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        const Text(
+                          'Shop curated goods, fresh kirana, hot meals, verified home pros, pre-owned exchange & community care — all in one place.',
+                          style: TextStyle(color: Color(0xFFF2DFC7), fontSize: 12, height: 1.38),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  sliver: SliverToBoxAdapter(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Explore D-Zone Worlds',
+                          style: TextStyle(
+                            fontFamily: 'serif',
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: DZoneTheme.ink,
+                          ),
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: DZoneTheme.crimson),
+                          onPressed: () => QuickTileSwitcher.show(
+                            context,
+                            current: AppDestination.hub,
+                            onSelect: onSelectDestination,
+                            bagCount: store.bagCount,
+                            reuseBadge: reuseBadge,
+                            volunteerBadge: volunteerBadge,
+                          ),
+                          icon: const Icon(Icons.apps_rounded, size: 16),
+                          label: const Text('All Tiles', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverGrid(
+                    delegate: SliverChildBuilderDelegate(
+                      (ctx, i) {
+                        final t = primaryTiles[i];
+                        return _HubTileCard(
+                          tile: t,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            onSelectDestination(t.dest);
+                          },
+                        );
+                      },
+                      childCount: primaryTiles.length,
+                    ),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: MediaQuery.sizeOf(context).width >= 720 ? 4 : 2,
+                      crossAxisSpacing: 11,
+                      mainAxisSpacing: 11,
+                      childAspectRatio: 1.12,
+                    ),
+                  ),
+                ),
+
+                // Isolated Community Notice Card
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                  sliver: SliverToBoxAdapter(
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBF6),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: DZoneTheme.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEBF7F6),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFF99D6CE)),
+                            ),
+                            child: const Icon(Icons.verified_user_rounded, color: Color(0xFF0F766E)),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Isolated Community Hubs',
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'ReUse Market and Care Hub run separately from your shopping bag, checkout & orders.',
+                                  style: TextStyle(fontSize: 11.2, color: DZoneTheme.muted, height: 1.3),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Bottom Shortcuts
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  sliver: SliverToBoxAdapter(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _MiniShortcut(
+                            icon: Icons.shopping_bag_rounded,
+                            label: store.bagCount > 0 ? 'Bag (${store.bagCount})' : 'Shopping Bag',
+                            color: DZoneTheme.crimson,
+                            onTap: () => onSelectDestination(AppDestination.bag),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _MiniShortcut(
+                            icon: store.isSignedIn ? Icons.person_rounded : Icons.login_rounded,
+                            label: store.isSignedIn ? 'Account & Studio' : 'Sign In / Join',
+                            color: DZoneTheme.ink,
+                            onTap: () => onSelectDestination(AppDestination.account),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -392,6 +556,7 @@ class HomeHubScreen extends StatelessWidget {
 }
 
 class _HubTile {
+  final String indexCode;
   final String title;
   final String subtitle;
   final String badgeText;
@@ -403,6 +568,7 @@ class _HubTile {
   final AppDestination dest;
 
   const _HubTile({
+    required this.indexCode,
     required this.title,
     required this.subtitle,
     required this.badgeText,
@@ -433,7 +599,14 @@ class _HubTileCard extends StatelessWidget {
           padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: tile.borderColor),
+            border: Border.all(color: tile.borderColor, width: 1.1),
+            boxShadow: [
+              BoxShadow(
+                color: tile.colors.first.withValues(alpha: 0.08),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -444,15 +617,16 @@ class _HubTileCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 44,
-                    height: 44,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: tile.colors,
                       ),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.5)),
                       boxShadow: [
                         BoxShadow(
                           color: tile.colors.first.withValues(alpha: 0.25),
@@ -461,19 +635,19 @@ class _HubTileCard extends StatelessWidget {
                         ),
                       ],
                     ),
-                    child: Icon(tile.icon, color: Colors.white, size: 22),
+                    child: Icon(tile.icon, color: const Color(0xFFFCE7CA), size: 21),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
-                      color: tile.highlightBadge ? tile.colors.first : Colors.white,
+                      color: tile.highlightBadge ? tile.colors.first : const Color(0xFFFFFBF6),
                       borderRadius: BorderRadius.circular(99),
                       border: Border.all(color: tile.borderColor),
                     ),
                     child: Text(
                       tile.badgeText,
                       style: TextStyle(
-                        fontSize: 9.5,
+                        fontSize: 9.2,
                         fontWeight: FontWeight.w800,
                         color: tile.highlightBadge ? Colors.white : tile.colors.first,
                       ),
@@ -485,12 +659,13 @@ class _HubTileCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tile.title,
+                    '${tile.indexCode} · ${tile.title}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
+                      fontFamily: 'serif',
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
                       color: DZoneTheme.ink,
                     ),
                   ),
@@ -499,7 +674,7 @@ class _HubTileCard extends StatelessWidget {
                     tile.subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: DZoneTheme.muted, height: 1.25),
+                    style: const TextStyle(fontSize: 10.8, color: DZoneTheme.muted, height: 1.25),
                   ),
                 ],
               ),
@@ -527,7 +702,7 @@ class _MiniShortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: const Color(0xFFFFFBF6),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -536,19 +711,19 @@ class _MiniShortcut extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: DZoneTheme.border),
+            border: Border.all(color: DZoneTheme.gold),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 18, color: color),
+              Icon(icon, size: 17, color: color),
               const SizedBox(width: 7),
               Flexible(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: color),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color),
                 ),
               ),
             ],

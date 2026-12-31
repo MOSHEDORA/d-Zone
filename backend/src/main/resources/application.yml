@@ -100,6 +100,16 @@ dzone:
     flipkart-id: ${FLIPKART_AFFILIATE_ID:dzone}
     flipkart-token: ${FLIPKART_AFFILIATE_TOKEN:}
     cuelinks-token: ${CUELINKS_API_TOKEN:}
+    cuelinks-channel-id: ${CUELINKS_CHANNEL_ID:}
+    earnkaro-id: ${EARNKARO_AFFILIATE_ID:}
+    meesho-partner-id: ${MEESHO_AFFILIATE_ID:}
+    myntra-partner-id: ${MYNTRA_AFFILIATE_ID:}
+    croma-partner-id: ${CROMA_AFFILIATE_ID:}
+    ajio-partner-id: ${AJIO_AFFILIATE_ID:}
+    bigbasket-partner-id: ${BIGBASKET_AFFILIATE_ID:}
+    nykaa-partner-id: ${NYKAA_AFFILIATE_ID:}
+    tatacliq-partner-id: ${TATACLIQ_AFFILIATE_ID:}
+    jiomart-partner-id: ${JIOMART_AFFILIATE_ID:}
     refresh-enabled: ${AFFILIATE_REFRESH_ENABLED:false}
     refresh-cron: ${AFFILIATE_REFRESH_CRON:0 0 */6 * * *}
     snapshot-retention-days: ${AFFILIATE_SNAPSHOT_RETENTION_DAYS:180}

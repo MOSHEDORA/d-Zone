@@ -3,8 +3,11 @@ package com.dzone.app.controller;
 import com.dzone.app.security.AuthHelper;
 import com.dzone.app.security.AuthUserPrincipal;
 import com.dzone.app.service.AffiliatePriceService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +40,28 @@ public class AffiliatePriceController {
     @GetMapping("/affiliate/status")
     public Map<String, Object> getStatus() {
         return affiliateService.getStatus();
+    }
+
+    @GetMapping("/affiliate/programs")
+    public Map<String, Object> listPrograms() {
+        return Map.of("programs", affiliateService.listPrograms());
+    }
+
+    @GetMapping("/affiliate/go/{store}")
+    public ResponseEntity<?> goAffiliateStore(
+            @PathVariable String store,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String productId,
+            @RequestParam(required = false) String url,
+            @RequestParam(required = false) String format
+    ) {
+        Map<String, Object> resolved = affiliateService.resolveAffiliateRedirect(store, q, productId, url);
+        if ("json".equalsIgnoreCase(format)) {
+            return ResponseEntity.ok(resolved);
+        }
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(String.valueOf(resolved.get("url"))))
+                .build();
     }
 
     @PostMapping("/affiliate/refresh")

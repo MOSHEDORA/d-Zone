@@ -735,7 +735,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                         decoration: BoxDecoration(
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFFEFE6DA)),
+                          border: Border.all(color: const Color(0xFFE4C5A3)),
                         ),
                       ),
                       childCount: 6,
@@ -2087,7 +2087,7 @@ class _ProductTile extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFEFE6DA)),
+            border: Border.all(color: const Color(0xFFE4C5A3)),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(

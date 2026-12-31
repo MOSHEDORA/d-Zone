@@ -245,7 +245,7 @@ OutfitEvaluation evaluateOutfitCombination(Product top, Product bottom) {
     headline = 'Strong pairing — ready to wear out right away.';
   } else if (total < 5.0) {
     verdict = 'Bold Clash';
-    toneColor = const Color(0xFF9E1B32);
+    toneColor = const Color(0xFFA6153A);
     headline = 'Competing tones — try a neutral swap below.';
   } else if (total < 6.4) {
     verdict = 'Needs Tweaking';

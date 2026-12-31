@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/atelier_widgets.dart';
 import 'admin_dashboard_screen.dart';
 import 'dora_agent_sheet.dart';
 import 'employee_portal_screen.dart';
+import 'price_intelligence_screen.dart';
 import 'saved_addresses_screen.dart';
 import 'saved_cards_screen.dart';
 import 'seller_studio_screen.dart';
@@ -109,7 +111,7 @@ class _AccountScreenState extends State<AccountScreen> {
                           : (acc.email.isNotEmpty ? acc.email.substring(0, 1).toUpperCase() : 'D');
                       return Container(
                         decoration: BoxDecoration(
-                          color: isActive ? const Color(0xFFECFDF5) : const Color(0xFFFAF9F7),
+                          color: isActive ? const Color(0xFFECFDF5) : const Color(0xFFFCF3E8),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isActive ? DZoneTheme.emerald : DZoneTheme.border,
@@ -118,7 +120,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                         child: ListTile(
                           leading: CircleAvatar(
-                            backgroundColor: isActive ? DZoneTheme.emerald : const Color(0xFFF6D8E0),
+                            backgroundColor: isActive ? DZoneTheme.emerald : const Color(0xFFFBEAD9),
                             foregroundColor: isActive ? Colors.white : DZoneTheme.crimson,
                             child: Text(initial, style: const TextStyle(fontWeight: FontWeight.w800)),
                           ),
@@ -239,7 +241,7 @@ class _AccountScreenState extends State<AccountScreen> {
           ...s.savedAccounts.map((acc) => Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Material(
-                  color: const Color(0xFFFAF9F7),
+                  color: const Color(0xFFFCF3E8),
                   borderRadius: BorderRadius.circular(12),
                   child: ListTile(
                     dense: true,
@@ -249,7 +251,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                     leading: CircleAvatar(
                       radius: 16,
-                      backgroundColor: const Color(0xFFF6D8E0),
+                      backgroundColor: const Color(0xFFFBEAD9),
                       child: Text(
                         (acc.displayName.isNotEmpty ? acc.displayName : acc.email).substring(0, 1).toUpperCase(),
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: DZoneTheme.crimson),
@@ -280,25 +282,30 @@ class _AccountScreenState extends State<AccountScreen> {
     final s = widget.store;
     final showAuth = !s.isSignedIn || _addingAccount;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _addingAccount && s.isSignedIn
-              ? 'Add Another Account'
-              : (s.isSignedIn ? 'My D-Zone Account' : 'Sign In to D-Zone'),
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
-        backgroundColor: DZoneTheme.topBarDark,
+      backgroundColor: DZoneTheme.paper,
+      appBar: buildAtelierAppBar(
+        context,
+        title: _addingAccount && s.isSignedIn
+            ? 'Add Account'
+            : (s.isSignedIn ? 'My Account' : 'Sign In'),
+        subtitle: 'D-ZONE · ${s.isSignedIn ? (s.isAdmin ? "ADMIN CONSOLE" : s.isEmployee ? "STAFF PORTAL" : s.isSellerMode ? "SELLER STUDIO" : "MEMBER") : "ACCOUNT & PARTNER"}',
         actions: [
           if (_addingAccount && s.isSignedIn)
             TextButton(
               onPressed: () => setState(() => _addingAccount = false),
-              child: const Text('Cancel', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              child: const Text('Cancel', style: TextStyle(color: DZoneTheme.crimson, fontWeight: FontWeight.w700)),
             )
           else if (s.isSignedIn)
-            TextButton.icon(
-              onPressed: () => _openSwitchAccountSheet(s),
-              icon: const Icon(Icons.switch_account_outlined, color: Colors.white, size: 18),
-              label: const Text('Switch', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: ActionChip(
+                avatar: const Icon(Icons.switch_account_outlined, color: DZoneTheme.crimson, size: 15),
+                label: const Text('Switch', style: TextStyle(color: DZoneTheme.ink, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                backgroundColor: const Color(0xFFFFF8F1),
+                side: const BorderSide(color: DZoneTheme.gold),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _openSwitchAccountSheet(s),
+              ),
             ),
         ],
       ),
@@ -322,6 +329,19 @@ class _AccountScreenState extends State<AccountScreen> {
               subtitle: const Text('Smart shopping bundles, deals & service guidance'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => DoraAgentSheet.show(context, s),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0xFFFDF2FA),
+                child: Icon(Icons.show_chart_rounded, color: Color(0xFF9F2089), size: 20),
+              ),
+              title: const Text('Price History & Compare', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('90-day charts & 10 affiliate stores incl. Meesho'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _push(PriceIntelligenceScreen(baseUrl: s.api.baseUrl)),
             ),
           ),
           const SizedBox(height: 14),
@@ -378,7 +398,7 @@ class _AccountScreenState extends State<AccountScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFEFE6DA)),
+        border: Border.all(color: const Color(0xFFE4C5A3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -665,7 +685,7 @@ class _AccountScreenState extends State<AccountScreen> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF241016), Color(0xFF9E1B32)],
+              colors: [Color(0xFF271215), Color(0xFFA6153A)],
             ),
             borderRadius: BorderRadius.circular(18),
           ),
@@ -673,7 +693,7 @@ class _AccountScreenState extends State<AccountScreen> {
             children: [
               CircleAvatar(
                 radius: 26,
-                backgroundColor: const Color(0xFFF6D8E0),
+                backgroundColor: const Color(0xFFFBEAD9),
                 child: Text(
                   name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'D',
                   style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: DZoneTheme.crimson),
@@ -697,7 +717,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                       ],
                     ),
-                    Text(s.user?.email ?? '', style: const TextStyle(color: Color(0xFFF6D8E0), fontSize: 12)),
+                    Text(s.user?.email ?? '', style: const TextStyle(color: Color(0xFFFBEAD9), fontSize: 12)),
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

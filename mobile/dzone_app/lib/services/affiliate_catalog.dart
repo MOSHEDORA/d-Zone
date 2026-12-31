@@ -6,7 +6,8 @@ import '../models/dzone_models.dart';
 
 class AffiliateConfig {
   static const String amazonTag = String.fromEnvironment('AMAZON_AFFILIATE_TAG', defaultValue: 'dzone-21');
-  static const String flipkartId = String.fromEnvironment('FLIPKART_AFFILIATE_ID', defaultValue: 'dzonein');
+  static const String flipkartId = String.fromEnvironment('FLIPKART_AFFILIATE_ID', defaultValue: 'dzone');
+  static const String defaultBaseUrl = 'https://dzone-marketplace.onrender.com';
 }
 
 class ExtraStoreQuote {
@@ -69,7 +70,7 @@ class AffiliateProduct {
         label: 'D-Zone',
         price: internalMatch.price.round(),
         url: '',
-        accent: const Color(0xFF9E1B32),
+        accent: const Color(0xFFA6153A),
         subtitle: internalMatch.stock > 0 ? 'In Stock Locally' : 'Out of Stock',
       ));
     }
@@ -135,25 +136,27 @@ class StoreQuoteEntry {
   });
 }
 
-String buildPartnerSearchUrl(String store, String query) {
+const List<({String id, String label})> kAllAffiliateStores = [
+  (id: 'amazon', label: 'Amazon'),
+  (id: 'flipkart', label: 'Flipkart'),
+  (id: 'meesho', label: 'Meesho'),
+  (id: 'myntra', label: 'Myntra'),
+  (id: 'croma', label: 'Croma'),
+  (id: 'ajio', label: 'AJIO'),
+  (id: 'bigbasket', label: 'BigBasket'),
+  (id: 'nykaa', label: 'Nykaa'),
+  (id: 'tatacliq', label: 'Tata CLiQ'),
+  (id: 'jiomart', label: 'JioMart'),
+];
+
+/// Routes every outbound partner store open through the backend Affiliate
+/// Program Router (`/api/affiliate/go/{store}`) so no raw untagged links are
+/// emitted by the mobile client.
+String buildPartnerSearchUrl(String store, String query, {String? baseUrl}) {
+  final cleanBase = (baseUrl ?? AffiliateConfig.defaultBaseUrl).trim().replaceAll(RegExp(r'/+$'), '');
+  final st = store.trim().toLowerCase();
   final q = Uri.encodeQueryComponent(query.trim());
-  final slug = query.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
-  switch (store) {
-    case 'amazon':
-      return 'https://www.amazon.in/s?k=$q&tag=${Uri.encodeQueryComponent(AffiliateConfig.amazonTag)}&ref=dzone_aff';
-    case 'flipkart':
-      return 'https://www.flipkart.com/search?q=$q&affid=${Uri.encodeQueryComponent(AffiliateConfig.flipkartId)}&affExtParam1=dzone';
-    case 'myntra':
-      return 'https://www.myntra.com/${slug.isEmpty ? 'fashion' : slug}?rawQuery=$q';
-    case 'croma':
-      return 'https://www.croma.com/searchB?q=$q%3Arelevance&text=$q';
-    case 'ajio':
-      return 'https://www.ajio.com/search/?text=$q';
-    case 'bigbasket':
-      return 'https://www.bigbasket.com/ps/?q=$q';
-    default:
-      return 'https://www.amazon.in/s?k=$q&tag=${Uri.encodeQueryComponent(AffiliateConfig.amazonTag)}';
-  }
+  return '$cleanBase/api/affiliate/go/$st?q=$q';
 }
 
 String parseQueryFromPastedUrl(String raw) {
@@ -290,7 +293,7 @@ PriceHistoryBundle generatePriceHistory(AffiliateProduct aff, {int days = 90}) {
     advice = 'Below the $days-day average — strong value across partner apps right now.';
   } else if (score < 42) {
     label = 'Wait for Drop';
-    tone = const Color(0xFF9E1B32);
+    tone = const Color(0xFFA6153A);
     advice = 'Currently above its $days-day low. Set a target alert to catch the next drop.';
   }
 

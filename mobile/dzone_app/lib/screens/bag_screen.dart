@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/atelier_widgets.dart';
 import '../widgets/dzone_image.dart';
 import 'live_tracking_screen.dart';
 
@@ -109,9 +110,11 @@ class _BagScreenState extends State<BagScreen> {
     final payable = postDiscount + deliveryFee;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('My Bag (${s.bagCount})', style: const TextStyle(fontWeight: FontWeight.w800)),
-        backgroundColor: DZoneTheme.topBarDark,
+      backgroundColor: DZoneTheme.paper,
+      appBar: buildAtelierAppBar(
+        context,
+        title: 'Shopping Bag',
+        subtitle: '${s.bagCount} ITEM${s.bagCount == 1 ? "" : "S"} · ATELIER CHECKOUT',
       ),
       body: !s.isSignedIn
           ? _EmptyBag(
@@ -161,7 +164,7 @@ class _BagScreenState extends State<BagScreen> {
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: const Color(0xFFEFE6DA)),
+                                    border: Border.all(color: const Color(0xFFE4C5A3)),
                                   ),
                                   child: Row(
                                     children: [
@@ -581,7 +584,7 @@ class _BagScreenState extends State<BagScreen> {
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ActionChip(
-                              backgroundColor: matched ? const Color(0xFFECFDF5) : const Color(0xFFFAF9F7),
+                              backgroundColor: matched ? const Color(0xFFECFDF5) : const Color(0xFFFCF3E8),
                               side: BorderSide(color: matched ? DZoneTheme.emerald : DZoneTheme.border),
                               avatar: Icon(Icons.location_on_outlined, size: 14, color: matched ? DZoneTheme.emerald : DZoneTheme.crimson),
                               label: Text(
@@ -715,7 +718,7 @@ class _BagScreenState extends State<BagScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFAF9F7),
+                        color: const Color(0xFFFCF3E8),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: DZoneTheme.border),
                       ),

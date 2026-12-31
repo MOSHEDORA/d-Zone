@@ -6,10 +6,14 @@ export type PartnerStoreId =
   | 'dzone'
   | 'amazon'
   | 'flipkart'
+  | 'meesho'
   | 'myntra'
   | 'croma'
   | 'ajio'
-  | 'bigbasket';
+  | 'bigbasket'
+  | 'nykaa'
+  | 'tatacliq'
+  | 'jiomart';
 
 export interface ExtraPartnerOffer {
   store: Exclude<PartnerStoreId, 'dzone' | 'amazon' | 'flipkart'>;
@@ -124,34 +128,40 @@ export interface PriceComparisonResult {
 const PRICE_ALERTS_KEY = 'dzone_price_alerts_v1';
 
 const STORE_COLORS: Record<PartnerStoreId, string> = {
-  dzone: '#9E1B32',
+  dzone: '#A6153A',
   amazon: '#D97706',
   flipkart: '#2563EB',
+  meesho: '#9F2089',
   myntra: '#DB2777',
   croma: '#0D9488',
   ajio: '#334155',
   bigbasket: '#16A34A',
+  nykaa: '#E80071',
+  tatacliq: '#8D1B3D',
+  jiomart: '#0078AD',
 };
+
+export function buildAffiliateRouterUrl(
+  store: Exclude<PartnerStoreId, 'dzone'>,
+  query: string,
+  directUrl?: string
+): string {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set('q', query.trim());
+  if (directUrl?.trim()) params.set('url', directUrl.trim());
+  return `/api/affiliate/go/${encodeURIComponent(store)}?${params.toString()}`;
+}
 
 export function buildAmazonAffiliateUrl(input: {
   query: string;
   asin?: string;
   directUrl?: string;
 }): string {
-  const tag = encodeURIComponent(appConfig.affiliate.amazonTag);
-  if (input.directUrl) {
-    try {
-      const u = new URL(input.directUrl);
-      u.searchParams.set('tag', appConfig.affiliate.amazonTag);
-      return u.toString();
-    } catch {
-      // Fallback below
-    }
+  if (input.asin && !input.directUrl) {
+    const direct = `${appConfig.affiliate.amazonDomain}/dp/${encodeURIComponent(input.asin)}`;
+    return buildAffiliateRouterUrl('amazon', input.query, direct);
   }
-  if (input.asin) {
-    return `${appConfig.affiliate.amazonDomain}/dp/${encodeURIComponent(input.asin)}?tag=${tag}&linkCode=ll1&ref=dzone_aff`;
-  }
-  return `${appConfig.affiliate.amazonDomain}/s?k=${encodeURIComponent(input.query)}&tag=${tag}&ref=dzone_aff`;
+  return buildAffiliateRouterUrl('amazon', input.query, input.directUrl);
 }
 
 export function buildFlipkartAffiliateUrl(input: {
@@ -159,46 +169,18 @@ export function buildFlipkartAffiliateUrl(input: {
   pid?: string;
   directUrl?: string;
 }): string {
-  const affid = encodeURIComponent(appConfig.affiliate.flipkartId);
-  if (input.directUrl) {
-    try {
-      const u = new URL(input.directUrl);
-      u.searchParams.set('affid', appConfig.affiliate.flipkartId);
-      u.searchParams.set('affExtParam1', 'dzone');
-      return u.toString();
-    } catch {
-      // Fallback below
-    }
+  if (input.pid && !input.directUrl) {
+    const direct = `${appConfig.affiliate.flipkartDomain}/p/itm?pid=${encodeURIComponent(input.pid)}`;
+    return buildAffiliateRouterUrl('flipkart', input.query, direct);
   }
-  if (input.pid) {
-    return `${appConfig.affiliate.flipkartDomain}/p/itm?pid=${encodeURIComponent(input.pid)}&affid=${affid}&affExtParam1=dzone`;
-  }
-  return `${appConfig.affiliate.flipkartDomain}/search?q=${encodeURIComponent(input.query)}&affid=${affid}&affExtParam1=dzone`;
+  return buildAffiliateRouterUrl('flipkart', input.query, input.directUrl);
 }
 
 export function buildPartnerSearchUrl(
   store: Exclude<PartnerStoreId, 'dzone'>,
   query: string
 ): string {
-  const q = encodeURIComponent(query.trim());
-  const slug = query
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  switch (store) {
-    case 'amazon':
-      return buildAmazonAffiliateUrl({ query });
-    case 'flipkart':
-      return buildFlipkartAffiliateUrl({ query });
-    case 'myntra':
-      return `https://www.myntra.com/${encodeURIComponent(slug || 'fashion')}?rawQuery=${q}`;
-    case 'croma':
-      return `https://www.croma.com/searchB?q=${q}%3Arelevance&text=${q}`;
-    case 'ajio':
-      return `https://www.ajio.com/search/?text=${q}`;
-    case 'bigbasket':
-      return `https://www.bigbasket.com/ps/?q=${q}`;
-  }
+  return buildAffiliateRouterUrl(store, query);
 }
 
 export function parseQueryFromPastedUrl(rawInput: string): {
@@ -214,10 +196,14 @@ export function parseQueryFromPastedUrl(rawInput: string): {
       let detectedStore: Exclude<PartnerStoreId, 'dzone'> | undefined;
       if (host.includes('amazon')) detectedStore = 'amazon';
       else if (host.includes('flipkart')) detectedStore = 'flipkart';
+      else if (host.includes('meesho')) detectedStore = 'meesho';
       else if (host.includes('myntra')) detectedStore = 'myntra';
       else if (host.includes('croma')) detectedStore = 'croma';
       else if (host.includes('ajio')) detectedStore = 'ajio';
       else if (host.includes('bigbasket')) detectedStore = 'bigbasket';
+      else if (host.includes('nykaa')) detectedStore = 'nykaa';
+      else if (host.includes('tatacliq')) detectedStore = 'tatacliq';
+      else if (host.includes('jiomart')) detectedStore = 'jiomart';
 
       const searchParam =
         u.searchParams.get('k') ||

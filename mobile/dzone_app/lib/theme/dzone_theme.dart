@@ -77,9 +77,9 @@ class DZoneTheme {
   static const SectionPalette pharmacyPalette = SectionPalette(
     topBarBg: Color(0xFF620F15),
     activeTabBg: Color(0xFFFCE8EE),
-    activeTabText: Color(0xFF9E1B32),
+    activeTabText: Color(0xFFA6153A),
     canvasColors: [Color(0xFFFBD3D9), Color(0xFFFCE8EE), Color(0xFFFCF3E8), cream],
-    accent: Color(0xFF9E1B32),
+    accent: Color(0xFFA6153A),
     accentDark: Color(0xFF620F15),
     accentSoft: Color(0xFFFCE8EE),
     accentBorder: Color(0xFFE5B2C1),
@@ -141,22 +141,71 @@ class DZoneTheme {
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: topBarDark,
-        foregroundColor: cream,
+        foregroundColor: paper,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontFamily: 'serif',
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          color: paper,
+          letterSpacing: 0.2,
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: border,
+        thickness: 1,
+        space: 1,
       ),
       cardTheme: CardThemeData(
-        color: Colors.white,
+        color: const Color(0xFFFFFBF6),
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: Color(0xFFEFE6DA)),
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: border),
         ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: paper,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: crimson,
+          foregroundColor: paper,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: ink,
+          side: const BorderSide(color: gold),
+          backgroundColor: const Color(0xFFFFF8F1),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFFFFF8F1),
+        selectedColor: crimson,
+        side: const BorderSide(color: border),
+        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ink),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      tabBarTheme: const TabBarThemeData(
+        labelColor: paper,
+        unselectedLabelColor: gold,
+        indicatorColor: gold,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: const Color(0xFFFFFBF6),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -168,20 +217,24 @@ class DZoneTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: ink, width: 1.4),
+          borderSide: const BorderSide(color: crimson, width: 1.4),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        indicatorColor: const Color(0xFFFFE4EA),
+        backgroundColor: ink,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: crimson,
         height: 64,
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(color: selected ? paper : gold.withValues(alpha: 0.8));
+        }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
-            fontSize: 11,
+            fontSize: 10.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? crimson : const Color(0xFF57524C),
+            color: selected ? paper : gold.withValues(alpha: 0.8),
           );
         }),
       ),

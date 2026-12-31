@@ -259,6 +259,16 @@ public class AppProperties {
         private String flipkartId = "dzone";
         private String flipkartToken = "";
         private String cuelinksToken = "";
+        private String cuelinksChannelId = "";
+        private String earnkaroId = "";
+        private String meeshoPartnerId = "";
+        private String myntraPartnerId = "";
+        private String cromaPartnerId = "";
+        private String ajioPartnerId = "";
+        private String bigbasketPartnerId = "";
+        private String nykaaPartnerId = "";
+        private String tatacliqPartnerId = "";
+        private String jiomartPartnerId = "";
         private boolean refreshEnabled = false;
         private String refreshCron = "0 0 */6 * * *";
         private int snapshotRetentionDays = 180;
@@ -281,6 +291,26 @@ public class AppProperties {
         public void setFlipkartToken(String flipkartToken) { this.flipkartToken = flipkartToken; }
         public String getCuelinksToken() { return cuelinksToken; }
         public void setCuelinksToken(String cuelinksToken) { this.cuelinksToken = cuelinksToken; }
+        public String getCuelinksChannelId() { return cuelinksChannelId; }
+        public void setCuelinksChannelId(String cuelinksChannelId) { this.cuelinksChannelId = cuelinksChannelId; }
+        public String getEarnkaroId() { return earnkaroId; }
+        public void setEarnkaroId(String earnkaroId) { this.earnkaroId = earnkaroId; }
+        public String getMeeshoPartnerId() { return meeshoPartnerId; }
+        public void setMeeshoPartnerId(String meeshoPartnerId) { this.meeshoPartnerId = meeshoPartnerId; }
+        public String getMyntraPartnerId() { return myntraPartnerId; }
+        public void setMyntraPartnerId(String myntraPartnerId) { this.myntraPartnerId = myntraPartnerId; }
+        public String getCromaPartnerId() { return cromaPartnerId; }
+        public void setCromaPartnerId(String cromaPartnerId) { this.cromaPartnerId = cromaPartnerId; }
+        public String getAjioPartnerId() { return ajioPartnerId; }
+        public void setAjioPartnerId(String ajioPartnerId) { this.ajioPartnerId = ajioPartnerId; }
+        public String getBigbasketPartnerId() { return bigbasketPartnerId; }
+        public void setBigbasketPartnerId(String bigbasketPartnerId) { this.bigbasketPartnerId = bigbasketPartnerId; }
+        public String getNykaaPartnerId() { return nykaaPartnerId; }
+        public void setNykaaPartnerId(String nykaaPartnerId) { this.nykaaPartnerId = nykaaPartnerId; }
+        public String getTatacliqPartnerId() { return tatacliqPartnerId; }
+        public void setTatacliqPartnerId(String tatacliqPartnerId) { this.tatacliqPartnerId = tatacliqPartnerId; }
+        public String getJiomartPartnerId() { return jiomartPartnerId; }
+        public void setJiomartPartnerId(String jiomartPartnerId) { this.jiomartPartnerId = jiomartPartnerId; }
         public boolean isRefreshEnabled() { return refreshEnabled; }
         public void setRefreshEnabled(boolean refreshEnabled) { this.refreshEnabled = refreshEnabled; }
         public String getRefreshCron() { return refreshCron; }

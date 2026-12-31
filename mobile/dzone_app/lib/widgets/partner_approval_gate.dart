@@ -86,7 +86,7 @@ class _PartnerApprovalGateState extends State<PartnerApprovalGate> {
       description =
           'The Admin team could not approve your previous $roleLabel request. Please review the note below and upload a clearer or updated Government Proof to resubmit.';
     } else {
-      bannerBg = const Color(0xFFFAF9F7);
+      bannerBg = const Color(0xFFFCF3E8);
       accent = DZoneTheme.crimson;
       icon = Icons.lock_outline_rounded;
       eyebrow = '$roleLabel Verification Required';
@@ -330,7 +330,7 @@ class _StepTile extends StatelessWidget {
                 ? const Color(0xFFFFFBEB)
                 : active
                     ? const Color(0xFFEFF6FF)
-                    : const Color(0xFFFAF9F7);
+                    : const Color(0xFFFCF3E8);
     final border = done
         ? DZoneTheme.emerald.withValues(alpha: 0.35)
         : isError

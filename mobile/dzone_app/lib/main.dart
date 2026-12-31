@@ -6,6 +6,7 @@ import 'screens/dora_agent_sheet.dart';
 import 'screens/home_hub_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'screens/orders_screen.dart';
+import 'screens/price_intelligence_screen.dart';
 import 'screens/reuse_market_screen.dart';
 import 'screens/services_screen.dart';
 import 'screens/volunteer_hub_screen.dart';
@@ -13,6 +14,7 @@ import 'services/app_store.dart';
 import 'services/community_api.dart';
 import 'services/feature_availability.dart';
 import 'theme/dzone_theme.dart';
+import 'widgets/atelier_widgets.dart';
 import 'widgets/quick_tile_switcher.dart';
 
 void main() {
@@ -171,6 +173,13 @@ class _DZoneAppState extends State<DZoneApp> {
         case AppDestination.volunteer:
           _screenIndex = 3;
           break;
+        case AppDestination.priceCompare:
+          _navKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => PriceIntelligenceScreen(baseUrl: _store.api.baseUrl),
+            ),
+          );
+          break;
         case AppDestination.account:
           _screenIndex = 4;
           break;
@@ -265,8 +274,13 @@ class _DZoneAppState extends State<DZoneApp> {
                         children: [
                           FloatingActionButton.small(
                             heroTag: 'quick_tile_switch_fab',
-                            backgroundColor: const Color(0xFF0F766E),
-                            foregroundColor: Colors.white,
+                            backgroundColor: DZoneTheme.ink,
+                            foregroundColor: DZoneTheme.gold,
+                            elevation: 3,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: DZoneTheme.gold, width: 1),
+                            ),
                             tooltip: 'Switch Screen',
                             onPressed: () => QuickTileSwitcher.show(
                               ctx,
@@ -282,8 +296,13 @@ class _DZoneAppState extends State<DZoneApp> {
                             const SizedBox(height: 8),
                             FloatingActionButton.small(
                               heroTag: 'dora_ai_fab',
-                              backgroundColor: DZoneTheme.topBarDark,
-                              foregroundColor: const Color(0xFFFDE68A),
+                              backgroundColor: DZoneTheme.crimson,
+                              foregroundColor: DZoneTheme.paper,
+                              elevation: 4,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: const BorderSide(color: DZoneTheme.gold, width: 1),
+                              ),
                               tooltip: 'Ask Dora AI',
                               onPressed: () => DoraAgentSheet.show(ctx, _store),
                               child: const Icon(Icons.auto_awesome_rounded),
@@ -292,75 +311,171 @@ class _DZoneAppState extends State<DZoneApp> {
                         ],
                       )
                     : null,
-                bottomNavigationBar: NavigationBar(
+                bottomNavigationBar: _DivineBottomDock(
                   selectedIndex: _bottomNavIndex,
-                  onDestinationSelected: (idx) {
+                  screenIndex: _screenIndex,
+                  bagCount: _store.bagCount,
+                  reuseBadge: _reuseBadge,
+                  volunteerBadge: _volunteerBadge,
+                  isSignedIn: _store.isSignedIn,
+                  onSelect: (idx) {
                     if (idx == 0) _navigate(AppDestination.hub);
                     if (idx == 1) _navigate(AppDestination.marketplace);
                     if (idx == 2) _navigate(AppDestination.reuse);
                     if (idx == 3) _navigate(AppDestination.volunteer);
                     if (idx == 4) _navigate(AppDestination.account);
                   },
-                  destinations: [
-                    const NavigationDestination(
-                      icon: Icon(Icons.grid_view_outlined),
-                      selectedIcon: Icon(Icons.grid_view_rounded, color: DZoneTheme.crimson),
-                      label: 'Tiles',
-                    ),
-                    NavigationDestination(
-                      icon: Badge(
-                        isLabelVisible: _store.bagCount > 0,
-                        label: Text('${_store.bagCount}'),
-                        backgroundColor: DZoneTheme.crimson,
-                        child: const Icon(Icons.storefront_outlined),
-                      ),
-                      selectedIcon: Badge(
-                        isLabelVisible: _store.bagCount > 0,
-                        label: Text('${_store.bagCount}'),
-                        backgroundColor: DZoneTheme.crimson,
-                        child: const Icon(Icons.storefront_rounded, color: DZoneTheme.crimson),
-                      ),
-                      label: 'Shop',
-                    ),
-                    NavigationDestination(
-                      icon: Badge(
-                        isLabelVisible: _reuseBadge > 0,
-                        label: Text('$_reuseBadge'),
-                        backgroundColor: const Color(0xFF0F766E),
-                        child: const Icon(Icons.sell_outlined),
-                      ),
-                      selectedIcon: Badge(
-                        isLabelVisible: _reuseBadge > 0,
-                        label: Text('$_reuseBadge'),
-                        backgroundColor: const Color(0xFF0F766E),
-                        child: const Icon(Icons.sell_rounded, color: Color(0xFF0F766E)),
-                      ),
-                      label: 'ReUse',
-                    ),
-                    NavigationDestination(
-                      icon: Badge(
-                        isLabelVisible: _volunteerBadge > 0,
-                        label: Text('$_volunteerBadge'),
-                        backgroundColor: const Color(0xFFBE123C),
-                        child: const Icon(Icons.volunteer_activism_outlined),
-                      ),
-                      selectedIcon: Badge(
-                        isLabelVisible: _volunteerBadge > 0,
-                        label: Text('$_volunteerBadge'),
-                        backgroundColor: const Color(0xFFBE123C),
-                        child: const Icon(Icons.volunteer_activism_rounded, color: Color(0xFF9F1239)),
-                      ),
-                      label: 'Volunteer',
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.person_outline),
-                      selectedIcon: const Icon(Icons.person_rounded, color: DZoneTheme.ink),
-                      label: _store.isSignedIn ? 'Account' : 'Sign In',
-                    ),
-                  ],
                 ),
               ),
             ),
+    );
+  }
+}
+
+/// Floating rounded dark wine-espresso dock matching web `MobileBottomNav.tsx`.
+class _DivineBottomDock extends StatelessWidget {
+  final int selectedIndex;
+  final int screenIndex;
+  final int bagCount;
+  final int reuseBadge;
+  final int volunteerBadge;
+  final bool isSignedIn;
+  final ValueChanged<int> onSelect;
+
+  const _DivineBottomDock({
+    required this.selectedIndex,
+    required this.screenIndex,
+    required this.bagCount,
+    required this.reuseBadge,
+    required this.volunteerBadge,
+    required this.isSignedIn,
+    required this.onSelect,
+  });
+
+  Color _accentFor(int idx) {
+    if (screenIndex == 5) return DZoneTheme.sapphire;
+    if (idx == 2) return const Color(0xFF0F766E);
+    return DZoneTheme.crimson;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      (icon: Icons.grid_view_outlined, activeIcon: Icons.grid_view_rounded, label: 'Tiles', badge: 0),
+      (icon: Icons.storefront_outlined, activeIcon: Icons.storefront_rounded, label: 'Shop', badge: bagCount),
+      (icon: Icons.sell_outlined, activeIcon: Icons.sell_rounded, label: 'ReUse', badge: reuseBadge),
+      (icon: Icons.volunteer_activism_outlined, activeIcon: Icons.volunteer_activism_rounded, label: 'Care', badge: volunteerBadge),
+      (icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: isSignedIn ? 'Account' : 'Sign In', badge: 0),
+    ];
+
+    return Container(
+      color: DZoneTheme.paper,
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        child: Container(
+          height: 62,
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: DZoneTheme.ink.withValues(alpha: 0.96),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: DZoneTheme.gold.withValues(alpha: 0.38),
+              width: 1.1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: DZoneTheme.ink.withValues(alpha: 0.36),
+                blurRadius: 22,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Row(
+            children: List.generate(items.length, (i) {
+              final item = items[i];
+              final active = selectedIndex == i;
+              final accent = _accentFor(i);
+              return Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    onSelect(i);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                    decoration: BoxDecoration(
+                      color: active ? accent : Colors.transparent,
+                      borderRadius: BorderRadius.circular(13),
+                      border: active
+                          ? Border.all(color: DZoneTheme.gold.withValues(alpha: 0.5), width: 1)
+                          : null,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              active ? item.activeIcon : item.icon,
+                              size: 19,
+                              color: active
+                                  ? DZoneTheme.paper
+                                  : DZoneTheme.gold.withValues(alpha: 0.82),
+                            ),
+                            if (item.badge > 0)
+                              Positioned(
+                                top: -5,
+                                right: -9,
+                                child: Container(
+                                  constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                                  padding: const EdgeInsets.symmetric(horizontal: 3.5),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: active ? DZoneTheme.paper : accent,
+                                    shape: BoxShape.rectangle,
+                                    borderRadius: BorderRadius.circular(99),
+                                    border: Border.all(color: DZoneTheme.ink, width: 1.6),
+                                  ),
+                                  child: Text(
+                                    item.badge > 99 ? '99+' : '${item.badge}',
+                                    style: TextStyle(
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: active ? DZoneTheme.ink : Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2.5),
+                        Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                            color: active
+                                ? DZoneTheme.paper
+                                : DZoneTheme.gold.withValues(alpha: 0.82),
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -371,56 +486,62 @@ class _SplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: DZoneTheme.topBarDark,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFF171514), Color(0xFF2D1619), Color(0xFF9E1B32)],
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [DZoneTheme.ink, Color(0xFF3E1019), DZoneTheme.wine],
+          ),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.45), width: 1.2),
                 ),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white24),
+                alignment: Alignment.center,
+                child: const DZoneMonogram(
+                  size: 56,
+                  accent: DZoneTheme.crimson,
+                  outerStroke: DZoneTheme.gold,
+                  innerStroke: DZoneTheme.paper,
+                ),
               ),
-              alignment: Alignment.center,
-              child: const Text(
-                'D',
+              const SizedBox(height: 18),
+              const Text(
+                'D-Zone',
                 style: TextStyle(
-                  fontSize: 48,
+                  fontSize: 32,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFFF7E7C6),
+                  color: DZoneTheme.paper,
+                  letterSpacing: 1.6,
                   fontFamily: 'serif',
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'D-Zone',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFFF7E7C6),
-                letterSpacing: 1.4,
+              const SizedBox(height: 6),
+              const Text(
+                'Shop · Kirana · Food · Services · ReUse · Care',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: DZoneTheme.gold,
+                  letterSpacing: 0.4,
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Shop · Services · ReUse · Volunteer',
-              style: TextStyle(fontSize: 12.5, color: Color(0xFFC9B8A3)),
-            ),
-            const SizedBox(height: 24),
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5, color: DZoneTheme.gold),
-            ),
-          ],
+              const SizedBox(height: 26),
+              const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.4, color: DZoneTheme.gold),
+              ),
+            ],
+          ),
         ),
       ),
     );

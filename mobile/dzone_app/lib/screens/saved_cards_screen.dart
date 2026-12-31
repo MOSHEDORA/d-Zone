@@ -246,7 +246,7 @@ class _SavedCardsScreenState extends State<SavedCardsScreen> {
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFF171514), Color(0xFF3A1C24)],
+                          colors: [Color(0xFF271215), Color(0xFF3A1C24)],
                         ),
                         borderRadius: BorderRadius.circular(16),
                       ),
@@ -258,7 +258,7 @@ class _SavedCardsScreenState extends State<SavedCardsScreen> {
                             children: [
                               Text(
                                 '${c.brand.toUpperCase()} · ${c.label.isNotEmpty ? c.label : 'BANK CARD'}',
-                                style: const TextStyle(color: Color(0xFFF6D8E0), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8),
+                                style: const TextStyle(color: Color(0xFFFBEAD9), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8),
                               ),
                               if (c.isDefault)
                                 Container(

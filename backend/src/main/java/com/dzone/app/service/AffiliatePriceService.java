@@ -109,7 +109,7 @@ public class AffiliatePriceService {
         AppProperties.Affiliate cfg = properties.getAffiliate();
         boolean amazonPaapiReady = isNonBlank(cfg.getAmazonAccessKey()) && isNonBlank(cfg.getAmazonSecretKey());
         boolean flipkartApiReady = isNonBlank(cfg.getFlipkartId()) && isNonBlank(cfg.getFlipkartToken());
-        boolean cuelinksReady = isNonBlank(cfg.getCuelinksToken());
+        boolean cuelinksReady = isNonBlank(cfg.getCuelinksToken()) || isNonBlank(cfg.getCuelinksChannelId());
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("enabled", cfg.isEnabled());
         status.put("refreshEnabled", cfg.isRefreshEnabled());
@@ -118,11 +118,172 @@ public class AffiliatePriceService {
         status.put("flipkartAffiliateIdConfigured", isNonBlank(cfg.getFlipkartId()));
         status.put("flipkartApiConfigured", flipkartApiReady);
         status.put("cuelinksConfigured", cuelinksReady);
+        status.put("earnkaroConfigured", isNonBlank(cfg.getEarnkaroId()));
+        status.put("supportedPrograms", listPrograms().size());
         status.put("productCount", productRepo.count());
         status.put("snapshotCount", snapshotRepo.count());
         status.put("activeAlertCount", alertRepo.findByStatus("active").size());
         status.put("triggeredAlertCount", alertRepo.findByStatus("triggered").size());
         return status;
+    }
+
+    private static final Map<String, String> STORE_ALLOWED_HOSTS = Map.ofEntries(
+            Map.entry("amazon", "amazon.in"),
+            Map.entry("flipkart", "flipkart.com"),
+            Map.entry("meesho", "meesho.com"),
+            Map.entry("myntra", "myntra.com"),
+            Map.entry("croma", "croma.com"),
+            Map.entry("ajio", "ajio.com"),
+            Map.entry("bigbasket", "bigbasket.com"),
+            Map.entry("nykaa", "nykaa.com"),
+            Map.entry("tatacliq", "tatacliq.com"),
+            Map.entry("jiomart", "jiomart.com")
+    );
+
+    public List<Map<String, Object>> listPrograms() {
+        AppProperties.Affiliate cfg = properties.getAffiliate();
+        boolean cuelinksChannel = isNonBlank(cfg.getCuelinksChannelId());
+        boolean earnkaro = isNonBlank(cfg.getEarnkaroId());
+        return List.of(
+                programEntry("amazon", "Amazon India", "Amazon Associates", isNonBlank(cfg.getAmazonTag()) ? "direct_program" : "pending_credentials", isNonBlank(cfg.getAmazonAccessKey()) && isNonBlank(cfg.getAmazonSecretKey()), "AMAZON_AFFILIATE_TAG"),
+                programEntry("flipkart", "Flipkart", "Flipkart Affiliate", isNonBlank(cfg.getFlipkartId()) ? "direct_program" : "pending_credentials", isNonBlank(cfg.getFlipkartToken()), "FLIPKART_AFFILIATE_ID"),
+                programEntry("meesho", "Meesho", "Meesho / Affiliate Network", isNonBlank(cfg.getMeeshoPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "MEESHO_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
+                programEntry("myntra", "Myntra", "Myntra / Affiliate Network", isNonBlank(cfg.getMyntraPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "MYNTRA_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
+                programEntry("croma", "Croma", "Croma / Affiliate Network", isNonBlank(cfg.getCromaPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "CROMA_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
+                programEntry("ajio", "AJIO", "AJIO / Affiliate Network", isNonBlank(cfg.getAjioPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "AJIO_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
+                programEntry("bigbasket", "BigBasket", "BigBasket / Affiliate Network", isNonBlank(cfg.getBigbasketPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "BIGBASKET_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
+                programEntry("nykaa", "Nykaa", "Nykaa / Affiliate Network", isNonBlank(cfg.getNykaaPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "NYKAA_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
+                programEntry("tatacliq", "Tata CLiQ", "Tata CLiQ / Affiliate Network", isNonBlank(cfg.getTatacliqPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "TATACLIQ_AFFILIATE_ID or CUELINKS_CHANNEL_ID"),
+                programEntry("jiomart", "JioMart", "JioMart / Affiliate Network", isNonBlank(cfg.getJiomartPartnerId()) ? "direct_program" : (cuelinksChannel ? "cuelinks_network" : (earnkaro ? "earnkaro_network" : "pending_credentials")), false, "JIOMART_AFFILIATE_ID or CUELINKS_CHANNEL_ID")
+        );
+    }
+
+    private Map<String, Object> programEntry(String id, String name, String network, String mode, boolean liveApi, String envHint) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("store", id);
+        m.put("name", name);
+        m.put("network", network);
+        m.put("mode", mode);
+        m.put("liveApiReady", liveApi);
+        m.put("configured", !"pending_credentials".equals(mode));
+        m.put("envHint", envHint);
+        m.put("redirectPath", "/api/affiliate/go/" + id);
+        return m;
+    }
+
+    public Map<String, Object> resolveAffiliateRedirect(String storeRaw, String queryRaw, String productId, String directUrlRaw) {
+        String store = storeRaw == null ? "" : storeRaw.trim().toLowerCase(Locale.ROOT);
+        String allowedHost = STORE_ALLOWED_HOSTS.get(store);
+        if (allowedHost == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported affiliate store: " + store);
+        }
+
+        AppProperties.Affiliate cfg = properties.getAffiliate();
+        String query = queryRaw == null ? "" : queryRaw.trim();
+        if (query.isEmpty() && isNonBlank(productId)) {
+            query = productRepo.findById(productId.trim())
+                    .map(p -> isNonBlank(p.getAmazonSearchQuery()) ? p.getAmazonSearchQuery() : p.getTitle())
+                    .orElse("");
+        }
+        if (query.isEmpty()) query = "best deals";
+
+        String encodedQ = URLEncoder.encode(query, StandardCharsets.UTF_8);
+        String slug = query.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        String targetUrl = sanitizeStoreUrl(directUrlRaw, allowedHost);
+        String mode = "tagged_search";
+        String partnerTag = "";
+
+        if (targetUrl.isEmpty()) {
+            switch (store) {
+                case "amazon" -> {
+                    partnerTag = firstNonBlank(cfg.getAmazonTag(), "dzone-21");
+                    targetUrl = "https://www.amazon.in/s?k=" + encodedQ + "&tag=" + URLEncoder.encode(partnerTag, StandardCharsets.UTF_8) + "&ref=dzone_aff";
+                    mode = "direct_program";
+                }
+                case "flipkart" -> {
+                    partnerTag = firstNonBlank(cfg.getFlipkartId(), "dzone");
+                    targetUrl = "https://www.flipkart.com/search?q=" + encodedQ + "&affid=" + URLEncoder.encode(partnerTag, StandardCharsets.UTF_8) + "&affExtParam1=dzone";
+                    mode = "direct_program";
+                }
+                case "meesho" -> {
+                    partnerTag = cfg.getMeeshoPartnerId();
+                    targetUrl = "https://www.meesho.com/search?q=" + encodedQ;
+                }
+                case "myntra" -> {
+                    partnerTag = cfg.getMyntraPartnerId();
+                    targetUrl = "https://www.myntra.com/" + (slug.isEmpty() ? "fashion" : slug) + "?rawQuery=" + encodedQ;
+                }
+                case "croma" -> {
+                    partnerTag = cfg.getCromaPartnerId();
+                    targetUrl = "https://www.croma.com/searchB?q=" + encodedQ + "%3Arelevance&text=" + encodedQ;
+                }
+                case "ajio" -> {
+                    partnerTag = cfg.getAjioPartnerId();
+                    targetUrl = "https://www.ajio.com/search/?text=" + encodedQ;
+                }
+                case "bigbasket" -> {
+                    partnerTag = cfg.getBigbasketPartnerId();
+                    targetUrl = "https://www.bigbasket.com/ps/?q=" + encodedQ;
+                }
+                case "nykaa" -> {
+                    partnerTag = cfg.getNykaaPartnerId();
+                    targetUrl = "https://www.nykaa.com/search/result/?q=" + encodedQ;
+                }
+                case "tatacliq" -> {
+                    partnerTag = cfg.getTatacliqPartnerId();
+                    targetUrl = "https://www.tatacliq.com/search/?searchCategory=all&text=" + encodedQ;
+                }
+                case "jiomart" -> {
+                    partnerTag = cfg.getJiomartPartnerId();
+                    targetUrl = "https://www.jiomart.com/search/" + encodedQ;
+                }
+            }
+        }
+
+        String finalUrl = targetUrl;
+        if (!"amazon".equals(store) && !"flipkart".equals(store)) {
+            if (isNonBlank(partnerTag)) {
+                String sep = targetUrl.contains("?") ? "&" : "?";
+                finalUrl = targetUrl + sep + "aff_id=" + URLEncoder.encode(partnerTag.trim(), StandardCharsets.UTF_8) + "&utm_source=dzone_affiliate&utm_medium=affiliate";
+                mode = "direct_program";
+            } else if (isNonBlank(cfg.getCuelinksChannelId())) {
+                finalUrl = "https://linksredirect.com/?cid=" + URLEncoder.encode(cfg.getCuelinksChannelId().trim(), StandardCharsets.UTF_8)
+                        + "&source=linkkit&url=" + URLEncoder.encode(targetUrl, StandardCharsets.UTF_8);
+                mode = "cuelinks_network";
+            } else {
+                String sep = targetUrl.contains("?") ? "&" : "?";
+                finalUrl = targetUrl + sep + "utm_source=dzone_affiliate&utm_medium=affiliate&utm_campaign=dzone_" + store;
+                if (isNonBlank(cfg.getEarnkaroId())) {
+                    finalUrl += "&ek_id=" + URLEncoder.encode(cfg.getEarnkaroId().trim(), StandardCharsets.UTF_8);
+                    mode = "earnkaro_network";
+                } else {
+                    mode = "pending_program_id";
+                }
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("store", store);
+        out.put("mode", mode);
+        out.put("url", finalUrl);
+        out.put("query", query);
+        return out;
+    }
+
+    private String sanitizeStoreUrl(String raw, String allowedHost) {
+        if (!isNonBlank(raw)) return "";
+        try {
+            URI u = URI.create(raw.trim());
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            if (!"https".equals(scheme) && !"http".equals(scheme)) return "";
+            if (host.equals(allowedHost) || host.endsWith("." + allowedHost)) {
+                return u.toString();
+            }
+            return "";
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     public Map<String, Object> getPriceHistory(String productId, int requestedDays) {

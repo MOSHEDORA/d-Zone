@@ -155,23 +155,51 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: DZoneTheme.ink, borderRadius: BorderRadius.circular(14)),
+                    decoration: BoxDecoration(
+                      color: DZoneTheme.ink,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.45)),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('OPEN "$_quickQuery" ACROSS ALL APPS', style: const TextStyle(color: DZoneTheme.gold, fontSize: 9.5, letterSpacing: 1.1, fontWeight: FontWeight.w700)),
+                        Text('COMPARE "$_quickQuery" VIA AFFILIATE PROGRAMS', style: const TextStyle(color: DZoneTheme.gold, fontSize: 9.5, letterSpacing: 1.0, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
-                          children: ['amazon', 'flipkart', 'myntra', 'croma', 'ajio', 'bigbasket'].map((st) {
+                          children: kAllAffiliateStores.map((st) {
                             return ActionChip(
-                              label: Text('${st[0].toUpperCase()}${st.substring(1)} ↗', style: const TextStyle(fontSize: 11, color: Colors.white)),
+                              label: Text('${st.label} ↗', style: const TextStyle(fontSize: 11, color: Colors.white)),
                               backgroundColor: Colors.white.withValues(alpha: 0.14),
                               side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
-                              onPressed: () => _launch(buildPartnerSearchUrl(st, _quickQuery)),
+                              onPressed: () => _launch(buildPartnerSearchUrl(st.id, _quickQuery, baseUrl: widget.baseUrl)),
                             );
                           }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF8F1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.7)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '10 AFFILIATE PROGRAMS CONNECTED VIA BACKEND ROUTER',
+                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: DZoneTheme.crimson, letterSpacing: 0.7),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          kAllAffiliateStores.map((e) => e.label).join(' · '),
+                          style: const TextStyle(fontSize: 11, color: DZoneTheme.ink, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -251,7 +279,7 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
                                   Text(formatINR(q.price), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                                   const SizedBox(width: 8),
                                   GestureDetector(
-                                    onTap: () => _launch(q.url),
+                                    onTap: () => _launch(buildPartnerSearchUrl(q.store, aff.searchQuery, baseUrl: widget.baseUrl)),
                                     child: const Text('Open ↗', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
                                   ),
                                 ],

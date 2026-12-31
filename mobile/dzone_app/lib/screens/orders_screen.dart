@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/atelier_widgets.dart';
 import 'live_tracking_screen.dart';
 import 'order_detail_screen.dart';
 
@@ -51,9 +52,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
   Widget build(BuildContext context) {
     final s = widget.store;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Orders, Bookings & Returns', style: TextStyle(fontWeight: FontWeight.w800)),
-        backgroundColor: DZoneTheme.topBarDark,
+      backgroundColor: DZoneTheme.paper,
+      appBar: buildAtelierAppBar(
+        context,
+        title: 'Orders & Bookings',
+        subtitle: 'LIVE TRACKING · RETURNS · SERVICES',
       ),
       body: !s.isSignedIn
           ? Center(
@@ -170,7 +173,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: isQuickOrder ? DZoneTheme.emerald.withValues(alpha: 0.45) : const Color(0xFFEFE6DA)),
+                border: Border.all(color: isQuickOrder ? DZoneTheme.emerald.withValues(alpha: 0.45) : const Color(0xFFE4C5A3)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

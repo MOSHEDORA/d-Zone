@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/atelier_widgets.dart';
 
 class ServicesScreen extends StatefulWidget {
   final AppStore store;
@@ -58,97 +59,130 @@ class _ServicesScreenState extends State<ServicesScreen> {
     }).toList();
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: p.topBarBg),
+      value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: DZoneTheme.paper),
       child: Scaffold(
-        backgroundColor: DZoneTheme.cream,
+        backgroundColor: DZoneTheme.paper,
         body: RefreshIndicator(
           color: p.accent,
           onRefresh: () => s.refreshAll(),
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
-              // Sapphire Folder Tabs (Instant vs Scheduled)
-              SliverToBoxAdapter(
-                child: Container(
-                  color: p.topBarBg,
-                  padding: EdgeInsets.only(
-                    top: MediaQuery.paddingOf(context).top + 8,
-                    left: 12,
-                    right: 12,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: _SrvFolderTab(
-                          label: 'Instant · 15-30m',
-                          icon: Icons.bolt_rounded,
-                          active: s.isInstantServiceMode,
-                          onTap: () => s.setInstantServiceMode(true),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SrvFolderTab(
-                          label: 'Scheduled Slot',
-                          icon: Icons.schedule_rounded,
-                          active: !s.isInstantServiceMode,
-                          onTap: () => s.setInstantServiceMode(false),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Sapphire Gradient Canvas
+              // Atelier Bazaar Services Masthead + Curved Bubble Mode Pills
               SliverToBoxAdapter(
                 child: Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: p.canvasColors,
+                      colors: [DZoneTheme.paper, p.canvasColors.first.withValues(alpha: 0.45), DZoneTheme.paper],
                     ),
+                    border: const Border(bottom: BorderSide(color: DZoneTheme.border)),
                   ),
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    MediaQuery.paddingOf(context).top + 10,
+                    16,
+                    14,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Expanded(
+                          const DZoneMonogram(accent: DZoneTheme.sapphire, size: 24),
+                          const SizedBox(width: 10),
+                          const Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'D-ZONE SERVICES',
-                                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: DZoneTheme.sapphire),
+                                Text(
+                                  'D-Zone Services',
+                                  style: TextStyle(
+                                    fontFamily: 'serif',
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    color: DZoneTheme.ink,
+                                    height: 1.05,
+                                  ),
                                 ),
                                 Text(
-                                  s.location.displayLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
-                                ),
-                                Text(
-                                  '${s.serviceProviders.length} pros online · ${s.serviceOfferings.length} packages',
-                                  style: const TextStyle(fontSize: 11, color: Color(0xFF334155)),
+                                  '05 · VERIFIED SPECIALISTS NEARBY',
+                                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire, letterSpacing: 0.9),
                                 ),
                               ],
                             ),
                           ),
-                          GestureDetector(
+                          InkWell(
+                            borderRadius: BorderRadius.circular(20),
                             onTap: widget.onOpenAccount,
                             child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                              child: const Icon(Icons.person_outline, color: DZoneTheme.sapphire),
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEEF4FF),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: const Color(0xFFBDD3FA)),
+                              ),
+                              child: const Icon(Icons.person_outline, size: 18, color: DZoneTheme.sapphire),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AtelierBubblePill(
+                              label: 'Instant · 15-30m',
+                              icon: Icons.bolt_rounded,
+                              active: s.isInstantServiceMode,
+                              accent: DZoneTheme.sapphire,
+                              darkAccent: const Color(0xFF1E3A8A),
+                              softBg: const Color(0xFFEEF4FF),
+                              softBorder: const Color(0xFFBDD3FA),
+                              onTap: () => s.setInstantServiceMode(true),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: AtelierBubblePill(
+                              label: 'Scheduled Slot',
+                              icon: Icons.schedule_rounded,
+                              active: !s.isInstantServiceMode,
+                              accent: DZoneTheme.sapphire,
+                              darkAccent: const Color(0xFF1E3A8A),
+                              softBg: const Color(0xFFEEF4FF),
+                              softBorder: const Color(0xFFBDD3FA),
+                              onTap: () => s.setInstantServiceMode(false),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        s.location.displayLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: DZoneTheme.ink),
+                      ),
+                      Text(
+                        '${s.serviceProviders.length} pros online · ${s.serviceOfferings.length} packages',
+                        style: const TextStyle(fontSize: 11.5, color: DZoneTheme.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Sapphire Search & Category Filter Band
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox.shrink(),
                       const SizedBox(height: 12),
                       Container(
                         decoration: BoxDecoration(
@@ -577,57 +611,5 @@ class _ServicesScreenState extends State<ServicesScreen> {
       cityCtrl.dispose();
       pinCtrl.dispose();
     });
-  }
-}
-
-class _SrvFolderTab extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _SrvFolderTab({
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        height: active ? 44 : 38,
-        margin: EdgeInsets.only(bottom: active ? 0 : 6),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: active ? const Color(0xFFDBEAFE) : Colors.white.withValues(alpha: 0.92),
-          borderRadius: active
-              ? const BorderRadius.vertical(top: Radius.circular(16))
-              : BorderRadius.circular(12),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 16, color: active ? DZoneTheme.sapphire : DZoneTheme.ink),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: active ? 13 : 12,
-                  fontWeight: FontWeight.w800,
-                  color: active ? DZoneTheme.sapphire : DZoneTheme.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

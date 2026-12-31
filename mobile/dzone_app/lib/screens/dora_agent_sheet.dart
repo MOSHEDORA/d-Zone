@@ -125,32 +125,34 @@ class _DoraAgentSheetState extends State<DoraAgentSheet> {
           Container(
             padding: const EdgeInsets.fromLTRB(16, 14, 10, 12),
             decoration: const BoxDecoration(
-              gradient: LinearGradient(colors: [Color(0xFF241016), Color(0xFF9E1B32)]),
+              gradient: LinearGradient(colors: [DZoneTheme.ink, Color(0xFF4A101D), DZoneTheme.crimson]),
               borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(bottom: BorderSide(color: DZoneTheme.gold, width: 1)),
             ),
             child: Row(
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
+                    color: Colors.white.withValues(alpha: 0.14),
                     shape: BoxShape.circle,
+                    border: Border.all(color: DZoneTheme.gold.withValues(alpha: 0.6)),
                   ),
-                  child: const Icon(Icons.auto_awesome_rounded, color: Color(0xFFFDE68A), size: 20),
+                  child: const Icon(Icons.auto_awesome_rounded, color: Color(0xFFFCE7CA), size: 20),
                 ),
                 const SizedBox(width: 10),
                 const Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Dora AI Assistant', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                      Text('Powered by D-Zone Python ML Engine', style: TextStyle(color: Color(0xFFF6D8E0), fontSize: 11)),
+                      Text('Dora AI Assistant', style: TextStyle(fontFamily: 'serif', color: DZoneTheme.paper, fontSize: 18, fontWeight: FontWeight.w700)),
+                      Text('Powered by D-Zone Python ML Engine', style: TextStyle(color: DZoneTheme.gold, fontSize: 10.5, letterSpacing: 0.2)),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white),
+                  icon: const Icon(Icons.close, color: DZoneTheme.paper),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],

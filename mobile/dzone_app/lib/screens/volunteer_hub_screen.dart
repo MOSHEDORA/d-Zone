@@ -26,8 +26,8 @@ class VolunteerHubScreen extends StatefulWidget {
 }
 
 class _VolunteerHubScreenState extends State<VolunteerHubScreen> {
-  static const Color _rose = Color(0xFF9F1239);
-  static const Color _roseDark = Color(0xFF881337);
+  static const Color _rose = Color(0xFFA6153A);
+  static const Color _roseDark = Color(0xFF620F15);
 
   int _subTab = 0; // 0=Drives, 1=Alerts, 2=Register, 3=Post Need, 4=Donors
   bool _loading = true;
@@ -433,7 +433,7 @@ class _VolunteerHubScreenState extends State<VolunteerHubScreen> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [_roseDark, _rose, Color(0xFFBE123C)]),
+              gradient: const LinearGradient(colors: [_roseDark, _rose, Color(0xFFA6153A)]),
               borderRadius: BorderRadius.circular(18),
             ),
             child: Column(
@@ -483,7 +483,7 @@ class _VolunteerHubScreenState extends State<VolunteerHubScreen> {
             mainAxisSpacing: 8,
             childAspectRatio: 2.3,
             children: [
-              _causeTile('Blood Donation', '${_stats.criticalBloodRequests} Urgent', Icons.bloodtype_rounded, const Color(0xFFBE123C), const Color(0xFFFFF1F2), 'blood'),
+              _causeTile('Blood Donation', '${_stats.criticalBloodRequests} Urgent', Icons.bloodtype_rounded, const Color(0xFFA6153A), const Color(0xFFFFF1F2), 'blood'),
               _causeTile('Donate Food', 'Zero Waste', Icons.restaurant_rounded, const Color(0xFFC2410C), const Color(0xFFFFF7ED), 'food_donation'),
               _causeTile('Food Helpers', '${_stats.foodHelpers} Ready', Icons.volunteer_activism_rounded, const Color(0xFF047857), const Color(0xFFECFDF5), 'food_distribution'),
               _causeTile('Clothes & Relief', 'Open Drives', Icons.checkroom_rounded, const Color(0xFF0369A1), const Color(0xFFF0F9FF), 'clothes'),
@@ -606,7 +606,7 @@ class _VolunteerHubScreenState extends State<VolunteerHubScreen> {
                     right: 10,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: const Color(0xFFBE123C), borderRadius: BorderRadius.circular(10)),
+                      decoration: BoxDecoration(color: const Color(0xFFA6153A), borderRadius: BorderRadius.circular(10)),
                       child: Text(req.bloodGroupNeeded, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
                     ),
                   )
@@ -1059,7 +1059,7 @@ class _VolPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = Color(0xFF9F1239);
+    const color = Color(0xFFA6153A);
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: Material(
