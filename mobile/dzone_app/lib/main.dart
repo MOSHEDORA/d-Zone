@@ -271,7 +271,7 @@ class _DZoneAppState extends State<DZoneApp> {
                     ),
                   ],
                 ),
-                floatingActionButton: (_screenIndex == 1 || _screenIndex == 5 || _screenIndex == 6 || _screenIndex == 7)
+                floatingActionButton: _screenIndex != 2
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -285,7 +285,7 @@ class _DZoneAppState extends State<DZoneApp> {
                               borderRadius: BorderRadius.circular(14),
                               side: const BorderSide(color: DZoneTheme.gold, width: 1),
                             ),
-                            tooltip: 'Switch Screen',
+                            tooltip: 'Switch Mart (Pharmacy, Food, Volunteer & more)',
                             onPressed: () => QuickTileSwitcher.show(
                               ctx,
                               current: _currentDestination,
@@ -297,22 +297,20 @@ class _DZoneAppState extends State<DZoneApp> {
                             ),
                             child: const Icon(Icons.grid_view_rounded),
                           ),
-                          if (_screenIndex == 1 || _screenIndex == 5) ...[
-                            const SizedBox(height: 8),
-                            FloatingActionButton.small(
-                              heroTag: 'dora_ai_fab',
-                              backgroundColor: DZoneTheme.crimson,
-                              foregroundColor: DZoneTheme.paper,
-                              elevation: 4,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                                side: const BorderSide(color: DZoneTheme.gold, width: 1),
-                              ),
-                              tooltip: 'Ask Dora AI',
-                              onPressed: () => DoraAgentSheet.show(ctx, _store),
-                              child: const Icon(Icons.auto_awesome_rounded),
+                          const SizedBox(height: 8),
+                          FloatingActionButton.small(
+                            heroTag: 'dora_ai_fab',
+                            backgroundColor: DZoneTheme.crimson,
+                            foregroundColor: DZoneTheme.paper,
+                            elevation: 4,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: const BorderSide(color: DZoneTheme.gold, width: 1),
                             ),
-                          ],
+                            tooltip: 'Ask Dora AI',
+                            onPressed: () => DoraAgentSheet.show(ctx, _store),
+                            child: const Icon(Icons.auto_awesome_rounded),
+                          ),
                         ],
                       )
                     : null,
