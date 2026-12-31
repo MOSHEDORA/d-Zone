@@ -32,6 +32,7 @@ import { ClassifiedsView } from './components/ClassifiedsView';
 import { ComingSoonModal } from './components/ComingSoonModal';
 import { CustomerSupportView } from './components/CustomerSupportView';
 import { DoraAgentWidget } from './components/DoraAgentWidget';
+import { QuickMartSwitcher } from './components/QuickMartSwitcher';
 import {
   AppStartupSplash,
   RoleSwitchTransitionOverlay,
@@ -2653,6 +2654,46 @@ function DivineFashionsApp() {
         vendorUid={uid}
         soundEnabled={alertSoundEnabled}
         onNotify={showToast}
+      />
+
+      {/* Quick Mart Switcher menu button directly above DORA Agentic Helper */}
+      <QuickMartSwitcher
+        activeView={activeView}
+        userRole={userRole}
+        storefrontSection={storefrontSection}
+        bagCount={bagCount}
+        ordersCount={buyerOrders.length}
+        reuseBadge={classifiedsUnreadCount}
+        volunteerBadge={volunteerUnreadCount}
+        featureConfig={featureConfig}
+        onSelectStorefrontSection={handleSelectStorefrontSection}
+        onOpenServices={handleOpenServicesHome}
+        onOpenClassifieds={handleOpenClassifieds}
+        onOpenVolunteer={handleOpenVolunteer}
+        onOpenPriceCompare={() => {
+          setRolePickerOpen(false);
+          if (userRole !== 'buyer') {
+            if (firebaseUser) writeSessionRole(firebaseUser.uid, 'buyer');
+            setSessionRole('buyer');
+          }
+          if (activeView !== 'shop') {
+            setActiveView('shop');
+          }
+          window.setTimeout(() => {
+            const el = document.getElementById('dzone-affiliate-compare');
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, activeView === 'shop' ? 0 : 120);
+        }}
+        onOpenOrders={() => {
+          setRolePickerOpen(false);
+          if (userRole !== 'buyer' && userRole !== 'service_buyer') {
+            setSessionRole('buyer');
+          }
+          setActiveView('orders');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenBag={() => setCartOpen(true)}
+        onOpenRolePicker={handleOpenRolePicker}
       />
 
       {/* DORA — Persistent Agentic Helper for all app tasks */}
