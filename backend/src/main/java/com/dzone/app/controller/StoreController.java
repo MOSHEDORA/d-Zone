@@ -322,6 +322,54 @@ public class StoreController {
         return saved;
     }
 
+    @DeleteMapping("/admin/users/{uid}")
+    public Map<String, Object> adminSoftDeleteUser(@PathVariable String uid) {
+        authHelper.requireAdmin();
+        AuthUserPrincipal actor = authHelper.requirePrincipal();
+        if (actor.uid().equals(uid)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot deactivate your own admin account.");
+        }
+        AppUserEntity u = userRepo.findById(uid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));
+        if (authHelper.isPrimaryAdminEmail(u.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The primary owner admin account cannot be deactivated.");
+        }
+        u.setStatus("inactive");
+        u.setDeactivatedAt(java.time.Instant.now());
+        AppUserEntity saved = userRepo.save(u);
+        sse.publish("admin", null);
+        sse.publish("profile", saved.getUid());
+        return Map.of("ok", true, "softDeleted", true, "status", saved.getStatus(), "user", saved);
+    }
+
+    @PatchMapping("/admin/users/{uid}/status")
+    public AppUserEntity adminUpdateUserStatus(@PathVariable String uid, @RequestBody Map<String, String> body) {
+        authHelper.requireAdmin();
+        AuthUserPrincipal actor = authHelper.requirePrincipal();
+        AppUserEntity u = userRepo.findById(uid)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));
+        String nextStatus = body.getOrDefault("status", "active").trim().toLowerCase();
+        if (!"active".equals(nextStatus) && !"inactive".equals(nextStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status must be 'active' or 'inactive'.");
+        }
+        if ("inactive".equals(nextStatus)) {
+            if (actor.uid().equals(uid)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot deactivate your own admin account.");
+            }
+            if (authHelper.isPrimaryAdminEmail(u.getEmail())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The primary owner admin account cannot be deactivated.");
+            }
+            u.setDeactivatedAt(java.time.Instant.now());
+        } else {
+            u.setDeactivatedAt(null);
+        }
+        u.setStatus(nextStatus);
+        AppUserEntity saved = userRepo.save(u);
+        sse.publish("admin", null);
+        sse.publish("profile", saved.getUid());
+        return saved;
+    }
+
     @PostMapping("/admin/employees")
     public EmployeeEntity createEmployee(@RequestBody Map<String, Object> body) {
         authHelper.requireAdmin();

@@ -423,6 +423,8 @@ class UserProfile {
   final String postalCode;
   final String accountMode;
   final int loyaltyPoints;
+  final String status;
+  final String deactivatedAt;
 
   const UserProfile({
     required this.uid,
@@ -434,7 +436,11 @@ class UserProfile {
     required this.postalCode,
     required this.accountMode,
     required this.loyaltyPoints,
+    this.status = 'active',
+    this.deactivatedAt = '',
   });
+
+  bool get isInactive => status.toLowerCase() == 'inactive';
 
   factory UserProfile.fromJson(Map<String, dynamic> j) => UserProfile(
         uid: toStrVal(j['uid']),
@@ -446,6 +452,8 @@ class UserProfile {
         postalCode: toStrVal(j['postalCode']),
         accountMode: toStrVal(j['accountMode'], 'buyer'),
         loyaltyPoints: toIntVal(j['loyaltyPoints'], 50),
+        status: toStrVal(j['status'], 'active'),
+        deactivatedAt: toStrVal(j['deactivatedAt']),
       );
 }
 

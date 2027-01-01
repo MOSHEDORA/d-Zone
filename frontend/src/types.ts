@@ -1200,6 +1200,8 @@ export interface UserProfile {
   postalCode: string;
   accountMode: AccountMode;
   loyaltyPoints?: number;
+  status?: 'active' | 'inactive' | string;
+  deactivatedAt?: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

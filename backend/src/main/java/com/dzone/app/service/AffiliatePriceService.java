@@ -184,6 +184,30 @@ public class AffiliatePriceService {
         return toProductDto(p);
     }
 
+    public List<Map<String, Object>> listAllProductsForAdmin() {
+        List<AffiliateProductEntity> items = productRepo.findAllByOrderByCategoryAscTitleAsc();
+        List<Map<String, Object>> out = new ArrayList<>(items.size());
+        for (AffiliateProductEntity p : items) {
+            out.add(toProductDto(p));
+        }
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> setProductActive(String productId, boolean active) {
+        AffiliateProductEntity p = productRepo.findById(productId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Affiliate product not found."));
+        p.setActive(active);
+        productRepo.save(p);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("softDeleted", !active);
+        out.put("active", p.isActive());
+        out.put("status", p.isActive() ? "active" : "inactive");
+        out.put("product", toProductDto(p));
+        return out;
+    }
+
     public Map<String, Object> getStatus() {
         AppProperties.Affiliate cfg = properties.getAffiliate();
         boolean amazonCreatorsReady = creatorsClient.isConfigured();
@@ -1340,6 +1364,8 @@ public class AffiliatePriceService {
         m.put("matchKeywords", parseListOfStrings(p.getMatchKeywordsJson()));
         m.put("isReferencePrice", p.isReferencePrice());
         m.put("source", p.getSource());
+        m.put("active", p.isActive());
+        m.put("status", p.isActive() ? "active" : "inactive");
         m.put("updatedAt", p.getUpdatedAt() != null ? p.getUpdatedAt().toString() : Instant.now().toString());
         return m;
     }

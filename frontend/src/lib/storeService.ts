@@ -553,6 +553,24 @@ export async function updateUserAccountModeByAdmin(
   });
 }
 
+export async function softDeleteUserByAdmin(
+  uid: string
+): Promise<{ ok: boolean; softDeleted: boolean; status: string; user: UserProfile }> {
+  return apiFetch(`/api/store/admin/users/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateUserStatusByAdmin(
+  uid: string,
+  status: 'active' | 'inactive'
+): Promise<UserProfile> {
+  return apiFetch<UserProfile>(`/api/store/admin/users/${encodeURIComponent(uid)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
 export interface EmployeeFormInput {
   fullName: string;
   email: string;

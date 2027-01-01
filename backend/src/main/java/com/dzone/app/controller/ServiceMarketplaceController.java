@@ -84,6 +84,85 @@ public class ServiceMarketplaceController {
         return service.createOrUpdateOffering(authHelper.requirePrincipal(), offeringId, body);
     }
 
+    @GetMapping("/admin/offerings")
+    public List<ServiceOfferingEntity> adminListOfferings() {
+        authHelper.requireAdmin();
+        return offeringRepo.findAllByOrderByCreatedAtDesc();
+    }
+
+    @PatchMapping("/admin/offerings/{offeringId}")
+    public ServiceOfferingEntity adminUpdateOffering(@PathVariable String offeringId, @RequestBody Map<String, Object> body) {
+        authHelper.requireAdmin();
+        ServiceOfferingEntity off = offeringRepo.findById(offeringId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service offering not found."));
+        if (body.containsKey("title") && body.get("title") != null) {
+            String t = String.valueOf(body.get("title")).trim();
+            if (!t.isEmpty()) off.setTitle(t.length() <= 120 ? t : t.substring(0, 120));
+        }
+        if (body.containsKey("category") && body.get("category") != null) {
+            String c = String.valueOf(body.get("category")).trim();
+            if (!c.isEmpty()) off.setCategory(c.length() <= 80 ? c : c.substring(0, 80));
+        }
+        if (body.containsKey("description") && body.get("description") != null) {
+            String d = String.valueOf(body.get("description")).trim();
+            off.setDescription(d.length() <= 500 ? d : d.substring(0, 500));
+        }
+        if (body.containsKey("city") && body.get("city") != null) {
+            String ct = String.valueOf(body.get("city")).trim();
+            if (!ct.isEmpty()) off.setCity(ct.length() <= 80 ? ct : ct.substring(0, 80));
+        }
+        if (body.get("price") instanceof Number n) {
+            off.setPrice(Math.max(0, n.doubleValue()));
+        }
+        if (body.get("mrp") instanceof Number n) {
+            off.setMrp(Math.max(off.getPrice(), n.doubleValue()));
+        }
+        if (body.get("warrantyDays") instanceof Number n) {
+            off.setWarrantyDays(Math.max(0, n.intValue()));
+        }
+        if (body.get("stock") instanceof Number n) {
+            off.setStock(Math.max(0, n.intValue()));
+        }
+        if (body.containsKey("status") && body.get("status") != null) {
+            String st = String.valueOf(body.get("status")).trim().toLowerCase();
+            if (java.util.Set.of("active", "paused", "inactive").contains(st)) {
+                off.setStatus(st);
+            }
+        }
+        ServiceOfferingEntity saved = offeringRepo.save(off);
+        sse.publish("services", null);
+        sse.publish("admin", null);
+        return saved;
+    }
+
+    @PatchMapping("/admin/offerings/{offeringId}/status")
+    public ServiceOfferingEntity adminUpdateOfferingStatus(@PathVariable String offeringId, @RequestBody Map<String, String> body) {
+        authHelper.requireAdmin();
+        ServiceOfferingEntity off = offeringRepo.findById(offeringId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service offering not found."));
+        String st = body.getOrDefault("status", "active").trim().toLowerCase();
+        if (!java.util.Set.of("active", "paused", "inactive").contains(st)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status must be active, paused, or inactive.");
+        }
+        off.setStatus(st);
+        ServiceOfferingEntity saved = offeringRepo.save(off);
+        sse.publish("services", null);
+        sse.publish("admin", null);
+        return saved;
+    }
+
+    @DeleteMapping("/admin/offerings/{offeringId}")
+    public Map<String, Object> adminSoftDeleteOffering(@PathVariable String offeringId) {
+        authHelper.requireAdmin();
+        ServiceOfferingEntity off = offeringRepo.findById(offeringId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service offering not found."));
+        off.setStatus("inactive");
+        ServiceOfferingEntity saved = offeringRepo.save(off);
+        sse.publish("services", null);
+        sse.publish("admin", null);
+        return Map.of("ok", true, "softDeleted", true, "status", saved.getStatus(), "offering", saved);
+    }
+
     @GetMapping("/bookings")
     public List<ServiceBookingEntity> listBookings(@RequestParam(defaultValue = "buyer") String scope) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();

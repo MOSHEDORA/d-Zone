@@ -98,6 +98,13 @@ public class AuthHelper {
         return access;
     }
 
+    public boolean isPrimaryAdminEmail(String email) {
+        if (email == null || email.isBlank()) return false;
+        String primary = properties.getAccess().getPrimaryAdminEmail();
+        if (primary == null || primary.isBlank()) return false;
+        return email.trim().equalsIgnoreCase(primary.trim());
+    }
+
     public CallerAccess requireStaff() {
         AuthUserPrincipal principal = requirePrincipal();
         CallerAccess access = resolveAccess(principal);

@@ -42,6 +42,11 @@ public class AppUserEntity {
 
     private Integer loyaltyPoints = 50;
 
+    @Column(length = 20)
+    private String status = "active";
+
+    private Instant deactivatedAt;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -53,11 +58,13 @@ public class AppUserEntity {
         Instant now = Instant.now();
         if (createdAt == null) createdAt = now;
         if (updatedAt == null) updatedAt = now;
+        if (status == null || status.isBlank()) status = "active";
     }
 
     @PreUpdate
     protected void onUpdate() {
         updatedAt = Instant.now();
+        if (status == null || status.isBlank()) status = "active";
     }
 
     public String getUid() { return uid; }
@@ -82,6 +89,10 @@ public class AppUserEntity {
     public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
     public int getLoyaltyPoints() { return loyaltyPoints == null ? 50 : Math.max(0, loyaltyPoints); }
     public void setLoyaltyPoints(Integer loyaltyPoints) { this.loyaltyPoints = loyaltyPoints == null ? 0 : Math.max(0, loyaltyPoints); }
+    public String getStatus() { return (status == null || status.isBlank()) ? "active" : status; }
+    public void setStatus(String status) { this.status = (status == null || status.isBlank()) ? "active" : status.trim().toLowerCase(); }
+    public Instant getDeactivatedAt() { return deactivatedAt; }
+    public void setDeactivatedAt(Instant deactivatedAt) { this.deactivatedAt = deactivatedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

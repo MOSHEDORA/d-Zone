@@ -3,6 +3,8 @@ import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/admin_env_settings_tab.dart';
+import '../widgets/admin_users_tab.dart';
+import '../widgets/admin_categories_tab.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   final AppStore store;
@@ -31,7 +33,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 6, vsync: this);
+    _tabs = TabController(length: 7, vsync: this);
     _load();
   }
 
@@ -158,8 +160,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           labelStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
           tabs: [
             const Tab(text: 'Overview'),
+            Tab(text: 'Users (${_overview.users.length})'),
             Tab(text: 'KYC ($pendingKyc)'),
-            const Tab(text: 'Catalog'),
+            const Tab(text: 'Categories'),
             const Tab(text: 'Payouts'),
             const Tab(text: 'Flags & Infra'),
             const Tab(text: 'API Keys'),
@@ -172,8 +175,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               controller: _tabs,
               children: [
                 _buildOverviewTab(),
+                AdminUsersTab(
+                  store: widget.store,
+                  users: _overview.users,
+                  sellers: _overview.sellers,
+                  onRefresh: _load,
+                  onToast: _toast,
+                ),
                 _buildKycTab(),
-                _buildCatalogTab(),
+                AdminCategoriesTab(
+                  store: widget.store,
+                  products: _overview.products,
+                  onRefresh: _load,
+                  onToast: _toast,
+                ),
                 _buildPayoutsTab(),
                 _buildFlagsAndInfraTab(),
                 AdminEnvSettingsTab(store: widget.store),
@@ -211,7 +226,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   ),
                   FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45309)),
-                    onPressed: () => _tabs.animateTo(1),
+                    onPressed: () => _tabs.animateTo(2),
                     child: const Text('Review', style: TextStyle(fontSize: 12)),
                   ),
                 ],
@@ -537,48 +552,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ],
       ),
     ).then((_) => noteCtrl.dispose());
-  }
-
-  Widget _buildCatalogTab() {
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(14),
-        itemCount: _overview.products.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 8),
-        itemBuilder: (_, idx) {
-          final p = _overview.products[idx];
-          return Card(
-            child: ListTile(
-              title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('${p.storeName} · ${formatINR(p.price)} · Stock: ${p.stock} · ${p.status}'),
-              trailing: PopupMenuButton<String>(
-                onSelected: (act) async {
-                  try {
-                    if (act == 'activate') {
-                      await widget.store.api.adminUpdateProduct(p.productId, {'status': 'active'});
-                    } else if (act == 'pause') {
-                      await widget.store.api.adminUpdateProduct(p.productId, {'status': 'paused'});
-                    } else if (act == 'delete') {
-                      await widget.store.api.adminDeleteProduct(p.productId);
-                    }
-                    _toast('Product updated');
-                    await _load();
-                  } catch (e) {
-                    _toast(e.toString());
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'activate', child: Text('Activate')),
-                  PopupMenuItem(value: 'pause', child: Text('Pause')),
-                  PopupMenuItem(value: 'delete', child: Text('Deactivate', style: TextStyle(color: DZoneTheme.crimson))),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
   }
 
   Widget _buildPayoutsTab() {

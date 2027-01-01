@@ -30,6 +30,12 @@ interface AdminSellerInventoryPanelProps {
   orders?: Order[];
   usersById: Record<string, UserProfile>;
   onNotify?: (msg: string) => void;
+  pageTitle?: string;
+  pageSubtitle?: string;
+  pageBadge?: string;
+  accentColor?: string;
+  allowedCategories?: readonly string[];
+  showSubCategoryChips?: boolean;
 }
 
 export function resolveOutOfStockDays(product: Product): number {
@@ -62,10 +68,17 @@ export function AdminSellerInventoryPanel({
   orders = [],
   usersById,
   onNotify,
+  pageTitle,
+  pageSubtitle,
+  pageBadge,
+  accentColor = '#9E1B32',
+  allowedCategories,
+  showSubCategoryChips = false,
 }: AdminSellerInventoryPanelProps) {
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [selectedSellerId, setSelectedSellerId] = useState<string>('all');
+  const [categoryChip, setCategoryChip] = useState<string>('all');
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -173,12 +186,31 @@ export function AdminSellerInventoryPanel({
     return map;
   }, [orders, usersById]);
 
+  const categoryPoolProducts = useMemo(() => {
+    if (!allowedCategories || allowedCategories.length === 0) return products;
+    const allowedSet = new Set(allowedCategories.map((c) => c.toLowerCase()));
+    return products.filter((p) => allowedSet.has((p.category || '').toLowerCase()));
+  }, [products, allowedCategories]);
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const p of categoryPoolProducts) {
+      map[p.category] = (map[p.category] || 0) + 1;
+    }
+    return map;
+  }, [categoryPoolProducts]);
+
+  const scopedProducts = useMemo(() => {
+    if (!showSubCategoryChips || categoryChip === 'all') return categoryPoolProducts;
+    return categoryPoolProducts.filter((p) => p.category === categoryChip);
+  }, [categoryPoolProducts, showSubCategoryChips, categoryChip]);
+
   const stats = useMemo(() => {
     let oosCount = 0;
     let over30Count = 0;
     let inactiveCount = 0;
     const activeSellerIds = new Set<string>();
-    for (const p of products) {
+    for (const p of scopedProducts) {
       activeSellerIds.add(p.sellerId);
       if (p.status === 'inactive') {
         inactiveCount += 1;
@@ -192,15 +224,19 @@ export function AdminSellerInventoryPanel({
       }
     }
     return {
-      totalSellers: Math.max(sellers.length, activeSellerIds.size),
-      totalProducts: products.length,
+      totalSellers:
+        allowedCategories && allowedCategories.length > 0
+          ? activeSellerIds.size
+          : Math.max(sellers.length, activeSellerIds.size),
+      totalProducts: scopedProducts.length,
       oosCount,
       over30Count,
       inactiveCount,
     };
-  }, [sellers.length, products]);
+  }, [sellers.length, scopedProducts, allowedCategories]);
 
   const sellerGroups = useMemo(() => {
+    const isScoped = Boolean(allowedCategories && allowedCategories.length > 0);
     const bySellerId: Record<
       string,
       {
@@ -213,27 +249,30 @@ export function AdminSellerInventoryPanel({
       }
     > = {};
 
-    for (const s of sellers) {
-      const owner = usersById[s.sellerId];
-      bySellerId[s.sellerId] = {
-        sellerId: s.sellerId,
-        storeName: s.storeName || owner?.displayName || 'Registered Seller',
-        city: s.city || owner?.city || '',
-        ownerEmail: owner?.email || '',
-        kycStatus: s.categoryFocus || 'Active Store',
-        items: [],
-      };
+    if (!isScoped) {
+      for (const s of sellers) {
+        const owner = usersById[s.sellerId];
+        bySellerId[s.sellerId] = {
+          sellerId: s.sellerId,
+          storeName: s.storeName || owner?.displayName || 'Registered Seller',
+          city: s.city || owner?.city || '',
+          ownerEmail: owner?.email || '',
+          kycStatus: s.categoryFocus || 'Active Store',
+          items: [],
+        };
+      }
     }
 
-    for (const p of products) {
+    for (const p of scopedProducts) {
       if (!bySellerId[p.sellerId]) {
         const owner = usersById[p.sellerId];
+        const store = sellers.find((s) => s.sellerId === p.sellerId);
         bySellerId[p.sellerId] = {
           sellerId: p.sellerId,
-          storeName: p.storeName || owner?.displayName || 'Marketplace Seller',
-          city: owner?.city || '',
+          storeName: store?.storeName || p.storeName || owner?.displayName || 'Marketplace Seller',
+          city: store?.city || owner?.city || '',
           ownerEmail: owner?.email || '',
-          kycStatus: 'verified',
+          kycStatus: store?.categoryFocus || 'verified',
           items: [],
         };
       }
@@ -264,7 +303,7 @@ export function AdminSellerInventoryPanel({
         return { ...g, visibleItems, totalOos, alert30Count };
       })
       .filter((g) => {
-        if (stockFilter !== 'all' || q) {
+        if (isScoped || stockFilter !== 'all' || q || (showSubCategoryChips && categoryChip !== 'all')) {
           return g.visibleItems.length > 0;
         }
         return true;
@@ -274,10 +313,73 @@ export function AdminSellerInventoryPanel({
         if (a.totalOos !== b.totalOos) return b.totalOos - a.totalOos;
         return b.items.length - a.items.length;
       });
-  }, [sellers, products, usersById, search, stockFilter, selectedSellerId]);
+  }, [sellers, scopedProducts, allowedCategories, usersById, search, stockFilter, selectedSellerId, showSubCategoryChips, categoryChip]);
 
   return (
     <div className="space-y-5">
+      {/* Optional Category Page Header */}
+      {pageTitle && (
+        <div className="bg-white border border-[#E7E3DC] p-5 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            {pageBadge && (
+              <p
+                className="text-[11px] font-semibold uppercase tracking-[0.14em] mb-1"
+                style={{ color: accentColor }}
+              >
+                {pageBadge}
+              </p>
+            )}
+            <h2 className="text-xl sm:text-2xl font-semibold text-[#171514] flex items-center gap-2">
+              <Package className="w-5 h-5" style={{ color: accentColor }} />
+              {pageTitle}
+            </h2>
+            {pageSubtitle && (
+              <p className="text-xs sm:text-sm text-[#6A625A] mt-1">{pageSubtitle}</p>
+            )}
+          </div>
+          <div className="text-right font-mono text-xs text-[#57524C]">
+            <p className="font-semibold text-[#171514]">{stats.totalProducts} listings</p>
+            <p className="text-[#9E1B32]">{stats.inactiveCount} inactive in DB</p>
+          </div>
+        </div>
+      )}
+
+      {/* Optional Sub-Category Filter Chips */}
+      {showSubCategoryChips && allowedCategories && allowedCategories.length > 1 && (
+        <div className="bg-white border border-[#E7E3DC] p-4 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCategoryChip('all')}
+            className={`px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+              categoryChip === 'all'
+                ? 'bg-[#171514] border-[#171514] text-white'
+                : 'bg-[#FAF9F7] border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
+            }`}
+          >
+            All Categories ({categoryPoolProducts.length})
+          </button>
+          {allowedCategories.map((cat) => {
+            const active = categoryChip === cat;
+            const count = categoryCounts[cat] || 0;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryChip(cat)}
+                className={`px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+                  active
+                    ? 'text-white border-transparent'
+                    : 'bg-[#FAF9F7] border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
+                }`}
+                style={active ? { backgroundColor: accentColor } : undefined}
+              >
+                {cat} ({count})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Critical > 30 Days Out-of-Stock Alert Banner */}
       {stats.over30Count > 0 && (
         <div className="bg-[#FFF1F2] border-2 border-[#E11D48] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

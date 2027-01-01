@@ -101,6 +101,34 @@ public class AffiliatePriceController {
         return affiliateService.updateProductPrices(productId, amazonPrice, flipkartPrice, capturedDate, eventLabel, "admin_override", body);
     }
 
+    @GetMapping("/affiliate/admin/products")
+    public List<Map<String, Object>> adminListProducts() {
+        authHelper.requireAdmin();
+        return affiliateService.listAllProductsForAdmin();
+    }
+
+    @PatchMapping("/affiliate/admin/products/{productId}/status")
+    public Map<String, Object> adminUpdateProductStatus(
+            @PathVariable String productId,
+            @RequestBody Map<String, Object> body
+    ) {
+        authHelper.requireAdmin();
+        boolean active;
+        if (body.containsKey("active") && body.get("active") instanceof Boolean b) {
+            active = b;
+        } else {
+            String st = body.get("status") == null ? "active" : String.valueOf(body.get("status")).trim().toLowerCase();
+            active = !"inactive".equals(st) && !"paused".equals(st) && !"false".equals(st);
+        }
+        return affiliateService.setProductActive(productId, active);
+    }
+
+    @DeleteMapping("/affiliate/admin/products/{productId}")
+    public Map<String, Object> adminSoftDeleteProduct(@PathVariable String productId) {
+        authHelper.requireAdmin();
+        return affiliateService.setProductActive(productId, false);
+    }
+
     @GetMapping("/affiliate/admin/amazon/search")
     public Map<String, Object> searchAmazonCatalog(
             @RequestParam(required = false, name = "q") String keywords,

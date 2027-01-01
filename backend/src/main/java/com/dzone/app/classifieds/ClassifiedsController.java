@@ -59,7 +59,7 @@ public class ClassifiedsController {
         long reserved = all.stream().filter(l -> "reserved".equalsIgnoreCase(l.getStatus())).count();
         long sold = all.stream().filter(l -> "sold".equalsIgnoreCase(l.getStatus())).count();
         Set<String> cities = all.stream()
-                .filter(l -> !"removed".equalsIgnoreCase(l.getStatus()) && l.getCity() != null && !l.getCity().isBlank())
+                .filter(l -> !isHiddenStatus(l.getStatus()) && l.getCity() != null && !l.getCity().isBlank())
                 .map(ClassifiedListingEntity::getCity)
                 .collect(Collectors.toCollection(TreeSet::new));
         return Map.of(
@@ -99,7 +99,7 @@ public class ClassifiedsController {
         List<ClassifiedListingEntity> filtered = listingRepo.findByStatusNotOrderByBumpedAtDesc("removed").stream()
                 .filter(l -> {
                     String st = l.getStatus() == null ? "active" : l.getStatus().toLowerCase();
-                    if ("paused".equals(st)) return false;
+                    if ("paused".equals(st) || "inactive".equals(st)) return false;
                     if (!includeSold && "sold".equals(st)) return false;
                     if (!cat.isEmpty() && !"all".equals(cat) && !l.getCategory().toLowerCase().equals(cat)) return false;
                     if (!cty.isEmpty() && !"all".equals(cty) && !l.getCity().toLowerCase().contains(cty)) return false;
@@ -180,7 +180,7 @@ public class ClassifiedsController {
     public List<Map<String, Object>> getMyAds() {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
         return listingRepo.findBySellerIdOrderByCreatedAtDesc(principal.uid()).stream()
-                .filter(l -> !"removed".equalsIgnoreCase(l.getStatus()))
+                .filter(l -> !isHiddenStatus(l.getStatus()))
                 .map(l -> toDto(l, false, principal.uid()))
                 .toList();
     }
@@ -212,21 +212,26 @@ public class ClassifiedsController {
         entity.setBumpedAt(Instant.now());
         listingRepo.save(entity);
         sse.publishEvent("classifieds", "all", id, "upsert");
+        sse.publish("admin", null);
         return toDto(entity, false, principal.uid());
     }
 
     @PutMapping("/listings/{listingId}")
     public Map<String, Object> updateListing(@PathVariable String listingId, @RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
-        featureAvailabilityService.assertActive("reuse");
+        boolean isAdmin = authHelper.resolveAccess(principal).isAdmin();
+        if (!isAdmin) {
+            featureAvailabilityService.assertActive("reuse");
+        }
         ClassifiedListingEntity entity = listingRepo.findById(listingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found."));
-        if (!entity.getSellerId().equals(principal.uid())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can edit this ad.");
+        if (!isAdmin && !entity.getSellerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller or an admin can edit this ad.");
         }
         applyEditableFields(entity, body);
         listingRepo.save(entity);
         sse.publishEvent("classifieds", "all", listingId, "upsert");
+        sse.publish("admin", null);
         return toDto(entity, false, principal.uid());
     }
 
@@ -234,13 +239,14 @@ public class ClassifiedsController {
     @Transactional
     public Map<String, Object> updateStatus(@PathVariable String listingId, @RequestBody Map<String, Object> body) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        boolean isAdmin = authHelper.resolveAccess(principal).isAdmin();
         ClassifiedListingEntity entity = listingRepo.findById(listingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found."));
-        if (!entity.getSellerId().equals(principal.uid())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can update ad status.");
+        if (!isAdmin && !entity.getSellerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller or an admin can update ad status.");
         }
         String status = str(body.get("status"), "active").toLowerCase();
-        if (!Set.of("active", "reserved", "sold", "paused", "removed").contains(status)) {
+        if (!Set.of("active", "reserved", "sold", "paused", "removed", "inactive").contains(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid status.");
         }
         entity.setStatus(status);
@@ -280,6 +286,7 @@ public class ClassifiedsController {
         }
         listingRepo.save(entity);
         sse.publishEvent("classifieds", "all", listingId, "status");
+        sse.publish("admin", null);
         return toDto(entity, false, principal.uid());
     }
 
@@ -300,15 +307,75 @@ public class ClassifiedsController {
     @DeleteMapping("/listings/{listingId}")
     public Map<String, Object> deleteListing(@PathVariable String listingId) {
         AuthUserPrincipal principal = authHelper.requirePrincipal();
+        boolean isAdmin = authHelper.resolveAccess(principal).isAdmin();
         ClassifiedListingEntity entity = listingRepo.findById(listingId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found."));
-        if (!entity.getSellerId().equals(principal.uid())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can delete this ad.");
+        if (!isAdmin && !entity.getSellerId().equals(principal.uid())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller or an admin can delete this ad.");
         }
-        entity.setStatus("removed");
+        entity.setStatus("inactive");
         listingRepo.save(entity);
         sse.publishEvent("classifieds", "all", listingId, "delete");
-        return Map.of("ok", true, "listingId", listingId);
+        sse.publish("admin", null);
+        return Map.of("ok", true, "softDeleted", true, "status", entity.getStatus(), "listingId", listingId);
+    }
+
+    // ---- Admin Used Products (Classifieds) Moderation ----
+    @GetMapping("/admin/listings")
+    public List<Map<String, Object>> adminListAds() {
+        AuthUserPrincipal admin = authHelper.requirePrincipal();
+        authHelper.requireAdmin();
+        return listingRepo.findAllByOrderByBumpedAtDesc().stream()
+                .map(l -> toDto(l, false, admin.uid()))
+                .toList();
+    }
+
+    @PatchMapping("/admin/listings/{listingId}")
+    public Map<String, Object> adminUpdateAd(@PathVariable String listingId, @RequestBody Map<String, Object> body) {
+        AuthUserPrincipal admin = authHelper.requirePrincipal();
+        authHelper.requireAdmin();
+        ClassifiedListingEntity entity = listingRepo.findById(listingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found."));
+        applyEditableFields(entity, body);
+        if (body.containsKey("status") && body.get("status") != null) {
+            String st = str(body.get("status"), "active").toLowerCase();
+            if (Set.of("active", "reserved", "sold", "paused", "removed", "inactive").contains(st)) {
+                entity.setStatus(st);
+            }
+        }
+        listingRepo.save(entity);
+        sse.publishEvent("classifieds", "all", listingId, "upsert");
+        sse.publish("admin", null);
+        return toDto(entity, false, admin.uid());
+    }
+
+    @PatchMapping("/admin/listings/{listingId}/status")
+    public Map<String, Object> adminUpdateAdStatus(@PathVariable String listingId, @RequestBody Map<String, Object> body) {
+        AuthUserPrincipal admin = authHelper.requirePrincipal();
+        authHelper.requireAdmin();
+        ClassifiedListingEntity entity = listingRepo.findById(listingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found."));
+        String st = str(body.get("status"), "active").toLowerCase();
+        if (!Set.of("active", "reserved", "sold", "paused", "removed", "inactive").contains(st)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid status.");
+        }
+        entity.setStatus(st);
+        listingRepo.save(entity);
+        sse.publishEvent("classifieds", "all", listingId, "status");
+        sse.publish("admin", null);
+        return toDto(entity, false, admin.uid());
+    }
+
+    @DeleteMapping("/admin/listings/{listingId}")
+    public Map<String, Object> adminSoftDeleteAd(@PathVariable String listingId) {
+        authHelper.requireAdmin();
+        ClassifiedListingEntity entity = listingRepo.findById(listingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found."));
+        entity.setStatus("inactive");
+        listingRepo.save(entity);
+        sse.publishEvent("classifieds", "all", listingId, "delete");
+        sse.publish("admin", null);
+        return Map.of("ok", true, "softDeleted", true, "status", entity.getStatus(), "listingId", listingId);
     }
 
     @GetMapping("/favorites")
@@ -318,7 +385,7 @@ public class ClassifiedsController {
         List<Map<String, Object>> out = new ArrayList<>();
         for (ClassifiedFavoriteEntity f : favs) {
             listingRepo.findById(f.getListingId())
-                    .filter(l -> !"removed".equalsIgnoreCase(l.getStatus()))
+                    .filter(l -> !isHiddenStatus(l.getStatus()))
                     .ifPresent(l -> out.add(toDto(l, true, principal.uid())));
         }
         return out;
@@ -670,6 +737,12 @@ public class ClassifiedsController {
         m.put("createdAt", l.getCreatedAt());
         m.put("updatedAt", l.getUpdatedAt());
         return m;
+    }
+
+    private static boolean isHiddenStatus(String status) {
+        if (status == null) return false;
+        String s = status.trim().toLowerCase();
+        return "removed".equals(s) || "inactive".equals(s);
     }
 
     private static String str(Object v) { return v == null ? "" : v.toString().trim(); }

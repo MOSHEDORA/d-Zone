@@ -16,18 +16,25 @@ import {
   Layers,
   LogOut,
   Package,
+  Pill,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
+  ShoppingBag,
+  ShoppingBasket,
   Sparkles,
   Store,
+  Tag,
   Trash2,
   TrendingDown,
   TrendingUp,
   UserCheck,
   Users,
+  Utensils,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -52,19 +59,25 @@ import {
   isProductOverOneMonthOos,
   resolveOutOfStockDays,
 } from './AdminSellerInventoryPanel';
+import { AdminUsedProductsPanel } from './AdminUsedProductsPanel';
+import { AdminServicesPanel } from './AdminServicesPanel';
+import { AdminAffiliateProductsPanel } from './AdminAffiliateProductsPanel';
 import {
   advancePayoutStatusByAdmin,
   createEmployee,
   createFinanceEntry,
   deleteEmployee,
   deleteFinanceEntry,
+  softDeleteUserByAdmin,
   updateEmployee,
   updateUserAccountModeByAdmin,
+  updateUserStatusByAdmin,
   type EmployeeFormInput,
   type FinanceEntryFormInput,
 } from '../lib/storeService';
 import {
   isAdminEmail,
+  VALID_CATEGORIES,
   VALID_EMPLOYEE_DEPARTMENTS,
   VALID_EMPLOYEE_STATUSES,
   VALID_FINANCE_ACCOUNTS,
@@ -101,7 +114,33 @@ import {
   writePersistedWorkspaceTab,
 } from '../lib/sessionState';
 
-type AdminTab = 'overview' | 'earnings' | 'ledger' | 'users' | 'inventory' | 'kyc' | 'employees' | 'regions' | 'delivery_pricing' | 'verticals' | 'env_settings' | 'pymodel';
+type AdminTab =
+  | 'overview'
+  | 'earnings'
+  | 'ledger'
+  | 'users'
+  | 'inventory'
+  | 'cat_groceries'
+  | 'cat_food'
+  | 'cat_pharmacy'
+  | 'cat_marketplace'
+  | 'cat_used'
+  | 'cat_services'
+  | 'cat_affiliate'
+  | 'kyc'
+  | 'employees'
+  | 'regions'
+  | 'delivery_pricing'
+  | 'verticals'
+  | 'env_settings'
+  | 'pymodel';
+
+const MARKETPLACE_RETAIL_CATEGORIES = VALID_CATEGORIES.filter(
+  (c) =>
+    c !== 'Groceries & Essentials' &&
+    c !== 'Food & Restaurants' &&
+    c !== 'Health & Wellness'
+);
 
 const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'overview',
@@ -109,6 +148,13 @@ const VALID_ADMIN_TABS: readonly AdminTab[] = [
   'ledger',
   'users',
   'inventory',
+  'cat_groceries',
+  'cat_food',
+  'cat_pharmacy',
+  'cat_marketplace',
+  'cat_used',
+  'cat_services',
+  'cat_affiliate',
   'kyc',
   'employees',
   'regions',
@@ -234,8 +280,10 @@ export function AdminDashboard({
 
   // Users directory state
   const [userSearch, setUserSearch] = useState('');
-  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'buyer' | 'seller' | 'admin'>('all');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'buyer' | 'seller' | 'service_supplier' | 'admin'>('all');
+  const [userStatusFilter, setUserStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
 
   // Employee management state
   const [showEmployeeForm, setShowEmployeeForm] = useState(false);
@@ -680,15 +728,46 @@ export function AdminDashboard({
     });
   }, [financeLedger, ledgerFilter]);
 
+  const userCounts = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    for (const u of allUsers) {
+      if ((u.status || 'active').toLowerCase() === 'inactive') inactive += 1;
+      else active += 1;
+    }
+    return { total: allUsers.length, active, inactive };
+  }, [allUsers]);
+
+  const categoryNavCounts = useMemo(() => {
+    let groceries = 0;
+    let food = 0;
+    let pharmacy = 0;
+    let marketplace = 0;
+    for (const p of allProducts) {
+      const cat = (p.category || '').toLowerCase();
+      if (cat === 'groceries & essentials') groceries += 1;
+      else if (cat === 'food & restaurants') food += 1;
+      else if (cat === 'health & wellness') pharmacy += 1;
+      else marketplace += 1;
+    }
+    return { groceries, food, pharmacy, marketplace };
+  }, [allProducts]);
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return allUsers.filter((u) => {
+      const isInactive = (u.status || 'active').toLowerCase() === 'inactive';
+      if (userStatusFilter === 'active' && isInactive) return false;
+      if (userStatusFilter === 'inactive' && !isInactive) return false;
+
       const userIsAdmin = isAdminEmail(u.email);
       const effectiveRole = userIsAdmin
         ? 'admin'
-        : u.accountMode === 'seller' || Boolean(sellersById[u.uid])
-          ? 'seller'
-          : 'buyer';
+        : u.accountMode === 'service_supplier'
+          ? 'service_supplier'
+          : u.accountMode === 'seller' || Boolean(sellersById[u.uid])
+            ? 'seller'
+            : 'buyer';
       if (userRoleFilter !== 'all' && effectiveRole !== userRoleFilter) return false;
       if (!q) return true;
       const store = sellersById[u.uid];
@@ -696,10 +775,11 @@ export function AdminDashboard({
         u.displayName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
         u.city.toLowerCase().includes(q) ||
+        (u.status || 'active').toLowerCase().includes(q) ||
         (store?.storeName.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [allUsers, sellersById, userRoleFilter, userSearch]);
+  }, [allUsers, sellersById, userRoleFilter, userStatusFilter, userSearch]);
 
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase();
@@ -782,6 +862,33 @@ export function AdminDashboard({
       onNotify(`${user.displayName} switched to ${nextMode} access.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to update user role.');
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleSoftDeleteUser = async (user: UserProfile) => {
+    setUpdatingUserId(user.uid);
+    try {
+      await softDeleteUserByAdmin(user.uid);
+      setConfirmDeleteUserId(null);
+      onNotify(
+        `${user.displayName} (${user.email}) deactivated and kept in the database as inactive.`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to deactivate user.');
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleReactivateUser = async (user: UserProfile) => {
+    setUpdatingUserId(user.uid);
+    try {
+      await updateUserStatusByAdmin(user.uid, 'active');
+      onNotify(`${user.displayName} (${user.email}) reactivated and can sign in again.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Unable to reactivate user.');
     } finally {
       setUpdatingUserId(null);
     }
@@ -1040,59 +1147,126 @@ export function AdminDashboard({
     );
   };
 
-  const navItems: { id: AdminTab; label: string; icon: typeof BarChart3; count?: number }[] = [
-    { id: 'overview', label: 'Finance & P&L', icon: BarChart3 },
-    { id: 'earnings', label: 'User & Buyer Earnings', icon: TrendingUp },
+  const navItems: {
+    id: AdminTab;
+    label: string;
+    icon: typeof BarChart3;
+    count?: number;
+    group: 'Control & Finance' | 'Category Pages' | 'Platform & Tech';
+  }[] = [
+    { id: 'overview', label: 'Finance & P&L', icon: BarChart3, group: 'Control & Finance' },
+    { id: 'earnings', label: 'User & Buyer Earnings', icon: TrendingUp, group: 'Control & Finance' },
     {
       id: 'ledger',
       label: 'Accounts & Losses',
       icon: Wallet,
       count: financeLedger.length + analytics.pendingPayoutCount,
+      group: 'Control & Finance',
     },
-    { id: 'users', label: 'Users & Sellers', icon: Users, count: allUsers.length },
-    {
-      id: 'inventory',
-      label: 'Seller Products & OOS Alerts',
-      icon: Package,
-      count: oosStats.overOneMonthProducts.length || oosStats.outOfStockCount,
-    },
+    { id: 'users', label: 'Users & Sellers', icon: Users, count: allUsers.length, group: 'Control & Finance' },
     {
       id: 'kyc',
       label: 'Partner Approvals (KYC)',
       icon: ShieldCheck,
       count: pendingKycCount,
+      group: 'Control & Finance',
     },
     {
       id: 'employees',
       label: 'Employees & Payroll',
       icon: Briefcase,
       count: analytics.activeEmployeesCount,
+      group: 'Control & Finance',
+    },
+    {
+      id: 'inventory',
+      label: 'All Products & OOS',
+      icon: Package,
+      count: oosStats.overOneMonthProducts.length || oosStats.outOfStockCount,
+      group: 'Category Pages',
+    },
+    {
+      id: 'cat_groceries',
+      label: 'Groceries & Kirana',
+      icon: ShoppingBasket,
+      count: categoryNavCounts.groceries,
+      group: 'Category Pages',
+    },
+    {
+      id: 'cat_food',
+      label: 'Food & Restaurants',
+      icon: Utensils,
+      count: categoryNavCounts.food,
+      group: 'Category Pages',
+    },
+    {
+      id: 'cat_pharmacy',
+      label: 'Medicines & Pharmacy',
+      icon: Pill,
+      count: categoryNavCounts.pharmacy,
+      group: 'Category Pages',
+    },
+    {
+      id: 'cat_marketplace',
+      label: 'Marketplace & Retail',
+      icon: ShoppingBag,
+      count: categoryNavCounts.marketplace,
+      group: 'Category Pages',
+    },
+    {
+      id: 'cat_used',
+      label: 'Used Products (OLX)',
+      icon: Tag,
+      group: 'Category Pages',
+    },
+    {
+      id: 'cat_services',
+      label: 'Home & Local Services',
+      icon: Wrench,
+      group: 'Category Pages',
+    },
+    {
+      id: 'cat_affiliate',
+      label: 'Affiliate / Price Compare',
+      icon: Sparkles,
+      group: 'Category Pages',
     },
     {
       id: 'regions',
       label: 'Service Regions & Cities',
       icon: Globe,
+      group: 'Platform & Tech',
     },
     {
       id: 'delivery_pricing',
       label: 'Petrol & Delivery Rates',
       icon: Fuel,
+      group: 'Platform & Tech',
     },
     {
       id: 'verticals',
       label: 'Vertical Tables & Codes',
       icon: Layers,
+      group: 'Platform & Tech',
     },
     {
       id: 'env_settings',
       label: 'API Keys & Env',
       icon: KeyRound,
+      group: 'Platform & Tech',
     },
     {
       id: 'pymodel',
       label: 'DORA Agentic Engine',
       icon: Cpu,
+      group: 'Platform & Tech',
     },
+  ];
+
+  const navGroups: ReadonlyArray<'Control & Finance' | 'Category Pages' | 'Platform & Tech'> = [
+    'Control & Finance',
+    'Category Pages',
+    'Platform & Tech',
   ];
 
   const activeTabLabel = navItems.find((i) => i.id === activeTab)?.label || 'Admin Console';
@@ -1119,42 +1293,52 @@ export function AdminDashboard({
 
           <nav
             aria-label="Admin sections"
-            className="flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:pb-0 -mx-1 px-1 lg:mx-0 lg:px-0"
+            className="flex lg:flex-col gap-1.5 lg:gap-3 overflow-x-auto no-scrollbar pb-1 lg:pb-0 -mx-1 px-1 lg:mx-0 lg:px-0"
           >
-            {navItems.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
+            {navGroups.map((group) => {
+              const items = navItems.filter((item) => item.group === group);
               return (
-                <motion.button
-                  key={tab.id}
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative min-h-[44px] flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active ? 'text-white' : 'text-[#4A453F] hover:bg-[#F3EFEA] hover:text-[#171514]'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="admin-tab-gloss"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 bg-[#171514]"
-                    />
-                  )}
-                  <span className="relative z-10 inline-flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{tab.label}</span>
-                  </span>
-                  {typeof tab.count === 'number' && tab.count > 0 && (
-                    <span
-                      className={`relative z-10 text-xs font-mono tabular-nums ${
-                        active ? 'text-[#E8D5B0]' : 'text-[#8A8178]'
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
-                  )}
-                </motion.button>
+                <div key={group} className="flex lg:flex-col gap-1 shrink-0">
+                  <p className="hidden lg:block px-3.5 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8A8178]">
+                    {group}
+                  </p>
+                  {items.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <motion.button
+                        key={tab.id}
+                        type="button"
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`relative min-h-[40px] flex items-center justify-between gap-2.5 px-3.5 py-2 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          active ? 'text-white' : 'text-[#4A453F] hover:bg-[#F3EFEA] hover:text-[#171514]'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="admin-tab-gloss"
+                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            className="absolute inset-0 bg-[#171514]"
+                          />
+                        )}
+                        <span className="relative z-10 inline-flex items-center gap-2.5">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>{tab.label}</span>
+                        </span>
+                        {typeof tab.count === 'number' && tab.count > 0 && (
+                          <span
+                            className={`relative z-10 text-xs font-mono tabular-nums ${
+                              active ? 'text-[#E8D5B0]' : 'text-[#8A8178]'
+                            }`}
+                          >
+                            {tab.count}
+                          </span>
+                        )}
+                      </motion.button>
+                    );
+                  })}
+                </div>
               );
             })}
           </nav>
@@ -2414,33 +2598,75 @@ export function AdminDashboard({
                   </div>
                 </div>
 
-                <div className="bg-white border border-[#E7E3DC] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="relative flex-1 max-w-md">
-                    <Search className="w-4 h-4 text-[#8A8178] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={userSearch}
-                      onChange={(e) => setUserSearch(e.target.value)}
-                      placeholder="Search user name, email, city, or store..."
-                      className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm bg-[#FAF9F7] border border-[#DCD5CA] focus:border-[#171514] focus:bg-white focus:outline-none"
-                    />
+                <div className="bg-white border border-[#E7E3DC] p-4 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="relative flex-1 max-w-md">
+                      <Search className="w-4 h-4 text-[#8A8178] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Search user name, email, city, status, or store..."
+                        className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm bg-[#FAF9F7] border border-[#DCD5CA] focus:border-[#171514] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                      {(
+                        [
+                          { id: 'all', label: 'All Roles' },
+                          { id: 'buyer', label: 'Buyer' },
+                          { id: 'seller', label: 'Seller' },
+                          { id: 'service_supplier', label: 'Service Seller' },
+                          { id: 'admin', label: 'Admin' },
+                        ] as const
+                      ).map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setUserRoleFilter(r.id)}
+                          className={`min-h-[38px] px-3.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                            userRoleFilter === r.id
+                              ? 'bg-[#171514] text-white'
+                              : 'bg-[#F2EFE9] text-[#4A453F] hover:text-[#171514]'
+                          }`}
+                        >
+                          {r.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                    {(['all', 'buyer', 'seller', 'admin'] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setUserRoleFilter(r)}
-                        className={`min-h-[38px] px-3.5 text-xs font-medium capitalize transition-colors whitespace-nowrap cursor-pointer ${
-                          userRoleFilter === r
-                            ? 'bg-[#171514] text-white'
-                            : 'bg-[#F2EFE9] text-[#4A453F] hover:text-[#171514]'
-                        }`}
-                      >
-                        {r}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFECE6]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'all', label: `All Accounts (${userCounts.total})` },
+                          { id: 'active', label: `Active (${userCounts.active})` },
+                          { id: 'inactive', label: `Inactive in DB (${userCounts.inactive})` },
+                        ] as const
+                      ).map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setUserStatusFilter(st.id)}
+                          className={`px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer ${
+                            userStatusFilter === st.id
+                              ? st.id === 'inactive'
+                                ? 'bg-[#9E1B32] border-[#9E1B32] text-white'
+                                : 'bg-[#171514] border-[#171514] text-white'
+                              : 'bg-[#FAF9F7] border-[#E4DDD2] text-[#4A453F] hover:border-[#171514]'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-[#6A625A]">
+                      Deleted users remain preserved in the database as{' '}
+                      <code className="font-mono font-semibold text-[#171514]">inactive</code> and
+                      cannot sign in.
+                    </p>
                   </div>
                 </div>
 
@@ -2449,6 +2675,11 @@ export function AdminDashboard({
                     <h3 className="text-lg font-semibold text-[#171514]">
                       Registered Accounts ({filteredUsers.length})
                     </h3>
+                    {userCounts.inactive > 0 && (
+                      <span className="px-2.5 py-1 text-[11px] font-mono font-semibold bg-[#FFF1F2] text-[#9E1B32] border border-[#FECDD3]">
+                        {userCounts.inactive} inactive in DB
+                      </span>
+                    )}
                   </div>
 
                   {filteredUsers.length === 0 ? (
@@ -2459,6 +2690,8 @@ export function AdminDashboard({
                     <div className="divide-y divide-[#F2EFE9]">
                       {filteredUsers.map((user) => {
                         const userIsAdmin = isAdminEmail(user.email);
+                        const isSelf = user.uid === firebaseUser.uid;
+                        const isUserInactive = (user.status || 'active').toLowerCase() === 'inactive';
                         const store = sellersById[user.uid];
                         const buyerStat = analytics.buyerBreakdown.find(
                           (b) => b.buyerId === user.uid
@@ -2477,7 +2710,9 @@ export function AdminDashboard({
                         return (
                           <div
                             key={user.uid}
-                            className="p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-[#FAF9F7]/70"
+                            className={`p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                              isUserInactive ? 'bg-[#F5F2EC]/80 opacity-90' : 'hover:bg-[#FAF9F7]/70'
+                            }`}
                           >
                             <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -2498,6 +2733,11 @@ export function AdminDashboard({
                                 >
                                   {roleLabel}
                                 </span>
+                                {isUserInactive && (
+                                  <span className="px-2 py-0.5 text-[10px] font-bold uppercase bg-[#171514]/10 text-[#4A453F] border border-[#DCD5CA]">
+                                    INACTIVE · Kept in DB
+                                  </span>
+                                )}
                                 {store && (
                                   <>
                                     <span className="text-[#C5BCB0]">·</span>
@@ -2511,6 +2751,9 @@ export function AdminDashboard({
                                 {user.email}
                                 {user.phone ? ` · ${user.phone}` : ''}
                                 {user.createdAt ? ` · Joined ${formatShortDate(user.createdAt)}` : ''}
+                                {isUserInactive && user.deactivatedAt
+                                  ? ` · Deactivated ${formatShortDate(user.deactivatedAt)}`
+                                  : ''}
                                 {' · '}
                                 <span className="font-mono text-[11px] text-[#857D74]">
                                   UID: {user.uid}
@@ -2572,28 +2815,73 @@ export function AdminDashboard({
                               </div>
                             </div>
 
-                            {!userIsAdmin && (
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={updatingUserId === user.uid}
-                                  onClick={() =>
-                                    void handleToggleUserMode(
-                                      user,
-                                      user.accountMode === 'seller' ? 'buyer' : 'seller'
-                                    )
-                                  }
-                                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 text-xs font-medium bg-white border border-[#DCD5CA] hover:border-[#171514] text-[#171514] transition-colors disabled:opacity-60 cursor-pointer"
-                                >
-                                  <UserCheck className="w-3.5 h-3.5 text-[#9E1B32]" />
-                                  <span>
-                                    {updatingUserId === user.uid
-                                      ? 'Updating...'
-                                      : user.accountMode === 'seller'
-                                        ? 'Set as Buyer'
-                                        : 'Set as Seller'}
-                                  </span>
-                                </button>
+                            {!userIsAdmin && !isSelf && (
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                {!isUserInactive && (
+                                  <button
+                                    type="button"
+                                    disabled={updatingUserId === user.uid}
+                                    onClick={() =>
+                                      void handleToggleUserMode(
+                                        user,
+                                        user.accountMode === 'seller' ? 'buyer' : 'seller'
+                                      )
+                                    }
+                                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 text-xs font-medium bg-white border border-[#DCD5CA] hover:border-[#171514] text-[#171514] transition-colors disabled:opacity-60 cursor-pointer"
+                                  >
+                                    <UserCheck className="w-3.5 h-3.5 text-[#9E1B32]" />
+                                    <span>
+                                      {updatingUserId === user.uid
+                                        ? 'Updating...'
+                                        : user.accountMode === 'seller'
+                                          ? 'Set as Buyer'
+                                          : 'Set as Seller'}
+                                    </span>
+                                  </button>
+                                )}
+
+                                {isUserInactive ? (
+                                  <button
+                                    type="button"
+                                    disabled={updatingUserId === user.uid}
+                                    onClick={() => void handleReactivateUser(user)}
+                                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 text-xs font-semibold border border-[#A7F3D0] bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#047857] cursor-pointer disabled:opacity-60"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>
+                                      {updatingUserId === user.uid ? 'Updating...' : 'Reactivate'}
+                                    </span>
+                                  </button>
+                                ) : confirmDeleteUserId === user.uid ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={updatingUserId === user.uid}
+                                      onClick={() => void handleSoftDeleteUser(user)}
+                                      className="min-h-[38px] px-3.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                                    >
+                                      {updatingUserId === user.uid ? 'Saving...' : 'Confirm Inactive'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteUserId(null)}
+                                      className="min-h-[38px] px-2.5 text-xs text-[#6A625A] hover:text-[#171514] cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={updatingUserId === user.uid}
+                                    onClick={() => setConfirmDeleteUserId(user.uid)}
+                                    title="Soft-delete user (keeps record in DB marked inactive and blocks sign-in)"
+                                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 text-xs font-medium border border-[#FECACA] bg-[#FFF1F2] hover:bg-[#FEE2E2] text-[#9E1B32] cursor-pointer disabled:opacity-60"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete</span>
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -3033,12 +3321,108 @@ export function AdminDashboard({
             {activeTab === 'inventory' && (
               <GlossyViewTransition key="admin-inventory" sweep={false}>
                 <AdminSellerInventoryPanel
+                  key="inv-all"
                   sellers={allSellers}
                   products={allProducts}
                   orders={allOrders}
                   usersById={usersById}
                   onNotify={onNotify}
+                  pageBadge="Category Overview · All Seller Products"
+                  pageTitle="All Products & Out-of-Stock Alerts"
+                  pageSubtitle="Cross-category view of every seller product. Deleted items remain in the database marked inactive."
+                  accentColor="#9E1B32"
                 />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== CATEGORY PAGE: GROCERIES & KIRANA ==================== */}
+            {activeTab === 'cat_groceries' && (
+              <GlossyViewTransition key="admin-cat-groceries" sweep={false}>
+                <AdminSellerInventoryPanel
+                  key="inv-groceries"
+                  sellers={allSellers}
+                  products={allProducts}
+                  orders={allOrders}
+                  usersById={usersById}
+                  onNotify={onNotify}
+                  pageBadge="Category Page · kirana_items (KRN-)"
+                  pageTitle="Groceries & Kirana"
+                  pageSubtitle="Manage staples, dairy, fresh mart & daily essentials. Deleting a grocery item marks it inactive in the database."
+                  accentColor="#047857"
+                  allowedCategories={['Groceries & Essentials']}
+                />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== CATEGORY PAGE: FOOD & RESTAURANTS ==================== */}
+            {activeTab === 'cat_food' && (
+              <GlossyViewTransition key="admin-cat-food" sweep={false}>
+                <AdminSellerInventoryPanel
+                  key="inv-food"
+                  sellers={allSellers}
+                  products={allProducts}
+                  orders={allOrders}
+                  usersById={usersById}
+                  onNotify={onNotify}
+                  pageBadge="Category Page · food_items (FOD-)"
+                  pageTitle="Food & Restaurants"
+                  pageSubtitle="Manage dishes, biryani, tiffins, bakery & restaurant menus. Deleted dishes stay in the database as inactive."
+                  accentColor="#EA580C"
+                  allowedCategories={['Food & Restaurants']}
+                />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== CATEGORY PAGE: MEDICINES & PHARMACY ==================== */}
+            {activeTab === 'cat_pharmacy' && (
+              <GlossyViewTransition key="admin-cat-pharmacy" sweep={false}>
+                <AdminSellerInventoryPanel
+                  key="inv-pharmacy"
+                  sellers={allSellers}
+                  products={allProducts}
+                  orders={allOrders}
+                  usersById={usersById}
+                  onNotify={onNotify}
+                  pageBadge="Category Page · medicine_items (MED-)"
+                  pageTitle="Medicines & Pharmacy"
+                  pageSubtitle="Manage OTC medicines, wellness & healthcare products. Deleted items remain in the database as inactive."
+                  accentColor="#9E1B32"
+                  allowedCategories={['Health & Wellness']}
+                />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== CATEGORY PAGE: MARKETPLACE & RETAIL ==================== */}
+            {activeTab === 'cat_marketplace' && (
+              <GlossyViewTransition key="admin-cat-marketplace" sweep={false}>
+                <AdminSellerInventoryPanel
+                  key="inv-marketplace"
+                  sellers={allSellers}
+                  products={allProducts}
+                  orders={allOrders}
+                  usersById={usersById}
+                  onNotify={onNotify}
+                  pageBadge="Category Page · marketplace_other_items (MKT-)"
+                  pageTitle="Marketplace & Retail Categories"
+                  pageSubtitle="Filter and manage Mobiles, Fashion, Electronics, Appliances, Home & Kitchen, Beauty, Furniture, Sports, Toys & Books."
+                  accentColor="#1D4ED8"
+                  allowedCategories={MARKETPLACE_RETAIL_CATEGORIES}
+                  showSubCategoryChips={true}
+                />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== CATEGORY PAGE: USED PRODUCTS (CLASSIFIEDS) ==================== */}
+            {activeTab === 'cat_used' && (
+              <GlossyViewTransition key="admin-cat-used" sweep={false}>
+                <AdminUsedProductsPanel onNotify={onNotify} />
+              </GlossyViewTransition>
+            )}
+
+            {/* ==================== CATEGORY PAGE: HOME & LOCAL SERVICES ==================== */}
+            {activeTab === 'cat_services' && (
+              <GlossyViewTransition key="admin-cat-services" sweep={false}>
+                <AdminServicesPanel onNotify={onNotify} />
               </GlossyViewTransition>
             )}
 

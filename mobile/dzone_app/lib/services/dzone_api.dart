@@ -1108,6 +1108,62 @@ class DZoneApi {
     });
   }
 
+  Future<void> adminSoftDeleteUser(String uid) async {
+    await _delete('/api/store/admin/users/${Uri.encodeComponent(uid)}');
+  }
+
+  Future<void> adminUpdateUserStatus(String uid, String status) async {
+    await _patch('/api/store/admin/users/${Uri.encodeComponent(uid)}/status', {
+      'status': status,
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAdminClassifiedListings() async {
+    final data = await _get('/api/classifieds/admin/listings', timeoutSec: 25);
+    return _asList(data, (e) => e);
+  }
+
+  Future<void> adminUpdateClassifiedStatus(String listingId, String status) async {
+    await _patch('/api/classifieds/admin/listings/${Uri.encodeComponent(listingId)}/status', {
+      'status': status,
+    });
+  }
+
+  Future<void> adminSoftDeleteClassified(String listingId) async {
+    await _delete('/api/classifieds/admin/listings/${Uri.encodeComponent(listingId)}');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAdminServiceOfferings() async {
+    final data = await _get('/api/services/admin/offerings', timeoutSec: 25);
+    return _asList(data, (e) => e);
+  }
+
+  Future<void> adminUpdateServiceStatus(String offeringId, String status) async {
+    await _patch('/api/services/admin/offerings/${Uri.encodeComponent(offeringId)}/status', {
+      'status': status,
+    });
+  }
+
+  Future<void> adminSoftDeleteService(String offeringId) async {
+    await _delete('/api/services/admin/offerings/${Uri.encodeComponent(offeringId)}');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAdminAffiliateProducts() async {
+    final data = await _get('/api/affiliate/admin/products', timeoutSec: 25);
+    return _asList(data, (e) => e);
+  }
+
+  Future<void> adminUpdateAffiliateStatus(String productId, bool active) async {
+    await _patch('/api/affiliate/admin/products/${Uri.encodeComponent(productId)}/status', {
+      'active': active,
+      'status': active ? 'active' : 'inactive',
+    });
+  }
+
+  Future<void> adminSoftDeleteAffiliateProduct(String productId) async {
+    await _delete('/api/affiliate/admin/products/${Uri.encodeComponent(productId)}');
+  }
+
   Future<void> adminCreateEmployee(Map<String, dynamic> payload) async {
     await _post('/api/store/admin/employees', payload);
   }

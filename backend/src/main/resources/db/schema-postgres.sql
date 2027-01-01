@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS users (
     postal_code VARCHAR(16) NOT NULL DEFAULT '',
     account_mode VARCHAR(20) NOT NULL DEFAULT 'buyer',
     email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    deactivated_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
 );

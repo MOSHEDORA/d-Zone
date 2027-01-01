@@ -1,5 +1,6 @@
 package com.dzone.app.security;
 
+import com.dzone.app.repository.AppUserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,10 +19,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final AuthHelper authHelper;
+    private final AppUserRepository userRepo;
 
-    public JwtAuthFilter(JwtService jwtService, AuthHelper authHelper) {
+    public JwtAuthFilter(JwtService jwtService, AuthHelper authHelper, AppUserRepository userRepo) {
         this.jwtService = jwtService;
         this.authHelper = authHelper;
+        this.userRepo = userRepo;
     }
 
     @Override
@@ -44,17 +47,24 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (token != null && !token.isBlank()) {
             try {
                 AuthUserPrincipal principal = jwtService.parseToken(token);
-                var access = authHelper.resolveAccess(principal);
-                var authorities = new java.util.ArrayList<SimpleGrantedAuthority>();
-                authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
-                if (access.isAdmin()) {
-                    authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
+                boolean isInactive = userRepo.findById(principal.uid())
+                        .map(u -> "inactive".equalsIgnoreCase(u.getStatus()))
+                        .orElse(false);
+                if (isInactive) {
+                    SecurityContextHolder.clearContext();
+                } else {
+                    var access = authHelper.resolveAccess(principal);
+                    var authorities = new java.util.ArrayList<SimpleGrantedAuthority>();
+                    authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
+                    if (access.isAdmin()) {
+                        authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
+                    }
+                    if (access.isEmployee()) {
+                        authorities.add(new SimpleGrantedAuthority("ROLE_EMPLOYEE"));
+                    }
+                    var auth = new UsernamePasswordAuthenticationToken(principal, null, authorities);
+                    SecurityContextHolder.getContext().setAuthentication(auth);
                 }
-                if (access.isEmployee()) {
-                    authorities.add(new SimpleGrantedAuthority("ROLE_EMPLOYEE"));
-                }
-                var auth = new UsernamePasswordAuthenticationToken(principal, null, authorities);
-                SecurityContextHolder.getContext().setAuthentication(auth);
             } catch (Exception ignored) {
                 SecurityContextHolder.clearContext();
             }

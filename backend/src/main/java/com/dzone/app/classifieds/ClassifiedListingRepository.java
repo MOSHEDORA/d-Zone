@@ -7,4 +7,5 @@ public interface ClassifiedListingRepository extends JpaRepository<ClassifiedLis
     List<ClassifiedListingEntity> findBySellerIdOrderByCreatedAtDesc(String sellerId);
     List<ClassifiedListingEntity> findByBuyerIdOrderBySoldAtDesc(String buyerId);
     List<ClassifiedListingEntity> findByStatusNotOrderByBumpedAtDesc(String excludedStatus);
+    List<ClassifiedListingEntity> findAllByOrderByBumpedAtDesc();
 }

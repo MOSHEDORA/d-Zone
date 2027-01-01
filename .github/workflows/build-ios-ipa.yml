@@ -1,0 +1,44 @@
+name: Build iOS App (IPA)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies & run tests
+        working-directory: mobile/dzone_app
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build unsigned iOS release bundle (.app -> .ipa)
+        working-directory: mobile/dzone_app
+        run: |
+          flutter build ios --release --no-codesign
+          rm -rf build/ios/ipa Payload D-Zone-Marketplace-unsigned.ipa
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry D-Zone-Marketplace-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh D-Zone-Marketplace-unsigned.ipa
+
+      - name: Upload D-Zone iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: D-Zone-Marketplace-iOS-IPA
+          path: mobile/dzone_app/D-Zone-Marketplace-unsigned.ipa
+          retention-days: 30

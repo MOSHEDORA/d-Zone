@@ -100,6 +100,13 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password.");
         }
 
+        if ("inactive".equalsIgnoreCase(user.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "This account has been deactivated by an administrator. Please contact support."
+            );
+        }
+
         return buildAuthResponse(user);
     }
 
@@ -338,6 +345,12 @@ public class AuthService {
 
     private AppUserEntity upsertUserByEmail(String email, String displayNameRaw) {
         return userRepo.findByEmailIgnoreCase(email).map(existing -> {
+            if ("inactive".equalsIgnoreCase(existing.getStatus())) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "This account has been deactivated by an administrator. Please contact support."
+                );
+            }
             if (displayNameRaw != null && !displayNameRaw.isBlank() &&
                     (existing.getDisplayName() == null || existing.getDisplayName().isBlank())) {
                 String clean = displayNameRaw.trim();
@@ -354,6 +367,7 @@ public class AuthService {
             created.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
             created.setAccountMode("buyer");
             created.setEmailVerified(true);
+            created.setStatus("active");
             return userRepo.save(created);
         });
     }
@@ -374,6 +388,7 @@ public class AuthService {
         userMap.put("displayName", user.getDisplayName());
         userMap.put("emailVerified", user.isEmailVerified());
         userMap.put("accountMode", user.getAccountMode());
+        userMap.put("status", user.getStatus());
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("token", token);

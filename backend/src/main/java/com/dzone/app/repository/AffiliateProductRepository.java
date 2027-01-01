@@ -8,4 +8,5 @@ import java.util.List;
 public interface AffiliateProductRepository extends JpaRepository<AffiliateProductEntity, String> {
     List<AffiliateProductEntity> findByActiveTrueOrderByCategoryAscTitleAsc();
     List<AffiliateProductEntity> findByActiveTrueAndCategoryIgnoreCaseOrderByTitleAsc(String category);
+    List<AffiliateProductEntity> findAllByOrderByCategoryAscTitleAsc();
 }

@@ -8,4 +8,5 @@ import java.util.List;
 public interface ServiceOfferingRepository extends JpaRepository<ServiceOfferingEntity, String> {
     List<ServiceOfferingEntity> findByStatusOrderByCreatedAtDesc(String status);
     List<ServiceOfferingEntity> findByProviderIdOrderByCreatedAtDesc(String providerId);
+    List<ServiceOfferingEntity> findAllByOrderByCreatedAtDesc();
 }

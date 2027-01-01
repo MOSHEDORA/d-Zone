@@ -48,7 +48,7 @@ export interface ClassifiedListing {
   pincode: string;
   imageUrl: string;
   imageUrls: string[];
-  status: 'active' | 'reserved' | 'sold' | 'paused' | 'removed';
+  status: 'active' | 'reserved' | 'sold' | 'paused' | 'removed' | 'inactive';
   buyerId?: string | null;
   buyerName?: string | null;
   soldPrice?: number | null;
@@ -289,6 +289,38 @@ export async function reportClassifiedAd(listingId: string, reason: string, deta
   return apiFetch(`/api/classifieds/listings/${encodeURIComponent(listingId)}/report`, {
     method: 'POST',
     body: JSON.stringify({ reason, details }),
+  });
+}
+
+export async function fetchAdminClassifiedListings(): Promise<ClassifiedListing[]> {
+  return apiFetch<ClassifiedListing[]>('/api/classifieds/admin/listings', { method: 'GET' });
+}
+
+export async function updateClassifiedByAdmin(
+  listingId: string,
+  payload: Record<string, unknown>
+): Promise<ClassifiedListing> {
+  return apiFetch<ClassifiedListing>(
+    `/api/classifieds/admin/listings/${encodeURIComponent(listingId)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) }
+  );
+}
+
+export async function updateClassifiedStatusByAdmin(
+  listingId: string,
+  status: ClassifiedListing['status']
+): Promise<ClassifiedListing> {
+  return apiFetch<ClassifiedListing>(
+    `/api/classifieds/admin/listings/${encodeURIComponent(listingId)}/status`,
+    { method: 'PATCH', body: JSON.stringify({ status }) }
+  );
+}
+
+export async function softDeleteClassifiedByAdmin(
+  listingId: string
+): Promise<{ ok: boolean; softDeleted: boolean; status: string; listingId: string }> {
+  return apiFetch(`/api/classifieds/admin/listings/${encodeURIComponent(listingId)}`, {
+    method: 'DELETE',
   });
 }
 
