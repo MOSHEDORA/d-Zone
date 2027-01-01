@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   FlipHorizontal2,
+  Glasses,
   Layers,
   RefreshCw,
   RotateCcw,
@@ -19,6 +20,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { EyewearArTryOn } from './EyewearArTryOn';
 import {
   useEffect,
   useMemo,
@@ -460,6 +462,9 @@ export function VirtualTrialRoomModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
+  const [trialMode, setTrialMode] = useState<'eyewear' | 'outfit'>(
+    initialTop || initialBottom ? 'outfit' : 'eyewear'
+  );
   const [userPhotoUrl, setUserPhotoUrl] = useState<string | null>(null);
   const [mannequinPreset, setMannequinPreset] = useState<MannequinPreset>('male');
   const [skinTone, setSkinTone] = useState<string>('#C69069');
@@ -509,6 +514,9 @@ export function VirtualTrialRoomModal({
   // Seed sensible initial shirt + pant pair when opened
   useEffect(() => {
     if (!open) return;
+    if (initialTop || initialBottom) {
+      setTrialMode('outfit');
+    }
     if (initialTop) {
       setSelectedTop(initialTop);
       setActiveLayer('top');
@@ -800,24 +808,52 @@ export function VirtualTrialRoomModal({
             className="relative z-10 w-full h-dvh sm:h-[min(92vh,860px)] sm:max-w-[1380px] bg-[#F8F5EF] sm:rounded-3xl overflow-hidden border border-[#DCD3C6] shadow-2xl flex flex-col"
           >
             {/* Header Bar */}
-            <div className="px-4 sm:px-6 py-3.5 bg-[#161311] text-[#F8F5EF] flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 sm:px-6 py-3 bg-[#271215] text-[#FCF3E8] flex flex-wrap items-center justify-between gap-3 shrink-0 border-b border-[#DFB892]/35">
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-[#9E1B32] text-white inline-flex items-center justify-center shrink-0">
-                  <Sparkles className="w-4 h-4" />
+                <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#A6153A] to-[#620F15] border border-[#DFB892]/50 text-[#FCE7CA] inline-flex items-center justify-center shrink-0">
+                  {trialMode === 'eyewear' ? <Glasses className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
                 </span>
                 <div className="min-w-0">
-                  <p className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#D4AF6A] leading-none">
-                    D-Zone Atelier · Virtual Fitting Room
+                  <p className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#DFB892] leading-none">
+                    D-Zone Atelier · {trialMode === 'eyewear' ? '3D AR Eyewear Mirror' : 'Virtual Fitting Room'}
                   </p>
-                  <h2 className="font-editorial text-xl sm:text-2xl font-semibold leading-tight truncate mt-0.5">
-                    Try Shirts &amp; Pants On Your Photo
+                  <h2 className="font-editorial text-lg sm:text-2xl font-semibold leading-tight truncate mt-0.5">
+                    {trialMode === 'eyewear'
+                      ? 'Lenskart-Style 3D Specs Try-On'
+                      : 'Try Shirts & Pants On Your Photo'}
                   </h2>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {evaluation && (
-                  <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
+                <div className="inline-flex rounded-xl bg-white/10 border border-[#DFB892]/35 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setTrialMode('eyewear')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      trialMode === 'eyewear'
+                        ? 'bg-[#DFB892] text-[#271215]'
+                        : 'text-[#FCF3E8] hover:bg-white/10'
+                    }`}
+                  >
+                    <Glasses className="w-3.5 h-3.5" />
+                    Specs AR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTrialMode('outfit')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      trialMode === 'outfit'
+                        ? 'bg-[#DFB892] text-[#271215]'
+                        : 'text-[#FCF3E8] hover:bg-white/10'
+                    }`}
+                  >
+                    <Shirt className="w-3.5 h-3.5" />
+                    Outfits
+                  </button>
+                </div>
+                {trialMode === 'outfit' && evaluation && (
+                  <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
                     <Star className="w-3.5 h-3.5 fill-[#D4AF6A] text-[#D4AF6A]" />
                     <span className="font-mono text-xs font-bold tabular-nums">
                       {evaluation.scoreOutOf10.toFixed(1)}/10
@@ -829,14 +865,22 @@ export function VirtualTrialRoomModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close Trial Room"
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-[#F8F5EF] inline-flex items-center justify-center cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-[#FCF3E8] inline-flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Body: 3-Column Studio Layout */}
+            {trialMode === 'eyewear' ? (
+              <EyewearArTryOn
+                onNotify={(msg) => {
+                  setAddedNotice(msg);
+                  window.setTimeout(() => setAddedNotice(''), 2800);
+                }}
+              />
+            ) : (
+            /* Body: 3-Column Studio Layout */
             <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12">
               {/* Column 1 (4 cols): Wardrobe Picker — Shirts / Tops & Pants / Bottoms */}
               <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#E0D8CC] bg-white flex flex-col lg:h-full min-h-0">
@@ -1555,6 +1599,7 @@ export function VirtualTrialRoomModal({
                 )}
               </div>
             </div>
+            )}
           </motion.div>
         </div>
       )}

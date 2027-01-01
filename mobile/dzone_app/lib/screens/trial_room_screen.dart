@@ -6,6 +6,7 @@ import '../services/app_store.dart';
 import '../services/outfit_advisor.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
+import 'eyewear_ar_tab.dart';
 
 class _StudioSwatchItem {
   final Product product;
@@ -216,37 +217,55 @@ class _TrialRoomScreenState extends State<TrialRoomScreen> {
     final betterTops = suggestBetterMatches(top: _selectedTop, bottom: _selectedBottom, candidates: _tops, swapBottom: false, limit: 2);
     final items = _showBottomTab ? _bottoms : _tops;
 
-    return Scaffold(
-      backgroundColor: DZoneTheme.paper,
-      appBar: AppBar(
-        backgroundColor: DZoneTheme.ink,
-        foregroundColor: DZoneTheme.paper,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('ATELIER TRIAL ROOM', style: TextStyle(fontSize: 9.5, letterSpacing: 1.5, color: DZoneTheme.gold)),
-            Text('Try Shirts & Pants', style: TextStyle(fontFamily: 'serif', fontSize: 19, fontWeight: FontWeight.w600)),
+    return DefaultTabController(
+      length: 2,
+      initialIndex: widget.initialProduct != null ? 1 : 0,
+      child: Scaffold(
+        backgroundColor: DZoneTheme.paper,
+        appBar: AppBar(
+          backgroundColor: DZoneTheme.ink,
+          foregroundColor: DZoneTheme.paper,
+          title: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('ATELIER TRIAL ROOM', style: TextStyle(fontSize: 9.5, letterSpacing: 1.5, color: DZoneTheme.gold)),
+              Text('3D Specs AR & Outfits', style: TextStyle(fontFamily: 'serif', fontSize: 19, fontWeight: FontWeight.w600)),
+            ],
+          ),
+          actions: [
+            if (eval != null)
+              Container(
+                margin: const EdgeInsets.only(right: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: eval.toneColor,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(
+                  '★ ${eval.scoreOutOf10.toStringAsFixed(1)}/10',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white),
+                ),
+              ),
           ],
+          bottom: const TabBar(
+            indicatorColor: DZoneTheme.gold,
+            indicatorWeight: 3,
+            labelColor: DZoneTheme.gold,
+            unselectedLabelColor: Colors.white70,
+            labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+            tabs: [
+              Tab(icon: Icon(Icons.visibility_rounded, size: 17), text: 'Specs AR (3D)'),
+              Tab(icon: Icon(Icons.checkroom_rounded, size: 17), text: 'Shirts & Pants'),
+            ],
+          ),
         ),
-        actions: [
-          if (eval != null)
-            Container(
-              margin: const EdgeInsets.only(right: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: eval.toneColor,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Text(
-                '★ ${eval.scoreOutOf10.toStringAsFixed(1)}/10',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white),
-              ),
-            ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(14),
-        children: [
+        body: TabBarView(
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            EyewearArTab(store: widget.store),
+            ListView(
+              padding: const EdgeInsets.all(14),
+              children: [
           // Photo Upload / Camera / Compare Controls
           Wrap(
             spacing: 8,
@@ -580,6 +599,9 @@ class _TrialRoomScreenState extends State<TrialRoomScreen> {
           ),
           const SizedBox(height: 20),
         ],
+            ),
+          ],
+        ),
       ),
     );
   }

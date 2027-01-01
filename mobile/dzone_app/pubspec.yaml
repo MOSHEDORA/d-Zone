@@ -1,7 +1,7 @@
 name: dzone_app
 description: D-Zone Marketplace native Android and iOS app synced live with the web platform.
 publish_to: 'none'
-version: 2.14.0+17
+version: 2.15.0+18
 
 environment:
   sdk: ^3.5.0
@@ -18,6 +18,8 @@ dependencies:
   image_picker: ^1.1.2
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
+  camera: ^0.12.2
+  google_mlkit_face_detection: ^1.0.3
 
 dev_dependencies:
   flutter_test:
