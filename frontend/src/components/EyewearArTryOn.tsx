@@ -776,7 +776,13 @@ function classifyFaceShape(widthToHeight: number, jawToCheek: number, foreheadTo
   return 'Oval';
 }
 
-export function EyewearArTryOn({ onNotify }: { onNotify?: (msg: string) => void }) {
+export function EyewearArTryOn({
+  onNotify,
+  onFaceCaptured,
+}: {
+  onNotify?: (msg: string) => void;
+  onFaceCaptured?: (dataUrl: string) => void;
+}) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -797,6 +803,7 @@ export function EyewearArTryOn({ onNotify }: { onNotify?: (msg: string) => void 
   });
   const photoImgRef = useRef<HTMLImageElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const camCaptureInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mode, setMode] = useState<'studio' | 'camera' | 'photo'>('studio');
   const [skinTone, setSkinTone] = useState('#C69069');
@@ -932,17 +939,48 @@ export function EyewearArTryOn({ onNotify }: { onNotify?: (msg: string) => void 
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result !== 'string') return;
+      const dataUrl = reader.result;
       const img = new Image();
       img.onload = () => {
         photoImgRef.current = img;
         smoothedPoseRef.current = { cx: 0.5, cy: 0.44, eyeDist: 0.25, yaw: 0, pitch: 0, roll: 0 };
         setMode('photo');
         setTrackingState('idle');
-        setStatusMessage('Drag the glasses onto your eyes, or adjust width & tilt.');
+        setStatusMessage('Photo captured! Drag glasses onto your eyes or adjust width & tilt. Face saved for 3D Clothing too.');
+        onFaceCaptured?.(dataUrl);
       };
-      img.src = reader.result;
+      img.src = dataUrl;
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleCaptureCurrentFrame = () => {
+    const video = videoRef.current;
+    if (!video || video.readyState < 2 || !video.videoWidth) {
+      setStatusMessage('Camera is still warming up — wait a moment and try again.');
+      return;
+    }
+    const snap = document.createElement('canvas');
+    snap.width = video.videoWidth;
+    snap.height = video.videoHeight;
+    const sCtx = snap.getContext('2d');
+    if (!sCtx) return;
+    // Mirror horizontally so the snapped photo matches the live preview
+    sCtx.translate(snap.width, 0);
+    sCtx.scale(-1, 1);
+    sCtx.drawImage(video, 0, 0, snap.width, snap.height);
+    const dataUrl = snap.toDataURL('image/jpeg', 0.92);
+    const img = new Image();
+    img.onload = () => {
+      photoImgRef.current = img;
+      stopCamera();
+      setMode('photo');
+      setTrackingState('idle');
+      setStatusMessage('Live AR snapshot captured! Shared with 3D Clothing Mannequin.');
+      onFaceCaptured?.(dataUrl);
+    };
+    img.src = dataUrl;
   };
 
   // Real-time render loop (handles Live AR, Selfie Photo & Studio Face with silky 60fps sheen)
@@ -1306,18 +1344,28 @@ export function EyewearArTryOn({ onNotify }: { onNotify?: (msg: string) => void 
       <div className="lg:col-span-5 flex flex-col p-3.5 sm:p-4 gap-3 min-h-[460px] lg:h-full">
         <div className="flex flex-wrap items-center gap-2">
           {mode === 'camera' ? (
-            <button
-              type="button"
-              onClick={() => {
-                stopCamera();
-                setMode('studio');
-                setTrackingState('idle');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#A6153A] text-white text-xs font-bold cursor-pointer"
-            >
-              <CameraOff className="w-3.5 h-3.5" />
-              Stop AR Camera
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleCaptureCurrentFrame}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#D4AF6A] to-[#B68D40] text-[#271215] text-xs font-bold shadow cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Snap Photo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  setMode('studio');
+                  setTrackingState('idle');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#A6153A] text-white text-xs font-bold cursor-pointer"
+              >
+                <CameraOff className="w-3.5 h-3.5" />
+                Stop AR Camera
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -1328,6 +1376,22 @@ export function EyewearArTryOn({ onNotify }: { onNotify?: (msg: string) => void 
               Live 3D AR Camera
             </button>
           )}
+          <input
+            ref={camCaptureInputRef}
+            type="file"
+            accept="image/*"
+            capture="user"
+            onChange={handleUploadSelfie}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => camCaptureInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#271215] text-[#FCF3E8] border border-[#DFB892]/70 text-xs font-semibold hover:bg-[#3A1C20] cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            Camera Selfie
+          </button>
           <input
             ref={fileInputRef}
             type="file"

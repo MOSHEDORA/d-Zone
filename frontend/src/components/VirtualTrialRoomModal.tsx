@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { EyewearArTryOn } from './EyewearArTryOn';
+import { Clothing3DMannequin } from './Clothing3DMannequin';
 import {
   useEffect,
   useMemo,
@@ -470,6 +471,8 @@ export function VirtualTrialRoomModal({
   const [skinTone, setSkinTone] = useState<string>('#C69069');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState('');
+  const [outfitViewMode, setOutfitViewMode] = useState<'3d_mannequin' | 'full_photo'>('3d_mannequin');
+  const [sharedFaceUrl, setSharedFaceUrl] = useState<string | null>(null);
 
   const [catalogFilter, setCatalogFilter] = useState<'all' | 'top' | 'bottom'>('top');
   const [activeLayer, setActiveLayer] = useState<'top' | 'bottom'>('top');
@@ -874,6 +877,7 @@ export function VirtualTrialRoomModal({
 
             {trialMode === 'eyewear' ? (
               <EyewearArTryOn
+                onFaceCaptured={(url) => setSharedFaceUrl(url)}
                 onNotify={(msg) => {
                   setAddedNotice(msg);
                   window.setTimeout(() => setAddedNotice(''), 2800);
@@ -1034,6 +1038,91 @@ export function VirtualTrialRoomModal({
 
               {/* Column 2 (4 cols): Live Interactive Fitting Mirror */}
               <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-[#E0D8CC] bg-[#EFEAE0]/65 flex flex-col lg:h-full min-h-0 p-3.5 sm:p-4 gap-3">
+                {/* 3D Mannequin / Full Photo Mode Switcher */}
+                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="inline-flex items-center p-0.5 rounded-full bg-white border border-[#DCD3C6] shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => setOutfitViewMode('3d_mannequin')}
+                      className={`h-7 px-3 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                        outfitViewMode === '3d_mannequin'
+                          ? 'bg-[#271215] text-[#FCF3E8]'
+                          : 'text-[#5C544B] hover:text-[#161311]'
+                      }`}
+                    >
+                      3D Mannequin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutfitViewMode('full_photo')}
+                      className={`h-7 px-3 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                        outfitViewMode === 'full_photo'
+                          ? 'bg-[#271215] text-[#FCF3E8]'
+                          : 'text-[#5C544B] hover:text-[#161311]'
+                      }`}
+                    >
+                      Full Photo
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    {outfitViewMode === '3d_mannequin' && (
+                      <button
+                        type="button"
+                        onClick={() => setTuckedIn((v) => !v)}
+                        title="Toggle Tucked In / Untucked"
+                        className={`h-7 px-2.5 rounded-full border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          tuckedIn
+                            ? 'bg-[#161311] border-[#161311] text-white'
+                            : 'bg-white border-[#D4CBBF] text-[#161311]'
+                        }`}
+                      >
+                        <Layers className="w-3 h-3" />
+                        <span>{tuckedIn ? 'Tucked' : 'Untucked'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onMouseDown={() => setShowOriginal(true)}
+                      onMouseUp={() => setShowOriginal(false)}
+                      onMouseLeave={() => setShowOriginal(false)}
+                      onClick={() => setShowOriginal((v) => !v)}
+                      title="Toggle original vs styled look"
+                      className={`h-7 px-2.5 rounded-full border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                        showOriginal
+                          ? 'bg-[#9E1B32] border-[#9E1B32] text-white'
+                          : 'bg-white border-[#D4CBBF] text-[#161311]'
+                      }`}
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>{showOriginal ? 'Original' : 'Compare'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {outfitViewMode === '3d_mannequin' ? (
+                  <div className="flex-1 min-h-[420px] flex flex-col">
+                    <Clothing3DMannequin
+                      preset={mannequinPreset}
+                      onPresetChange={setMannequinPreset}
+                      skinTone={skinTone}
+                      onSkinToneChange={setSkinTone}
+                      selectedTop={selectedTop}
+                      selectedBottom={selectedBottom}
+                      topHex={evaluation?.topColor.hex ?? '#FFFFFF'}
+                      bottomHex={evaluation?.bottomColor.hex ?? '#1F2A38'}
+                      topIsSwatch={Boolean(selectedTop && isStudioSwatch(selectedTop))}
+                      bottomIsSwatch={Boolean(selectedBottom && isStudioSwatch(selectedBottom))}
+                      tuckedIn={tuckedIn}
+                      showOriginal={showOriginal}
+                      topScale={topTransform.scale}
+                      bottomScale={bottomTransform.scale}
+                      initialFaceUrl={sharedFaceUrl}
+                      onFaceCaptured={(url) => setSharedFaceUrl(url)}
+                    />
+                  </div>
+                ) : (
+                  <>
                 {/* Upload / Camera / Preset Strip */}
                 <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1063,22 +1152,6 @@ export function VirtualTrialRoomModal({
                   </div>
 
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onMouseDown={() => setShowOriginal(true)}
-                      onMouseUp={() => setShowOriginal(false)}
-                      onMouseLeave={() => setShowOriginal(false)}
-                      onClick={() => setShowOriginal((v) => !v)}
-                      title="Toggle original photo vs styled look"
-                      className={`h-8 px-2.5 rounded-full border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                        showOriginal
-                          ? 'bg-[#9E1B32] border-[#9E1B32] text-white'
-                          : 'bg-white border-[#D4CBBF] text-[#161311]'
-                      }`}
-                    >
-                      <Eye className="w-3 h-3" />
-                      <span>{showOriginal ? 'Original' : 'Compare'}</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => setShowFitControls((v) => !v)}
@@ -1376,6 +1449,8 @@ export function VirtualTrialRoomModal({
                       </label>
                     </div>
                   </div>
+                )}
+                  </>
                 )}
               </div>
 

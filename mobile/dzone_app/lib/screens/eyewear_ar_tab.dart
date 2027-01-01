@@ -17,7 +17,8 @@ enum _MirrorMode { studio, camera, photo }
 /// Google ML Kit face tracking (landmarks + yaw/pitch/roll head angles).
 class EyewearArTab extends StatefulWidget {
   final AppStore store;
-  const EyewearArTab({super.key, required this.store});
+  final ValueChanged<File>? onFaceCaptured;
+  const EyewearArTab({super.key, required this.store, this.onFaceCaptured});
 
   @override
   State<EyewearArTab> createState() => _EyewearArTabState();
@@ -30,6 +31,8 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
 
   CameraController? _camera;
   CameraDescription? _frontCam;
+  List<CameraDescription> _availableCams = const [];
+  bool _useFrontCamera = true;
   bool _processingFrame = false;
   bool _faceLocked = false;
   String _statusMsg = '';
@@ -88,15 +91,17 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
   }
 
   Future<void> _startLiveCamera() async {
-    setState(() => _statusMsg = 'Starting front AR camera...');
+    setState(() => _statusMsg = 'Starting ${_useFrontCamera ? 'front' : 'rear'} AR camera...');
     try {
-      final cams = await availableCameras();
+      final cams = _availableCams.isNotEmpty ? _availableCams : await availableCameras();
+      _availableCams = cams;
       if (cams.isEmpty) {
         setState(() => _statusMsg = 'No camera detected on this device. Use Selfie Photo or Studio Face.');
         return;
       }
+      final preferred = _useFrontCamera ? CameraLensDirection.front : CameraLensDirection.back;
       _frontCam = cams.firstWhere(
-        (c) => c.lensDirection == CameraLensDirection.front,
+        (c) => c.lensDirection == preferred,
         orElse: () => cams.first,
       );
       await _stopCamera(updateState: false);
@@ -126,6 +131,11 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
         });
       }
     }
+  }
+
+  Future<void> _flipCamera() async {
+    _useFrontCamera = !_useFrontCamera;
+    await _startLiveCamera();
   }
 
   Future<void> _stopCamera({bool updateState = true}) async {
@@ -316,34 +326,68 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
     });
   }
 
-  Future<void> _pickSelfie() async {
+  Future<void> _captureLiveFrame() async {
+    final ctrl = _camera;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    try {
+      if (ctrl.value.isStreamingImages) {
+        await ctrl.stopImageStream();
+      }
+      final shot = await ctrl.takePicture();
+      final file = File(shot.path);
+      await _stopCamera(updateState: false);
+      await _applySelfieFile(file, sourceLabel: 'Live AR snapshot');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMsg = 'Could not capture snapshot: $e');
+      }
+    }
+  }
+
+  Future<void> _pickSelfie(ImageSource source) async {
     await _stopCamera(updateState: false);
     try {
-      final picked = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 1200, imageQuality: 90);
+      final picked = await _picker.pickImage(
+        source: source,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 1200,
+        imageQuality: 90,
+      );
       if (picked == null || !mounted) return;
-      final file = File(picked.path);
-      final bytes = await file.readAsBytes();
-      final decoded = await decodeImageFromList(bytes);
-      setState(() {
-        _selfieFile = file;
-        _selfieSize = Size(decoded.width.toDouble(), decoded.height.toDouble());
-        _mode = _MirrorMode.photo;
-        _faceLocked = false;
-        _pose = const FacePose();
-        _statusMsg = 'Snapping glasses to your selfie...';
-      });
-      final faces = await _faceDetector.processImage(InputImage.fromFilePath(file.path));
-      if (!mounted) return;
-      if (faces.isNotEmpty) {
-        _applyDetectedFace(faces.first, decoded.width.toDouble(), decoded.height.toDouble(), mirrorX: false);
-        setState(() => _statusMsg = 'Auto-fitted to your face! Drag or adjust if needed.');
-      } else {
-        setState(() => _statusMsg = 'No face auto-detected — drag frames onto your eyes.');
-      }
+      await _applySelfieFile(
+        File(picked.path),
+        sourceLabel: source == ImageSource.camera ? 'Camera selfie' : 'Uploaded selfie',
+      );
     } catch (e) {
       if (mounted) {
         setState(() => _statusMsg = 'Could not load selfie: $e');
       }
+    }
+  }
+
+  Future<void> _applySelfieFile(File file, {required String sourceLabel}) async {
+    final bytes = await file.readAsBytes();
+    final decoded = await decodeImageFromList(bytes);
+    if (!mounted) {
+      decoded.dispose();
+      return;
+    }
+    setState(() {
+      _selfieFile = file;
+      _selfieSize = Size(decoded.width.toDouble(), decoded.height.toDouble());
+      _mode = _MirrorMode.photo;
+      _faceLocked = false;
+      _pose = const FacePose();
+      _statusMsg = 'Snapping glasses to your $sourceLabel...';
+    });
+    widget.onFaceCaptured?.call(file);
+    final faces = await _faceDetector.processImage(InputImage.fromFilePath(file.path));
+    if (!mounted) return;
+    if (faces.isNotEmpty) {
+      _applyDetectedFace(faces.first, decoded.width.toDouble(), decoded.height.toDouble(), mirrorX: false);
+      setState(() => _statusMsg = '$sourceLabel fitted & shared with 3D Clothing Mannequin!');
+    } else {
+      setState(() => _statusMsg = 'No face auto-detected — drag frames onto your eyes.');
     }
   }
 
@@ -383,10 +427,31 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
+            if (_mode == _MirrorMode.camera) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: DZoneTheme.gold,
+                  foregroundColor: DZoneTheme.ink,
+                ),
+                onPressed: _captureLiveFrame,
+                icon: const Icon(Icons.camera_alt_rounded, size: 16),
+                label: const Text('Snap Photo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              ),
+              OutlinedButton.icon(
+                onPressed: _flipCamera,
+                icon: const Icon(Icons.flip_camera_ios_rounded, size: 16),
+                label: const Text('Flip', style: TextStyle(fontSize: 12)),
+              ),
+            ],
             OutlinedButton.icon(
-              onPressed: _pickSelfie,
+              onPressed: () => _pickSelfie(ImageSource.camera),
+              icon: const Icon(Icons.camera_alt_outlined, size: 16),
+              label: const Text('Camera', style: TextStyle(fontSize: 12)),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _pickSelfie(ImageSource.gallery),
               icon: const Icon(Icons.face_retouching_natural_rounded, size: 16),
-              label: const Text('Selfie Auto-Fit', style: TextStyle(fontSize: 12)),
+              label: const Text('Upload Selfie', style: TextStyle(fontSize: 12)),
             ),
             FilterChip(
               selected: _splitCompare,
@@ -453,7 +518,13 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
                         child: SizedBox(
                           width: _camera!.value.previewSize?.height ?? 720,
                           height: _camera!.value.previewSize?.width ?? 960,
-                          child: CameraPreview(_camera!),
+                          child: _frontCam?.lensDirection == CameraLensDirection.front
+                              ? Transform(
+                                  alignment: Alignment.center,
+                                  transform: Matrix4.diagonal3Values(-1, 1, 1),
+                                  child: CameraPreview(_camera!),
+                                )
+                              : CameraPreview(_camera!),
                         ),
                       )
                     else if (_mode == _MirrorMode.photo && _selfieFile != null)

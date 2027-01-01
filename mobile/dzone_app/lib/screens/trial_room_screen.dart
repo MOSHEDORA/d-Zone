@@ -5,6 +5,7 @@ import '../models/dzone_models.dart';
 import '../services/app_store.dart';
 import '../services/outfit_advisor.dart';
 import '../theme/dzone_theme.dart';
+import '../widgets/clothing_3d_mannequin.dart';
 import '../widgets/dzone_image.dart';
 import 'eyewear_ar_tab.dart';
 
@@ -104,6 +105,8 @@ class TrialRoomScreen extends StatefulWidget {
 class _TrialRoomScreenState extends State<TrialRoomScreen> {
   final ImagePicker _picker = ImagePicker();
   File? _userPhoto;
+  File? _sharedFaceFile;
+  bool _use3DMannequin = true;
   String _modelPreset = 'male';
   Color _skinTone = const Color(0xFFC69069);
 
@@ -262,26 +265,54 @@ class _TrialRoomScreenState extends State<TrialRoomScreen> {
         body: TabBarView(
           physics: const NeverScrollableScrollPhysics(),
           children: [
-            EyewearArTab(store: widget.store),
+            EyewearArTab(
+              store: widget.store,
+              onFaceCaptured: (file) => setState(() => _sharedFaceFile = file),
+            ),
             ListView(
               padding: const EdgeInsets.all(14),
               children: [
-          // Photo Upload / Camera / Compare Controls
+          // 3D Mannequin vs Full Photo Switcher + Quick Compare / Tuck
+          Row(
+            children: [
+              Expanded(
+                child: SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.view_in_ar_rounded, size: 15),
+                      label: Text('3D Mannequin', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.person_outline_rounded, size: 15),
+                      label: Text('Full Photo', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                  selected: {_use3DMannequin},
+                  onSelectionChanged: (sel) => setState(() => _use3DMannequin = sel.first),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: DZoneTheme.ink, foregroundColor: DZoneTheme.paper),
-                onPressed: () => _pickPhoto(ImageSource.gallery),
-                icon: const Icon(Icons.photo_library_outlined, size: 16),
-                label: Text(_userPhoto == null ? 'Upload Photo' : 'Change Photo', style: const TextStyle(fontSize: 12)),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _pickPhoto(ImageSource.camera),
-                icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                label: const Text('Camera', style: TextStyle(fontSize: 12)),
-              ),
+              if (!_use3DMannequin) ...[
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: DZoneTheme.ink, foregroundColor: DZoneTheme.paper),
+                  onPressed: () => _pickPhoto(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined, size: 16),
+                  label: Text(_userPhoto == null ? 'Upload Photo' : 'Change Photo', style: const TextStyle(fontSize: 12)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _pickPhoto(ImageSource.camera),
+                  icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                  label: const Text('Camera', style: TextStyle(fontSize: 12)),
+                ),
+              ],
               FilterChip(
                 selected: _showOriginal,
                 label: Text(_showOriginal ? 'Original' : 'Compare', style: const TextStyle(fontSize: 11.5)),
@@ -294,9 +325,28 @@ class _TrialRoomScreenState extends State<TrialRoomScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
 
-          // Live Interactive Fitting Mirror
+          if (_use3DMannequin)
+            Clothing3DMannequin(
+              store: widget.store,
+              selectedTop: _selectedTop,
+              selectedBottom: _selectedBottom,
+              topSwatchColor: _selectedTop != null ? _swatchHexFor(_selectedTop!) : null,
+              bottomSwatchColor: _selectedBottom != null ? _swatchHexFor(_selectedBottom!) : null,
+              tuckedIn: _tuckedIn,
+              showOriginal: _showOriginal,
+              topScale: _topScale,
+              bottomScale: _bottomScale,
+              preset: _modelPreset,
+              onPresetChanged: (p) => setState(() => _modelPreset = p),
+              skinTone: _skinTone,
+              onSkinToneChanged: (c) => setState(() => _skinTone = c),
+              initialFaceFile: _sharedFaceFile,
+              onFaceCaptured: (file) => setState(() => _sharedFaceFile = file),
+            )
+          else ...[
+          // Live Interactive Fitting Mirror (Full Photo Overlay Mode)
           Container(
             height: 360,
             decoration: BoxDecoration(
@@ -390,6 +440,7 @@ class _TrialRoomScreenState extends State<TrialRoomScreen> {
                 ),
               ],
             ),
+          ],
           ],
 
           // Size Sliders
