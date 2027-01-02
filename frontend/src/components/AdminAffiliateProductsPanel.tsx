@@ -1,6 +1,9 @@
 import {
   CheckCircle2,
   Edit3,
+  ExternalLink,
+  Link2,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
@@ -11,12 +14,16 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  createAffiliateProductByAdmin,
   fetchAdminAffiliateProducts,
+  runAffiliateDiscoveryByAdmin,
   softDeleteAffiliateProductByAdmin,
   updateAffiliatePricesByAdmin,
   updateAffiliateStatusByAdmin,
+  type AdminAffiliateExtraStore,
   type AdminAffiliateProduct,
 } from '../lib/adminCategoriesClient';
+import { openPartnerStoreWindow } from '../lib/affiliateClient';
 import { formatINR } from '../lib/format';
 import { SmartImage } from './SmartImage';
 
@@ -26,9 +33,29 @@ interface AdminAffiliateProductsPanelProps {
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
+const AFFILIATE_CATEGORIES = [
+  'Mobiles & Tablets',
+  'Electronics & Audio',
+  'Apparel & Fashion',
+  'Home & Kitchen',
+  'Groceries & Essentials',
+  'Beauty & Personal Care',
+  'TVs & Appliances',
+  'Furniture & Decor',
+  'Sports & Mobility',
+  'Health & Wellness',
+  'Books, Stationery & Auto',
+  'Toys & Baby Care',
+];
+
+function getExtraStore(item: AdminAffiliateProduct | null, store: string): AdminAffiliateExtraStore | undefined {
+  return item?.extraStores?.find((s) => (s.store || '').toLowerCase() === store.toLowerCase());
+}
+
 export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProductsPanelProps) {
   const [items, setItems] = useState<AdminAffiliateProduct[]>([]);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
@@ -36,10 +63,26 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  // Modal state: either creating a new manual product or editing an existing one
+  const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editing, setEditing] = useState<AdminAffiliateProduct | null>(null);
-  const [editAmazonPrice, setEditAmazonPrice] = useState('');
-  const [editFlipkartPrice, setEditFlipkartPrice] = useState('');
-  const [editEvent, setEditEvent] = useState('');
+
+  const [formTitle, setFormTitle] = useState('');
+  const [formBrand, setFormBrand] = useState('');
+  const [formCategory, setFormCategory] = useState('Electronics & Audio');
+  const [formSubCategory, setFormSubCategory] = useState('');
+  const [formImageUrl, setFormImageUrl] = useState('');
+  const [formMrp, setFormMrp] = useState('');
+  const [formAmazonPrice, setFormAmazonPrice] = useState('');
+  const [formAmazonUrl, setFormAmazonUrl] = useState('');
+  const [formFlipkartPrice, setFormFlipkartPrice] = useState('');
+  const [formFlipkartUrl, setFormFlipkartUrl] = useState('');
+  const [formMeeshoPrice, setFormMeeshoPrice] = useState('');
+  const [formMeeshoUrl, setFormMeeshoUrl] = useState('');
+  const [formMyntraPrice, setFormMyntraPrice] = useState('');
+  const [formMyntraUrl, setFormMyntraUrl] = useState('');
+  const [formKeywords, setFormKeywords] = useState('');
+  const [formEvent, setFormEvent] = useState('');
 
   const loadItems = useCallback(
     async (announce = false) => {
@@ -96,30 +139,137 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
     });
   }, [items, categoryFilter, statusFilter, search]);
 
-  const openEdit = (it: AdminAffiliateProduct) => {
-    setEditing(it);
-    setEditAmazonPrice(String(it.amazonPrice || 0));
-    setEditFlipkartPrice(String(it.flipkartPrice || 0));
-    setEditEvent('');
+  const openCreate = () => {
+    setEditing(null);
+    setModalMode('create');
+    setFormTitle('');
+    setFormBrand('');
+    setFormCategory('Electronics & Audio');
+    setFormSubCategory('');
+    setFormImageUrl('');
+    setFormMrp('');
+    setFormAmazonPrice('');
+    setFormAmazonUrl('');
+    setFormFlipkartPrice('');
+    setFormFlipkartUrl('');
+    setFormMeeshoPrice('');
+    setFormMeeshoUrl('');
+    setFormMyntraPrice('');
+    setFormMyntraUrl('');
+    setFormKeywords('');
+    setFormEvent('');
   };
 
-  const handleSaveEdit = async (e: FormEvent) => {
+  const openEdit = (it: AdminAffiliateProduct) => {
+    const meesho = getExtraStore(it, 'meesho');
+    const myntra = getExtraStore(it, 'myntra');
+    setEditing(it);
+    setModalMode('edit');
+    setFormTitle(it.title || '');
+    setFormBrand(it.brand || '');
+    setFormCategory(it.category || 'Electronics & Audio');
+    setFormSubCategory(it.subCategory || '');
+    setFormImageUrl(it.imageUrl || '');
+    setFormMrp(String(it.mrp || 0));
+    setFormAmazonPrice(String(it.amazonPrice || 0));
+    setFormAmazonUrl(it.amazonDirectUrl || '');
+    setFormFlipkartPrice(String(it.flipkartPrice || 0));
+    setFormFlipkartUrl(it.flipkartDirectUrl || '');
+    setFormMeeshoPrice(meesho?.price ? String(meesho.price) : '');
+    setFormMeeshoUrl(meesho?.url || '');
+    setFormMyntraPrice(myntra?.price ? String(myntra.price) : '');
+    setFormMyntraUrl(myntra?.url || '');
+    setFormKeywords((it.matchKeywords || []).join(', '));
+    setFormEvent('');
+  };
+
+  const closeModal = () => {
+    setModalMode(null);
+    setEditing(null);
+  };
+
+  const handleSaveModal = async (e: FormEvent) => {
     e.preventDefault();
-    if (!editing || busyId) return;
-    setBusyId(editing.id);
-    try {
-      await updateAffiliatePricesByAdmin(editing.id, {
-        amazonPrice: Number(editAmazonPrice) > 0 ? Number(editAmazonPrice) : undefined,
-        flipkartPrice: Number(editFlipkartPrice) > 0 ? Number(editFlipkartPrice) : undefined,
-        event: editEvent.trim() || undefined,
+    if (!modalMode || busyId) return;
+    if (!formTitle.trim()) {
+      onNotify?.('Product title is required.');
+      return;
+    }
+
+    const extraStores: AdminAffiliateExtraStore[] = [];
+    // Preserve any other existing stores besides meesho/myntra
+    for (const existing of editing?.extraStores || []) {
+      const k = (existing.store || '').toLowerCase();
+      if (k !== 'meesho' && k !== 'myntra') {
+        extraStores.push(existing);
+      }
+    }
+    if (Number(formMeeshoPrice) > 0 || formMeeshoUrl.trim()) {
+      extraStores.push({
+        store: 'meesho',
+        label: 'Meesho',
+        price: Number(formMeeshoPrice) > 0 ? Number(formMeeshoPrice) : 0,
+        rating: 4.1,
+        url: formMeeshoUrl.trim() || undefined,
       });
-      onNotify?.(`Updated prices for "${editing.title}".`);
-      setEditing(null);
+    }
+    if (Number(formMyntraPrice) > 0 || formMyntraUrl.trim()) {
+      extraStores.push({
+        store: 'myntra',
+        label: 'Myntra',
+        price: Number(formMyntraPrice) > 0 ? Number(formMyntraPrice) : 0,
+        rating: 4.2,
+        url: formMyntraUrl.trim() || undefined,
+      });
+    }
+
+    const payload = {
+      title: formTitle.trim(),
+      brand: formBrand.trim() || 'Partner Store',
+      category: formCategory,
+      subCategory: formSubCategory.trim(),
+      imageUrl: formImageUrl.trim(),
+      mrp: Number(formMrp) > 0 ? Number(formMrp) : undefined,
+      amazonPrice: Number(formAmazonPrice) > 0 ? Number(formAmazonPrice) : undefined,
+      amazonDirectUrl: formAmazonUrl.trim(),
+      flipkartPrice: Number(formFlipkartPrice) > 0 ? Number(formFlipkartPrice) : undefined,
+      flipkartDirectUrl: formFlipkartUrl.trim(),
+      extraStores,
+      matchKeywords: formKeywords.trim(),
+      event: formEvent.trim() || undefined,
+    };
+
+    const actionId = editing ? editing.id : '__create__';
+    setBusyId(actionId);
+    try {
+      if (modalMode === 'create') {
+        await createAffiliateProductByAdmin(payload);
+        onNotify?.(`Added affiliate product "${payload.title}" to catalog.`);
+      } else if (editing) {
+        await updateAffiliatePricesByAdmin(editing.id, payload);
+        onNotify?.(`Updated links & prices for "${payload.title}".`);
+      }
+      closeModal();
       await loadItems(false);
     } catch (err) {
-      onNotify?.(err instanceof Error ? err.message : 'Unable to update affiliate product.');
+      onNotify?.(err instanceof Error ? err.message : 'Unable to save affiliate product.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const handleAutoSync = async () => {
+    setSyncing(true);
+    try {
+      const res = await runAffiliateDiscoveryByAdmin();
+      onNotify?.(
+        `Auto-sync done (${res.batch || 'batch'}): +${res.added || 0} added, ${res.updated || 0} updated.`
+      );
+      await loadItems(false);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : 'Auto-sync failed.');
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -128,7 +278,7 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
     try {
       await softDeleteAffiliateProductByAdmin(it.id);
       setConfirmDeleteId(null);
-      onNotify?.(`"${it.title}" hidden from Price Compare and kept in DB as inactive.`);
+      onNotify?.(`"${it.title}" hidden from storefront and kept in DB as inactive.`);
       await loadItems(false);
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Unable to deactivate affiliate product.');
@@ -141,7 +291,7 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
     setBusyId(it.id);
     try {
       await updateAffiliateStatusByAdmin(it.id, true);
-      onNotify?.(`"${it.title}" reactivated and visible in Price Compare.`);
+      onNotify?.(`"${it.title}" reactivated and visible across search & Price Compare.`);
       await loadItems(false);
     } catch (err) {
       onNotify?.(err instanceof Error ? err.message : 'Unable to reactivate affiliate product.');
@@ -162,20 +312,38 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
             Affiliate &amp; Price-Compare Products
           </h2>
           <p className="text-xs sm:text-sm text-[#6A625A] mt-1">
-            Manage Amazon, Flipkart &amp; partner comparison listings. Deleting an item marks it{' '}
-            <code className="font-mono font-semibold text-[#171514]">inactive</code> in the database
-            while preserving price history.
+            Mixed right into main search &amp; catalog. Auto-discovery adds fresh deals every 15 min
+            and on every boot. Edit any store link or add products manually below.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadItems(true)}
-          disabled={loading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 border border-[#D8D1C7] text-xs font-semibold text-[#171514] hover:border-[#171514] disabled:opacity-50 cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#B45309] hover:bg-[#92400E] text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Affiliate Product
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleAutoSync()}
+            disabled={syncing}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#171514] hover:bg-[#9E1B32] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+          >
+            <Sparkles className={`w-3.5 h-3.5 ${syncing ? 'animate-pulse' : ''}`} />
+            {syncing ? 'Syncing...' : 'Auto-Sync Now'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadItems(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-3.5 py-2 border border-[#D8D1C7] text-xs font-semibold text-[#171514] hover:border-[#171514] disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* KPIs */}
@@ -279,8 +447,8 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
                 <tr className="border-b border-[#E7E3DC] bg-[#FCFAF7] text-[11px] uppercase tracking-wider text-[#6A625A]">
                   <th className="py-2.5 px-4">Product</th>
                   <th className="py-2.5 px-4">Category</th>
-                  <th className="py-2.5 px-4">Amazon / Flipkart</th>
-                  <th className="py-2.5 px-4">Source</th>
+                  <th className="py-2.5 px-4">Prices</th>
+                  <th className="py-2.5 px-4">Store Links</th>
                   <th className="py-2.5 px-4">DB Status</th>
                   <th className="py-2.5 px-4 text-right">Admin Actions</th>
                 </tr>
@@ -288,6 +456,8 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
               <tbody className="divide-y divide-[#EFECE6]">
                 {filtered.map((item) => {
                   const active = isItemActive(item);
+                  const meesho = getExtraStore(item, 'meesho');
+                  const myntra = getExtraStore(item, 'myntra');
                   return (
                     <tr
                       key={item.id}
@@ -302,10 +472,10 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
                               className="w-full h-full object-cover"
                             />
                           </div>
-                          <div className="min-w-0 max-w-[240px]">
+                          <div className="min-w-0 max-w-[230px]">
                             <p className="font-medium text-[#171514] truncate">{item.title}</p>
                             <p className="text-[11px] text-[#6A625A] truncate">
-                              {item.brand} · <span className="font-mono">{item.id}</span>
+                              {item.brand} · <span className="font-mono">{item.source}</span>
                             </p>
                           </div>
                         </div>
@@ -320,8 +490,53 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
                           Fkt: {formatINR(item.flipkartPrice)}
                         </p>
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-[11px] text-[#57524C]">
-                        {item.source || 'seeded_reference'}
+                      <td className="py-2.5 px-4">
+                        <div className="flex flex-wrap gap-1">
+                          {item.amazonDirectUrl && (
+                            <button
+                              type="button"
+                              onClick={() => openPartnerStoreWindow(item.amazonDirectUrl!, 'Amazon')}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#FFFBEB] border border-[#FCD34D] text-[#92400E] text-[10px] font-semibold cursor-pointer"
+                            >
+                              Amz <ExternalLink className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                          {item.flipkartDirectUrl && (
+                            <button
+                              type="button"
+                              onClick={() => openPartnerStoreWindow(item.flipkartDirectUrl!, 'Flipkart')}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#EFF6FF] border border-[#BFDBFE] text-[#1E40AF] text-[10px] font-semibold cursor-pointer"
+                            >
+                              Fkt <ExternalLink className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                          {meesho?.url && (
+                            <button
+                              type="button"
+                              onClick={() => openPartnerStoreWindow(meesho.url!, 'Meesho')}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#FDF2F8] border border-[#FBCFE8] text-[#9F2089] text-[10px] font-semibold cursor-pointer"
+                            >
+                              Meesho <ExternalLink className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                          {myntra?.url && (
+                            <button
+                              type="button"
+                              onClick={() => openPartnerStoreWindow(myntra.url!, 'Myntra')}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#FFF1F2] border border-[#FECDD3] text-[#BE123C] text-[10px] font-semibold cursor-pointer"
+                            >
+                              Myntra <ExternalLink className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                          {!item.amazonDirectUrl &&
+                            !item.flipkartDirectUrl &&
+                            !meesho?.url &&
+                            !myntra?.url && (
+                              <span className="text-[10.5px] text-[#8A8178] inline-flex items-center gap-1">
+                                <Link2 className="w-3 h-3" /> Search link
+                              </span>
+                            )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 whitespace-nowrap">
                         {active ? (
@@ -344,7 +559,7 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
                             className="px-2.5 py-1.5 border border-[#DCD5CA] hover:border-[#171514] bg-white text-[#171514] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <Edit3 className="w-3 h-3" />
-                            <span>Edit Prices</span>
+                            <span>Edit Link</span>
                           </button>
                           {!active ? (
                             <button
@@ -397,75 +612,217 @@ export function AdminAffiliateProductsPanel({ onNotify }: AdminAffiliateProducts
         )}
       </div>
 
-      {/* Price Override Modal */}
-      {editing && (
+      {/* Add / Edit Affiliate Product & Links Modal */}
+      {modalMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-[#171514]/55 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white border border-[#DCD5CA] shadow-2xl">
-            <div className="px-5 py-4 bg-[#171514] text-white flex items-center justify-between gap-3">
+          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white border border-[#DCD5CA] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-[#171514] text-white flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] font-mono text-[#E8D5B0]">
-                  AFFILIATE PRICE OVERRIDE · {editing.id}
+                  {modalMode === 'create'
+                    ? 'ADD AFFILIATE PRODUCT MANUALLY'
+                    : `EDIT AFFILIATE LINKS & PRICES · ${editing?.id}`}
                 </p>
-                <h3 className="text-base font-semibold truncate">{editing.title}</h3>
+                <h3 className="text-base font-semibold truncate">
+                  {modalMode === 'create' ? 'New Partner Store Product' : editing?.title}
+                </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setEditing(null)}
+                onClick={closeModal}
                 aria-label="Close editor"
                 className="p-1.5 text-white/75 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={(e) => void handleSaveEdit(e)} className="p-5 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium text-[#4A453F] mb-1">Amazon Price (₹)</label>
+            <form
+              onSubmit={(e) => void handleSaveModal(e)}
+              className="p-5 space-y-3 text-xs overflow-y-auto flex-1"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block font-medium text-[#4A453F] mb-1">Product Title *</label>
                   <input
-                    type="number"
-                    min={1}
-                    value={editAmazonPrice}
-                    onChange={(e) => setEditAmazonPrice(e.target.value)}
-                    className="w-full min-h-[38px] px-3 border border-[#DCD5CA] font-mono text-[#171514]"
+                    type="text"
+                    required
+                    value={formTitle}
+                    onChange={(e) => setFormTitle(e.target.value)}
+                    placeholder="e.g., Sony WH-1000XM5 Wireless Headphones"
+                    className="w-full min-h-[38px] px-3 border border-[#DCD5CA] text-[#171514]"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-[#4A453F] mb-1">Flipkart Price (₹)</label>
+                  <label className="block font-medium text-[#4A453F] mb-1">Brand</label>
+                  <input
+                    type="text"
+                    value={formBrand}
+                    onChange={(e) => setFormBrand(e.target.value)}
+                    placeholder="e.g., Sony"
+                    className="w-full min-h-[38px] px-3 border border-[#DCD5CA] text-[#171514]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-[#4A453F] mb-1">Category</label>
+                  <select
+                    value={formCategory}
+                    onChange={(e) => setFormCategory(e.target.value)}
+                    className="w-full min-h-[38px] px-3 border border-[#DCD5CA] text-[#171514] bg-white"
+                  >
+                    {AFFILIATE_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-[#4A453F] mb-1">Image URL</label>
+                  <input
+                    type="url"
+                    value={formImageUrl}
+                    onChange={(e) => setFormImageUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full min-h-[38px] px-3 border border-[#DCD5CA] text-[#171514]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-[#4A453F] mb-1">MRP (₹)</label>
                   <input
                     type="number"
-                    min={1}
-                    value={editFlipkartPrice}
-                    onChange={(e) => setEditFlipkartPrice(e.target.value)}
+                    min={0}
+                    value={formMrp}
+                    onChange={(e) => setFormMrp(e.target.value)}
                     className="w-full min-h-[38px] px-3 border border-[#DCD5CA] font-mono text-[#171514]"
                   />
                 </div>
               </div>
-              <div>
-                <label className="block font-medium text-[#4A453F] mb-1">Event / Note (optional)</label>
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={editEvent}
-                  onChange={(e) => setEditEvent(e.target.value)}
-                  placeholder="e.g., Festive Drop, Manual Correction"
-                  className="w-full min-h-[38px] px-3 border border-[#DCD5CA] text-[#171514]"
-                />
+
+              <div className="border-t border-[#EFECE6] pt-3 space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B45309]">
+                  Partner Prices &amp; Editable Affiliate Links (Direct or Shortened https://)
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={formAmazonPrice}
+                    onChange={(e) => setFormAmazonPrice(e.target.value)}
+                    placeholder="Amazon ₹"
+                    className="min-h-[38px] px-3 border border-[#FCD34D] bg-[#FFFBEB]/50 font-mono text-[#171514]"
+                  />
+                  <input
+                    type="url"
+                    value={formAmazonUrl}
+                    onChange={(e) => setFormAmazonUrl(e.target.value)}
+                    placeholder="https://amazon.in/dp/... or amzn.to/..."
+                    className="sm:col-span-2 min-h-[38px] px-3 border border-[#FCD34D] bg-[#FFFBEB]/50 text-[#171514]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={formFlipkartPrice}
+                    onChange={(e) => setFormFlipkartPrice(e.target.value)}
+                    placeholder="Flipkart ₹"
+                    className="min-h-[38px] px-3 border border-[#BFDBFE] bg-[#EFF6FF]/50 font-mono text-[#171514]"
+                  />
+                  <input
+                    type="url"
+                    value={formFlipkartUrl}
+                    onChange={(e) => setFormFlipkartUrl(e.target.value)}
+                    placeholder="https://flipkart.com/... or fkrt.it/..."
+                    className="sm:col-span-2 min-h-[38px] px-3 border border-[#BFDBFE] bg-[#EFF6FF]/50 text-[#171514]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={formMeeshoPrice}
+                    onChange={(e) => setFormMeeshoPrice(e.target.value)}
+                    placeholder="Meesho ₹"
+                    className="min-h-[38px] px-3 border border-[#FBCFE8] bg-[#FDF2F8]/50 font-mono text-[#171514]"
+                  />
+                  <input
+                    type="url"
+                    value={formMeeshoUrl}
+                    onChange={(e) => setFormMeeshoUrl(e.target.value)}
+                    placeholder="https://meesho.com/.../p/..."
+                    className="sm:col-span-2 min-h-[38px] px-3 border border-[#FBCFE8] bg-[#FDF2F8]/50 text-[#171514]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={formMyntraPrice}
+                    onChange={(e) => setFormMyntraPrice(e.target.value)}
+                    placeholder="Myntra ₹"
+                    className="min-h-[38px] px-3 border border-[#FECDD3] bg-[#FFF1F2]/40 font-mono text-[#171514]"
+                  />
+                  <input
+                    type="url"
+                    value={formMyntraUrl}
+                    onChange={(e) => setFormMyntraUrl(e.target.value)}
+                    placeholder="https://myntra.com/..."
+                    className="sm:col-span-2 min-h-[38px] px-3 border border-[#FECDD3] bg-[#FFF1F2]/40 text-[#171514]"
+                  />
+                </div>
               </div>
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EFECE6]">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block font-medium text-[#4A453F] mb-1">
+                    Search Keywords (comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={formKeywords}
+                    onChange={(e) => setFormKeywords(e.target.value)}
+                    placeholder="e.g., sony headphones, anc, xm5"
+                    className="w-full min-h-[38px] px-3 border border-[#DCD5CA] text-[#171514]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-[#4A453F] mb-1">Event / Note</label>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={formEvent}
+                    onChange={(e) => setFormEvent(e.target.value)}
+                    placeholder="e.g., Manual link update"
+                    className="w-full min-h-[38px] px-3 border border-[#DCD5CA] text-[#171514]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#EFECE6]">
                 <button
                   type="button"
-                  onClick={() => setEditing(null)}
+                  onClick={closeModal}
                   className="min-h-[38px] px-4 border border-[#DCD5CA] text-[#4A453F] font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={busyId === editing.id}
+                  disabled={Boolean(busyId)}
                   className="min-h-[38px] px-4 bg-[#171514] hover:bg-[#9E1B32] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>{busyId === editing.id ? 'Saving...' : 'Save Prices'}</span>
+                  <span>
+                    {busyId
+                      ? 'Saving...'
+                      : modalMode === 'create'
+                        ? 'Add Product'
+                        : 'Save Links & Prices'}
+                  </span>
                 </button>
               </div>
             </form>

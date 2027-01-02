@@ -127,6 +127,7 @@ import {
   compareAffiliatePrices,
   compareInternalProductWithPartners,
   fetchAffiliateCatalog,
+  openPartnerStoreWindow,
   type AffiliateProduct,
 } from '../lib/affiliateClient';
 import { PriceCompareSection } from './PriceCompareSection';
@@ -875,13 +876,16 @@ export function BuyerStorefront({
   );
 
   // Scoped cleanly to the selected top-bar screen: Marketplace (All Others), Groceries & Kirana, or Health & Pharmacy
-  const sectionProducts = useMemo(
-    () =>
-      databaseAvailableProducts.filter((p) =>
-        matchesStorefrontSection(normalizeCategory(p.category), storefrontSection)
-      ),
-    [databaseAvailableProducts, storefrontSection]
-  );
+  // Mixes D-Zone seller products with live affiliate products so search filters both together.
+  const sectionProducts = useMemo(() => {
+    const ownIds = new Set(databaseAvailableProducts.map((p) => p.productId));
+    const partnerProducts = affiliateCatalog
+      .filter((aff) => !ownIds.has(aff.id))
+      .map(affiliateProductToProduct);
+    return [...databaseAvailableProducts, ...partnerProducts].filter((p) =>
+      matchesStorefrontSection(normalizeCategory(p.category), storefrontSection)
+    );
+  }, [databaseAvailableProducts, affiliateCatalog, storefrontSection]);
 
   // Separate category counts for the Marketplace departments (excluding Groceries, Health & Food)
   const marketplaceTiles = useMemo(
@@ -3481,6 +3485,28 @@ export function BuyerStorefront({
                                     <Plus className="w-3 h-3" />
                                   </button>
                                 </div>
+                              ) : product.sellerId === '__affiliate_partner__' ||
+                                product.sellerId === '__online_brand_catalog__' ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const targetUrl = String(
+                                      product.attributes?.affiliateUrl ||
+                                        product.attributes?.amazonUrl ||
+                                        ''
+                                    );
+                                    const storeLabel = String(
+                                      product.attributes?.affiliateStore || product.storeName || 'Partner'
+                                    );
+                                    openPartnerStoreWindow(targetUrl, storeLabel);
+                                  }}
+                                  className="flex-1 min-w-0 min-h-[32px] rounded-lg px-2 text-[11px] font-semibold inline-flex items-center justify-center gap-1 bg-[#B45309] hover:bg-[#92400E] text-white transition-colors cursor-pointer"
+                                >
+                                  <span className="truncate">
+                                    Buy at {String(product.attributes?.affiliateStore || product.storeName || 'Partner')}
+                                  </span>
+                                </button>
                               ) : (() => {
                                 const { buyerCity: activeBuyerCity, buyerPostalCode: activeBuyerPin } =
                                   resolveCatalogBuyerLocation(searchLocation, buyerGeo, userProfile);

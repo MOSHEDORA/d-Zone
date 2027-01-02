@@ -193,6 +193,34 @@ class _AdminCategoriesTabState extends State<AdminCategoriesTab> {
             ),
           ),
           const SizedBox(height: 12),
+          if (_page == AdminCategoryPage.affiliate) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45309)),
+                  onPressed: _busyId != null ? null : () => _openAffiliateEditor(null),
+                  icon: const Icon(Icons.add_link_rounded, size: 17),
+                  label: const Text('Add Affiliate Product', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busyId != null
+                      ? null
+                      : () => _act('__sync__', () async {
+                            final res = await widget.store.api.adminRunAffiliateDiscovery();
+                            await widget.store.refreshAll();
+                            widget.onToast(
+                              'Auto-sync (${res['batch'] ?? 'batch'}): +${res['added'] ?? 0} added, ${res['updated'] ?? 0} updated.',
+                            );
+                          }, 'Affiliate auto-sync complete.'),
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                  label: const Text('Auto-Sync Now', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
           if (_page == AdminCategoryPage.used)
             ..._buildUsedCards()
           else if (_page == AdminCategoryPage.services)
@@ -343,12 +371,19 @@ class _AdminCategoriesTabState extends State<AdminCategoriesTab> {
       final isInact = a['active'] == false || '${a['status'] ?? 'active'}'.toLowerCase() == 'inactive';
       final amz = (a['amazonPrice'] is num) ? (a['amazonPrice'] as num).toDouble() : 0.0;
       final fkt = (a['flipkartPrice'] is num) ? (a['flipkartPrice'] as num).toDouble() : 0.0;
+      final hasAmzUrl = '${a['amazonDirectUrl'] ?? ''}'.trim().isNotEmpty;
+      final hasFktUrl = '${a['flipkartDirectUrl'] ?? ''}'.trim().isNotEmpty;
+      final linkHint = [
+        if (hasAmzUrl) 'Amz ✓',
+        if (hasFktUrl) 'Fkt ✓',
+      ].join(' · ');
       return _itemCard(
         title: title,
-        subtitle: '${a['category']} · Amz ${formatINR(amz)} · Fkt ${formatINR(fkt)}',
+        subtitle: '${a['category']} · Amz ${formatINR(amz)} · Fkt ${formatINR(fkt)}${linkHint.isNotEmpty ? ' · $linkHint' : ''}',
         badge: isInact ? 'INACTIVE · DB' : 'ACTIVE',
         isInactive: isInact,
         busy: _busyId == id,
+        onEdit: () => _openAffiliateEditor(a),
         onReactivate: () => _act(id, () => widget.store.api.adminUpdateAffiliateStatus(id, true), '"$title" reactivated.'),
         onDeactivate: () => _confirmAndRun(title, id, () => widget.store.api.adminSoftDeleteAffiliateProduct(id)),
       );
@@ -361,6 +396,7 @@ class _AdminCategoriesTabState extends State<AdminCategoriesTab> {
     required String badge,
     required bool isInactive,
     required bool busy,
+    VoidCallback? onEdit,
     required VoidCallback onReactivate,
     required VoidCallback onDeactivate,
   }) {
@@ -408,23 +444,265 @@ class _AdminCategoriesTabState extends State<AdminCategoriesTab> {
           const SizedBox(height: 4),
           Text(subtitle, style: const TextStyle(fontSize: 11.5, color: DZoneTheme.muted)),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: isInactive
-                ? FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
-                    onPressed: busy ? null : onReactivate,
-                    icon: const Icon(Icons.restore_rounded, size: 15),
-                    label: const Text('Reactivate', style: TextStyle(fontSize: 11.5)),
-                  )
-                : FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: DZoneTheme.crimson),
-                    onPressed: busy ? null : onDeactivate,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 15),
-                    label: const Text('Delete (Inactive)', style: TextStyle(fontSize: 11.5)),
-                  ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (onEdit != null)
+                OutlinedButton.icon(
+                  onPressed: busy ? null : onEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text('Edit Link', style: TextStyle(fontSize: 11.5)),
+                ),
+              if (isInactive)
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: DZoneTheme.emerald),
+                  onPressed: busy ? null : onReactivate,
+                  icon: const Icon(Icons.restore_rounded, size: 15),
+                  label: const Text('Reactivate', style: TextStyle(fontSize: 11.5)),
+                )
+              else
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: DZoneTheme.crimson),
+                  onPressed: busy ? null : onDeactivate,
+                  icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                  label: const Text('Delete (Inactive)', style: TextStyle(fontSize: 11.5)),
+                ),
+            ],
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openAffiliateEditor(Map<String, dynamic>? existing) async {
+    final isCreate = existing == null;
+    final extras = (existing?['extraStores'] is List)
+        ? (existing!['extraStores'] as List).whereType<Map>().toList()
+        : <Map>[];
+    Map? findExtra(String store) {
+      for (final e in extras) {
+        if ('${e['store'] ?? ''}'.toLowerCase() == store) return e;
+      }
+      return null;
+    }
+
+    final meesho = findExtra('meesho');
+    final myntra = findExtra('myntra');
+
+    final titleCtrl = TextEditingController(text: '${existing?['title'] ?? ''}');
+    final brandCtrl = TextEditingController(text: '${existing?['brand'] ?? ''}');
+    final imgCtrl = TextEditingController(text: '${existing?['imageUrl'] ?? ''}');
+    final mrpCtrl = TextEditingController(text: existing?['mrp'] != null ? '${existing!['mrp']}' : '');
+    final amzPriceCtrl = TextEditingController(text: existing?['amazonPrice'] != null ? '${existing!['amazonPrice']}' : '');
+    final amzUrlCtrl = TextEditingController(text: '${existing?['amazonDirectUrl'] ?? ''}');
+    final fktPriceCtrl = TextEditingController(text: existing?['flipkartPrice'] != null ? '${existing!['flipkartPrice']}' : '');
+    final fktUrlCtrl = TextEditingController(text: '${existing?['flipkartDirectUrl'] ?? ''}');
+    final meePriceCtrl = TextEditingController(text: meesho?['price'] != null ? '${meesho!['price']}' : '');
+    final meeUrlCtrl = TextEditingController(text: '${meesho?['url'] ?? ''}');
+    final mynPriceCtrl = TextEditingController(text: myntra?['price'] != null ? '${myntra!['price']}' : '');
+    final mynUrlCtrl = TextEditingController(text: '${myntra?['url'] ?? ''}');
+    final kwCtrl = TextEditingController(
+      text: existing?['matchKeywords'] is List ? (existing!['matchKeywords'] as List).join(', ') : '',
+    );
+
+    const categories = [
+      'Mobiles & Tablets',
+      'Electronics & Audio',
+      'Apparel & Fashion',
+      'Home & Kitchen',
+      'Groceries & Essentials',
+      'Beauty & Personal Care',
+      'TVs & Appliances',
+      'Furniture & Decor',
+      'Sports & Mobility',
+      'Health & Wellness',
+      'Books, Stationery & Auto',
+      'Toys & Baby Care',
+    ];
+    String selectedCat = categories.contains('${existing?['category'] ?? ''}')
+        ? '${existing!['category']}'
+        : 'Electronics & Audio';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: DZoneTheme.paper,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 20),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    isCreate ? 'Add Affiliate Product' : 'Edit Affiliate Links & Prices',
+                    style: const TextStyle(fontFamily: 'serif', fontSize: 19, fontWeight: FontWeight.w700, color: DZoneTheme.ink),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: 'Product Title *', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: brandCtrl,
+                          decoration: const InputDecoration(labelText: 'Brand', border: OutlineInputBorder(), isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: mrpCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'MRP (₹)', border: OutlineInputBorder(), isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCat,
+                    decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder(), isDense: true),
+                    items: categories.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12.5)))).toList(),
+                    onChanged: (v) {
+                      if (v != null) setSheetState(() => selectedCat = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: imgCtrl,
+                    decoration: const InputDecoration(labelText: 'Image URL (https://...)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('STORE PRICES & EDITABLE AFFILIATE LINKS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFFB45309))),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: amzPriceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Amazon Price (₹)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: amzUrlCtrl,
+                    decoration: const InputDecoration(labelText: 'Amazon Affiliate Link (https://...)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: fktPriceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Flipkart Price (₹)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: fktUrlCtrl,
+                    decoration: const InputDecoration(labelText: 'Flipkart Affiliate Link (https://...)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: meePriceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Meesho Price (₹)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: meeUrlCtrl,
+                    decoration: const InputDecoration(labelText: 'Meesho Affiliate Link (https://...)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: mynPriceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Myntra Price (₹)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: mynUrlCtrl,
+                    decoration: const InputDecoration(labelText: 'Myntra Affiliate Link (https://...)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: kwCtrl,
+                    decoration: const InputDecoration(labelText: 'Search Keywords (comma-separated)', border: OutlineInputBorder(), isDense: true),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: DZoneTheme.ink),
+                          onPressed: () async {
+                            final title = titleCtrl.text.trim();
+                            if (title.isEmpty) {
+                              widget.onToast('Please enter a product title.');
+                              return;
+                            }
+                            final extraStores = <Map<String, dynamic>>[];
+                            for (final old in extras) {
+                              final k = '${old['store'] ?? ''}'.toLowerCase();
+                              if (k != 'meesho' && k != 'myntra') {
+                                extraStores.add(Map<String, dynamic>.from(old));
+                              }
+                            }
+                            final mp = double.tryParse(meePriceCtrl.text.trim()) ?? 0;
+                            final mu = meeUrlCtrl.text.trim();
+                            if (mp > 0 || mu.isNotEmpty) {
+                              extraStores.add({'store': 'meesho', 'label': 'Meesho', 'price': mp, 'rating': 4.1, if (mu.isNotEmpty) 'url': mu});
+                            }
+                            final myp = double.tryParse(mynPriceCtrl.text.trim()) ?? 0;
+                            final myu = mynUrlCtrl.text.trim();
+                            if (myp > 0 || myu.isNotEmpty) {
+                              extraStores.add({'store': 'myntra', 'label': 'Myntra', 'price': myp, 'rating': 4.2, if (myu.isNotEmpty) 'url': myu});
+                            }
+                            final payload = <String, dynamic>{
+                              'title': title,
+                              'brand': brandCtrl.text.trim().isEmpty ? 'Partner Store' : brandCtrl.text.trim(),
+                              'category': selectedCat,
+                              'imageUrl': imgCtrl.text.trim(),
+                              if ((double.tryParse(mrpCtrl.text.trim()) ?? 0) > 0) 'mrp': double.parse(mrpCtrl.text.trim()),
+                              if ((double.tryParse(amzPriceCtrl.text.trim()) ?? 0) > 0) 'amazonPrice': double.parse(amzPriceCtrl.text.trim()),
+                              'amazonDirectUrl': amzUrlCtrl.text.trim(),
+                              if ((double.tryParse(fktPriceCtrl.text.trim()) ?? 0) > 0) 'flipkartPrice': double.parse(fktPriceCtrl.text.trim()),
+                              'flipkartDirectUrl': fktUrlCtrl.text.trim(),
+                              'extraStores': extraStores,
+                              'matchKeywords': kwCtrl.text.trim(),
+                            };
+                            Navigator.pop(ctx);
+                            final id = isCreate ? '__create__' : '${existing['id']}';
+                            await _act(id, () async {
+                              if (isCreate) {
+                                await widget.store.api.adminCreateAffiliateProduct(payload);
+                              } else {
+                                await widget.store.api.adminUpdateAffiliateProduct(id, payload);
+                              }
+                              await widget.store.refreshAll();
+                            }, isCreate ? 'Added "$title".' : 'Updated links & prices for "$title".');
+                          },
+                          icon: const Icon(Icons.save_rounded, size: 16),
+                          label: Text(isCreate ? 'Add Product' : 'Save Changes'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

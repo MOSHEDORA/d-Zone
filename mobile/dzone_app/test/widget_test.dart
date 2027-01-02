@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dzone_app/models/dzone_models.dart';
 import 'package:dzone_app/screens/account_screen.dart';
+import 'package:dzone_app/services/affiliate_catalog.dart';
 import 'package:dzone_app/services/app_store.dart';
 import 'package:dzone_app/theme/dzone_theme.dart';
 import 'package:dzone_app/widgets/dispatch_hub_actions.dart';
@@ -290,7 +291,49 @@ void main() {
     expect(store.filteredProducts.map((p) => p.productId).toList(), ['p_quick']);
 
     store.isQuickDeliveryTab = false;
-    expect(store.filteredProducts.map((p) => p.productId).toList(), ['p_quick', 'p_normal']);
+    final ownOnly = store.filteredProducts.where((p) => p.sellerId != '__affiliate_partner__').map((p) => p.productId).toList();
+    expect(ownOnly, ['p_quick', 'p_normal']);
+  });
+
+  test('Affiliate products mix into catalog and filter together in search bar', () {
+    final store = AppStore();
+    store.activeSection = StorefrontSection.marketplace;
+    store.products = [
+      Product.fromJson({
+        'productId': 'own_1',
+        'title': 'D-Zone Wireless Earbuds',
+        'brand': 'D-Zone Audio',
+        'category': 'Electronics & Audio',
+        'price': 1499,
+        'stock': 4,
+      }),
+    ];
+    store.affiliateCatalog = [
+      const AffiliateProduct(
+        id: 'aff_1',
+        brand: 'Sony',
+        title: 'Sony Wireless Earbuds Pro',
+        category: 'Electronics & Audio',
+        subCategory: 'Audio',
+        mrp: 19990,
+        amazonPrice: 14990,
+        flipkartPrice: 15490,
+        amazonRating: 4.5,
+        flipkartRating: 4.4,
+        imageUrl: '',
+        searchQuery: 'Sony Wireless Earbuds Pro',
+        matchKeywords: ['sony', 'earbuds'],
+        amazonDirectUrl: 'https://www.amazon.in/dp/B0TEST1234',
+      ),
+    ];
+
+    store.isQuickDeliveryTab = false;
+    store.setSearchQuery('earbuds');
+    final ids = store.filteredProducts.map((p) => p.productId).toList();
+    expect(ids, ['own_1', 'aff_1']);
+    final affProd = store.filteredProducts.last;
+    expect(affProd.sellerId, '__affiliate_partner__');
+    expect(affProd.attributes['amazonUrl']?.contains('amazon'), isTrue);
   });
 
   test('SavedAccountSession round-trips JSON and converts to AuthUser', () {

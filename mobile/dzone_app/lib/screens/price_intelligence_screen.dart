@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../models/dzone_models.dart';
 import '../services/affiliate_catalog.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
+import 'in_app_store_webview.dart';
 
 class PriceIntelligenceScreen extends StatefulWidget {
   final String baseUrl;
@@ -80,8 +80,8 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
     );
   }
 
-  Future<void> _launch(String url) async {
-    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  Future<void> _launch(String url, {String storeLabel = 'Partner Store'}) async {
+    await openInAppStoreWebView(context, url: url, storeLabel: storeLabel);
   }
 
   Product? _findInternalMatch(AffiliateProduct aff) {

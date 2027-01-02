@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../models/dzone_models.dart';
 import '../services/affiliate_catalog.dart';
 import '../services/app_store.dart';
 import '../services/outfit_advisor.dart';
 import '../theme/dzone_theme.dart';
 import '../widgets/dzone_image.dart';
+import 'in_app_store_webview.dart';
 import 'price_intelligence_screen.dart';
 import 'trial_room_screen.dart';
 
@@ -447,7 +447,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                               if (slide.product != null) {
                                 _openProductSheet(slide.product!, palette);
                               } else if (slide.affiliateUrl != null) {
-                                launchUrl(Uri.parse(slide.affiliateUrl!), mode: LaunchMode.externalApplication);
+                                openInAppStoreWebView(context, url: slide.affiliateUrl!, storeLabel: slide.badge);
                               }
                             },
                             child: ClipRRect(
@@ -1066,6 +1066,16 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                             }
                           },
                           onQuickAdd: () async {
+                            if (p.sellerId == '__affiliate_partner__' || p.sellerId == '__online_brand_catalog__') {
+                              final url = p.attributes['affiliateUrl'] ?? p.attributes['amazonUrl'] ?? '';
+                              final storeLabel = p.attributes['affiliateStore'] ?? p.storeName;
+                              if (url.isNotEmpty) {
+                                openInAppStoreWebView(context, url: url, storeLabel: storeLabel);
+                              } else {
+                                _openProductSheet(p, palette);
+                              }
+                              return;
+                            }
                             if (p.isOutOfStock) {
                               _toast('This item is currently out of stock.');
                               return;
@@ -1247,11 +1257,12 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                                   side: const BorderSide(color: Color(0xFFFCD34D)),
                                                   backgroundColor: const Color(0xFFFFFBEB),
                                                 ),
-                                                onPressed: () => launchUrl(
-                                                  Uri.parse(aff.amazonUrlFor(baseUrl: s.api.baseUrl)),
-                                                  mode: LaunchMode.externalApplication,
+                                                onPressed: () => openInAppStoreWebView(
+                                                  context,
+                                                  url: aff.amazonUrlFor(baseUrl: s.api.baseUrl),
+                                                  storeLabel: 'Amazon',
                                                 ),
-                                                child: const Text('Amz ↗', style: TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
+                                                child: const Text('Amz', style: TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
                                               ),
                                             ),
                                             const SizedBox(width: 4),
@@ -1263,11 +1274,12 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                                   side: const BorderSide(color: Color(0xFFBFDBFE)),
                                                   backgroundColor: const Color(0xFFEFF6FF),
                                                 ),
-                                                onPressed: () => launchUrl(
-                                                  Uri.parse(aff.flipkartUrlFor(baseUrl: s.api.baseUrl)),
-                                                  mode: LaunchMode.externalApplication,
+                                                onPressed: () => openInAppStoreWebView(
+                                                  context,
+                                                  url: aff.flipkartUrlFor(baseUrl: s.api.baseUrl),
+                                                  storeLabel: 'Flipkart',
                                                 ),
-                                                child: const Text('Fk ↗', style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
+                                                child: const Text('Fk', style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
                                               ),
                                             ),
                                             const SizedBox(width: 4),
@@ -1279,9 +1291,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                                   side: const BorderSide(color: Color(0xFFFBCFE8)),
                                                   backgroundColor: const Color(0xFFFDF2F8),
                                                 ),
-                                                onPressed: () => launchUrl(
-                                                  Uri.parse(aff.meeshoUrlFor(baseUrl: s.api.baseUrl)),
-                                                  mode: LaunchMode.externalApplication,
+                                                onPressed: () => openInAppStoreWebView(
+                                                  context,
+                                                  url: aff.meeshoUrlFor(baseUrl: s.api.baseUrl),
+                                                  storeLabel: 'Meesho',
                                                 ),
                                                 child: const Text('Meesho', style: TextStyle(fontSize: 9.5, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
                                               ),
@@ -1589,12 +1602,14 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                         ),
                         onPressed: () {
                           final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
-                          final target = matched != null
-                              ? matched.amazonUrlFor(baseUrl: widget.store.api.baseUrl)
-                              : buildPartnerSearchUrl('amazon', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl);
-                          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
+                          final target = p.attributes['amazonUrl']?.isNotEmpty == true
+                              ? p.attributes['amazonUrl']!
+                              : (matched != null
+                                  ? matched.amazonUrlFor(baseUrl: widget.store.api.baseUrl)
+                                  : buildPartnerSearchUrl('amazon', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl));
+                          openInAppStoreWebView(context, url: target, storeLabel: 'Amazon');
                         },
-                        icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF92400E)),
+                        icon: const Icon(Icons.lock_open_rounded, size: 13, color: Color(0xFF92400E)),
                         label: const Text('Amazon', style: TextStyle(fontSize: 11, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
                       ),
                       OutlinedButton.icon(
@@ -1605,12 +1620,14 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                         ),
                         onPressed: () {
                           final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
-                          final target = matched != null
-                              ? matched.flipkartUrlFor(baseUrl: widget.store.api.baseUrl)
-                              : buildPartnerSearchUrl('flipkart', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl);
-                          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
+                          final target = p.attributes['flipkartUrl']?.isNotEmpty == true
+                              ? p.attributes['flipkartUrl']!
+                              : (matched != null
+                                  ? matched.flipkartUrlFor(baseUrl: widget.store.api.baseUrl)
+                                  : buildPartnerSearchUrl('flipkart', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl));
+                          openInAppStoreWebView(context, url: target, storeLabel: 'Flipkart');
                         },
-                        icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF1E40AF)),
+                        icon: const Icon(Icons.lock_open_rounded, size: 13, color: Color(0xFF1E40AF)),
                         label: const Text('Flipkart', style: TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
                       ),
                       OutlinedButton.icon(
@@ -1621,12 +1638,14 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                         ),
                         onPressed: () {
                           final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
-                          final target = matched != null
-                              ? matched.meeshoUrlFor(baseUrl: widget.store.api.baseUrl)
-                              : buildPartnerSearchUrl('meesho', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl);
-                          launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
+                          final target = p.attributes['meeshoUrl']?.isNotEmpty == true
+                              ? p.attributes['meeshoUrl']!
+                              : (matched != null
+                                  ? matched.meeshoUrlFor(baseUrl: widget.store.api.baseUrl)
+                                  : buildPartnerSearchUrl('meesho', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl));
+                          openInAppStoreWebView(context, url: target, storeLabel: 'Meesho');
                         },
-                        icon: const Icon(Icons.open_in_new, size: 13, color: Color(0xFF9F2089)),
+                        icon: const Icon(Icons.lock_open_rounded, size: 13, color: Color(0xFF9F2089)),
                         label: const Text('Meesho', style: TextStyle(fontSize: 11, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
                       ),
                       OutlinedButton.icon(
@@ -1745,6 +1764,32 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  if (p.sellerId == '__affiliate_partner__' || p.sellerId == '__online_brand_catalog__')
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: DZoneTheme.ink,
+                          foregroundColor: DZoneTheme.paper,
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () {
+                          final url = p.attributes['affiliateUrl'] ?? p.attributes['amazonUrl'] ?? '';
+                          final storeLabel = p.attributes['affiliateStore'] ?? p.storeName;
+                          Navigator.pop(ctx);
+                          if (url.isNotEmpty) {
+                            openInAppStoreWebView(context, url: url, storeLabel: storeLabel);
+                          }
+                        },
+                        icon: const Icon(Icons.lock_open_rounded, size: 18, color: DZoneTheme.gold),
+                        label: Text(
+                          'Buy on ${p.attributes['affiliateStore'] ?? p.storeName} · Login Inside App',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    )
+                  else
                   Row(
                     children: [
                       Expanded(

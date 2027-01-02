@@ -546,7 +546,11 @@ class AppStore extends ChangeNotifier {
   }
 
   List<Product> get sectionProducts {
-    return products.where((p) {
+    final mixed = <Product>[
+      ...products,
+      ...affiliateCatalog.map((a) => a.toProduct(baseUrl: api.baseUrl)),
+    ];
+    return mixed.where((p) {
       switch (activeSection) {
         case StorefrontSection.groceries:
           return p.isGrocery;
@@ -560,34 +564,45 @@ class AppStore extends ChangeNotifier {
     }).toList();
   }
 
-  int get quickCount => sectionProducts.where(isProductNearBuyer).length;
-  int get normalCount => sectionProducts.where((p) => !p.isQuickOnly).length;
+  bool _isAffiliateProduct(Product p) =>
+      p.sellerId == '__affiliate_partner__' || p.sellerId == '__online_brand_catalog__';
+
+  int get quickCount => sectionProducts.where((p) => !_isAffiliateProduct(p) && isProductNearBuyer(p)).length;
+  int get normalCount => sectionProducts.where((p) => !_isAffiliateProduct(p) && !p.isQuickOnly).length;
 
   List<Product> get filteredProducts {
     final q = searchQuery.trim().toLowerCase();
+    final tokens = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
     final list = sectionProducts.where((p) {
-      if (activeSection == StorefrontSection.food || activeSection == StorefrontSection.groceries) {
-        // Locked to Quick delivery only
-      } else {
-        if (isQuickDeliveryTab && !isProductNearBuyer(p)) return false;
-        if (!isQuickDeliveryTab && p.isQuickOnly) return false;
+      final ext = _isAffiliateProduct(p);
+      // Always include matching affiliate products when the user is searching
+      if (q.isEmpty) {
+        if (activeSection == StorefrontSection.food || activeSection == StorefrontSection.groceries) {
+          // Locked to Quick delivery only
+        } else if (isQuickDeliveryTab) {
+          if (ext || !isProductNearBuyer(p)) return false;
+        } else {
+          if (!ext && p.isQuickOnly) return false;
+        }
       }
       if (activeCategory != 'All' && p.category.toLowerCase() != activeCategory.toLowerCase()) {
         return false;
       }
       if (q.isNotEmpty) {
-        final hay = '${p.title} ${p.brand} ${p.category} ${p.subCategory} ${p.storeName} ${p.stockPincode} ${p.color} ${p.fabric}'.toLowerCase();
-        if (!hay.contains(q)) return false;
+        final hay =
+            '${p.title} ${p.brand} ${p.category} ${p.subCategory} ${p.storeName} ${p.stockPincode} ${p.color} ${p.fabric} ${p.description}'
+                .toLowerCase();
+        if (!hay.contains(q) && !(tokens.length > 1 && tokens.every(hay.contains))) {
+          return false;
+        }
       }
       return true;
     }).toList();
 
-    bool isExternal(Product p) =>
-        p.sellerId == '__affiliate_partner__' || p.sellerId == '__online_brand_catalog__';
-
     list.sort((a, b) {
-      final aExt = isExternal(a) ? 1 : 0;
-      final bExt = isExternal(b) ? 1 : 0;
+      final aExt = _isAffiliateProduct(a) ? 1 : 0;
+      final bExt = _isAffiliateProduct(b) ? 1 : 0;
       if (aExt != bExt) return aExt.compareTo(bExt);
       switch (sortKey) {
         case 'price-asc':

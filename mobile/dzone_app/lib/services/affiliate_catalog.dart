@@ -260,6 +260,52 @@ class AffiliateProduct {
     final q = buildAllQuotes();
     return q.isNotEmpty ? q.first.label : 'Amazon';
   }
+
+  /// Converts this affiliate listing into a storefront Product so it mixes into
+  /// main search, category filters, and catalog grids alongside D-Zone's own stock.
+  Product toProduct({String? baseUrl}) {
+    final quotes = buildAllQuotes(baseUrl: baseUrl);
+    final bestQuote = quotes.isNotEmpty ? quotes.first : null;
+    final bestPrice = (bestQuote != null && bestQuote.price > 0)
+        ? bestQuote.price.toDouble()
+        : lowestPartnerPrice.toDouble();
+    final bestStore = bestQuote?.label ?? lowestPartnerName;
+    final bestUrl = (bestQuote?.url.isNotEmpty == true)
+        ? bestQuote!.url
+        : amazonUrlFor(baseUrl: baseUrl);
+
+    return Product(
+      productId: id,
+      sellerId: '__affiliate_partner__',
+      storeName: bestStore,
+      title: title,
+      brand: brand,
+      category: category,
+      subCategory: subCategory,
+      description: searchQuery,
+      price: bestPrice > 0 ? bestPrice : mrp.toDouble(),
+      mrp: mrp > bestPrice ? mrp.toDouble() : bestPrice,
+      stock: 99,
+      sizes: const ['Standard'],
+      sizeStock: const {'Standard': 99},
+      color: '',
+      imageUrl: imageUrl,
+      imageUrls: imageUrl.isNotEmpty ? [imageUrl] : const [],
+      sellerCity: 'Online Partner',
+      stockPincode: '',
+      fabric: '',
+      status: 'active',
+      attributes: {
+        'affiliateStore': bestStore,
+        'affiliateUrl': bestUrl,
+        'amazonUrl': amazonUrlFor(baseUrl: baseUrl),
+        'flipkartUrl': flipkartUrlFor(baseUrl: baseUrl),
+        'meeshoUrl': meeshoUrlFor(baseUrl: baseUrl),
+        'amazonPrice': amazonPrice > 0 ? amazonPrice.toString() : '',
+        'flipkartPrice': flipkartPrice > 0 ? flipkartPrice.toString() : '',
+      },
+    );
+  }
 }
 
 class StoreQuoteEntry {

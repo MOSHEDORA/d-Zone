@@ -74,18 +74,26 @@ public class AffiliatePriceService {
     @PostConstruct
     public void initSeedData() {
         try {
+            List<AffiliateProductEntity> seeded = buildSeedCatalog();
+            LocalDate today = LocalDate.now();
             if (productRepo.count() == 0) {
-                List<AffiliateProductEntity> seeded = buildSeedCatalog();
                 productRepo.saveAll(seeded);
-                LocalDate today = LocalDate.now();
                 for (AffiliateProductEntity p : seeded) {
                     recordProductSnapshots(p, today, "", "seeded_reference");
                 }
                 log.info("Seeded {} multi-store affiliate reference products with initial daily snapshots.", seeded.size());
             } else {
+                int added = 0;
+                for (AffiliateProductEntity seed : seeded) {
+                    if (!productRepo.existsById(seed.getProductId())) {
+                        productRepo.save(seed);
+                        recordProductSnapshots(seed, today, "", "seeded_reference");
+                        added++;
+                    }
+                }
                 int updated = backfillDirectUrls();
-                if (updated > 0) {
-                    log.info("Backfilled verified direct product URLs on {} seeded affiliate product(s).", updated);
+                if (added > 0 || updated > 0) {
+                    log.info("Auto-synced affiliate seed catalog: added={} backfilledUrls={}.", added, updated);
                 }
             }
         } catch (Exception e) {
@@ -407,7 +415,7 @@ public class AffiliatePriceService {
 
     private String findStoredDirectUrl(AffiliateProductEntity p, String store, String allowedHost) {
         if ("amazon".equals(store)) {
-            String direct = sanitizeStoreUrl(p.getAmazonDirectUrl(), allowedHost);
+            String direct = sanitizeAdminUrl(p.getAmazonDirectUrl());
             if (isNonBlank(direct)) return direct;
             if (isNonBlank(p.getAmazonAsin())) {
                 return "https://www.amazon.in/dp/" + URLEncoder.encode(p.getAmazonAsin().trim().toUpperCase(Locale.ROOT), StandardCharsets.UTF_8);
@@ -415,7 +423,7 @@ public class AffiliatePriceService {
             return "";
         }
         if ("flipkart".equals(store)) {
-            String direct = sanitizeStoreUrl(p.getFlipkartDirectUrl(), allowedHost);
+            String direct = sanitizeAdminUrl(p.getFlipkartDirectUrl());
             if (isNonBlank(direct)) return direct;
             if (isNonBlank(p.getFlipkartPid())) {
                 return "https://www.flipkart.com/p/itm?pid=" + URLEncoder.encode(p.getFlipkartPid().trim(), StandardCharsets.UTF_8);
@@ -425,7 +433,7 @@ public class AffiliatePriceService {
         for (Map<String, Object> ex : parseListOfMaps(p.getExtraStoresJson())) {
             String exStore = str(ex.get("store"), 32).toLowerCase(Locale.ROOT);
             if (store.equals(exStore)) {
-                String exUrl = sanitizeStoreUrl(str(ex.get("url"), 600), allowedHost);
+                String exUrl = sanitizeAdminUrl(str(ex.get("url"), 600));
                 if (isNonBlank(exUrl)) return exUrl;
             }
         }
@@ -683,27 +691,61 @@ public class AffiliatePriceService {
             priceUpdated = true;
         }
         if (extraFields != null) {
+            if (extraFields.containsKey("title")) {
+                String t = str(extraFields.get("title"), 260);
+                if (!t.isEmpty()) p.setTitle(t);
+            }
+            if (extraFields.containsKey("brand")) {
+                p.setBrand(str(extraFields.get("brand"), 120));
+            }
+            if (extraFields.containsKey("category")) {
+                String c = str(extraFields.get("category"), 100);
+                if (!c.isEmpty()) p.setCategory(c);
+            }
+            if (extraFields.containsKey("subCategory")) {
+                p.setSubCategory(str(extraFields.get("subCategory"), 100));
+            }
+            if (extraFields.containsKey("description")) {
+                p.setDescription(str(extraFields.get("description"), 1500));
+            }
+            if (extraFields.containsKey("imageUrl")) {
+                String img = sanitizeAdminUrl(str(extraFields.get("imageUrl"), 600));
+                if (!img.isEmpty() || str(extraFields.get("imageUrl"), 600).isEmpty()) {
+                    p.setImageUrl(img);
+                }
+            }
+            if (extraFields.get("mrp") instanceof Number mrpNum && mrpNum.doubleValue() > 0) {
+                p.setMrp(roundMoney(mrpNum.doubleValue()));
+            }
+            if (extraFields.containsKey("amazonSearchQuery")) {
+                p.setAmazonSearchQuery(str(extraFields.get("amazonSearchQuery"), 260));
+            }
+            if (extraFields.containsKey("flipkartSearchQuery")) {
+                p.setFlipkartSearchQuery(str(extraFields.get("flipkartSearchQuery"), 260));
+            }
+            if (extraFields.containsKey("matchKeywords")) {
+                p.setMatchKeywordsJson(toJson(parseKeywordsField(extraFields.get("matchKeywords"))));
+            }
             if (extraFields.containsKey("amazonAsin")) {
                 p.setAmazonAsin(str(extraFields.get("amazonAsin"), 32).toUpperCase(Locale.ROOT));
             }
             if (extraFields.containsKey("amazonDirectUrl")) {
                 String raw = str(extraFields.get("amazonDirectUrl"), 600);
-                p.setAmazonDirectUrl(raw.isEmpty() ? "" : sanitizeStoreUrl(raw, STORE_ALLOWED_HOSTS.get("amazon")));
+                p.setAmazonDirectUrl(raw.isEmpty() ? "" : sanitizeAdminUrl(raw));
             }
             if (extraFields.containsKey("flipkartPid")) {
                 p.setFlipkartPid(str(extraFields.get("flipkartPid"), 64));
             }
             if (extraFields.containsKey("flipkartDirectUrl")) {
                 String raw = str(extraFields.get("flipkartDirectUrl"), 600);
-                p.setFlipkartDirectUrl(raw.isEmpty() ? "" : sanitizeStoreUrl(raw, STORE_ALLOWED_HOSTS.get("flipkart")));
+                p.setFlipkartDirectUrl(raw.isEmpty() ? "" : sanitizeAdminUrl(raw));
             }
             if (extraFields.get("extraStores") instanceof List<?> rawExtras) {
                 List<Map<String, Object>> cleaned = new ArrayList<>();
                 for (Object item : rawExtras) {
                     if (!(item instanceof Map<?, ?> m)) continue;
                     String st = str(m.get("store"), 32).toLowerCase(Locale.ROOT);
-                    String allowed = STORE_ALLOWED_HOSTS.get(st);
-                    if (allowed == null) continue;
+                    if (!STORE_ALLOWED_HOSTS.containsKey(st)) continue;
                     Map<String, Object> entry = new LinkedHashMap<>();
                     entry.put("store", st);
                     entry.put("label", firstNonBlank(str(m.get("label"), 64), st));
@@ -711,13 +753,18 @@ public class AffiliatePriceService {
                     entry.put("rating", dbl(m.get("rating")));
                     String rawUrl = str(m.get("url"), 600);
                     if (isNonBlank(rawUrl)) {
-                        String safe = sanitizeStoreUrl(rawUrl, allowed);
+                        String safe = sanitizeAdminUrl(rawUrl);
                         if (isNonBlank(safe)) entry.put("url", safe);
                     }
                     cleaned.add(entry);
                 }
                 p.setExtraStoresJson(toJson(cleaned));
             }
+            if (extraFields.containsKey("active") && extraFields.get("active") instanceof Boolean b) {
+                p.setActive(b);
+            }
+            p.setReferencePrice(false);
+            p.setSource(isNonBlank(source) ? source : "admin_override");
         }
         if (priceUpdated) {
             p.setReferencePrice(false);
@@ -736,6 +783,107 @@ public class AffiliatePriceService {
         out.put("product", toProductDto(p));
         out.put("capturedDate", date.toString());
         out.put("triggeredAlerts", triggered);
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> createAffiliateProduct(Map<String, Object> body) {
+        String title = str(body.get("title"), 260);
+        if (title.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Product title is required.");
+        }
+        String rawId = str(body.get("productId"), 128);
+        String slug = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        if (slug.length() > 36) slug = slug.substring(0, 36);
+        String id = !rawId.isEmpty()
+                ? rawId.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]+", "-")
+                : "aff-man-" + (slug.isEmpty() ? "item" : slug) + "-" + (System.currentTimeMillis() % 100000);
+        if (productRepo.existsById(id)) {
+            id = id + "-" + (System.currentTimeMillis() % 1000);
+        }
+
+        AffiliateProductEntity p = new AffiliateProductEntity();
+        p.setProductId(id);
+        p.setTitle(title);
+        p.setBrand(firstNonBlank(str(body.get("brand"), 120), "Partner Store"));
+        p.setCategory(firstNonBlank(str(body.get("category"), 100), "Electronics & Audio"));
+        p.setSubCategory(str(body.get("subCategory"), 100));
+        p.setDescription(firstNonBlank(str(body.get("description"), 1500), title));
+
+        double amzPrice = Math.max(0, dbl(body.get("amazonPrice")));
+        double fkPrice = Math.max(0, dbl(body.get("flipkartPrice")));
+        double mrp = Math.max(0, dbl(body.get("mrp")));
+        if (mrp <= 0) mrp = Math.max(amzPrice, fkPrice);
+        p.setMrp(roundMoney(mrp));
+        p.setAmazonPrice(roundMoney(amzPrice));
+        p.setFlipkartPrice(roundMoney(fkPrice));
+        p.setAmazonRating(body.get("amazonRating") instanceof Number n ? n.doubleValue() : 4.2);
+        p.setFlipkartRating(body.get("flipkartRating") instanceof Number n ? n.doubleValue() : 4.2);
+        p.setImageUrl(sanitizeAdminUrl(str(body.get("imageUrl"), 600)));
+        p.setAmazonSearchQuery(firstNonBlank(str(body.get("amazonSearchQuery"), 260), title));
+        p.setFlipkartSearchQuery(firstNonBlank(str(body.get("flipkartSearchQuery"), 260), title));
+        p.setAmazonAsin(str(body.get("amazonAsin"), 32).toUpperCase(Locale.ROOT));
+        p.setFlipkartPid(str(body.get("flipkartPid"), 64));
+        p.setAmazonDirectUrl(sanitizeAdminUrl(str(body.get("amazonDirectUrl"), 600)));
+        p.setFlipkartDirectUrl(sanitizeAdminUrl(str(body.get("flipkartDirectUrl"), 600)));
+
+        List<Map<String, Object>> cleanedExtras = new ArrayList<>();
+        if (body.get("extraStores") instanceof List<?> rawExtras) {
+            for (Object item : rawExtras) {
+                if (!(item instanceof Map<?, ?> m)) continue;
+                String st = str(m.get("store"), 32).toLowerCase(Locale.ROOT);
+                if (!STORE_ALLOWED_HOSTS.containsKey(st)) continue;
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("store", st);
+                entry.put("label", firstNonBlank(str(m.get("label"), 64), st));
+                entry.put("price", roundMoney(dbl(m.get("price"))));
+                entry.put("rating", dbl(m.get("rating")) > 0 ? dbl(m.get("rating")) : 4.1);
+                String safeUrl = sanitizeAdminUrl(str(m.get("url"), 600));
+                if (isNonBlank(safeUrl)) entry.put("url", safeUrl);
+                cleanedExtras.add(entry);
+            }
+        }
+        p.setExtraStoresJson(toJson(cleanedExtras));
+        p.setMatchKeywordsJson(toJson(parseKeywordsField(body.get("matchKeywords"))));
+        p.setHighlightsJson(toJson(parseKeywordsField(body.get("highlights"))));
+        p.setReferencePrice(false);
+        p.setSource("admin_manual");
+        p.setActive(true);
+        productRepo.save(p);
+
+        recordProductSnapshots(p, LocalDate.now(), "Manual Admin Add", "admin_manual");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("product", toProductDto(p));
+        return out;
+    }
+
+    private String sanitizeAdminUrl(String raw) {
+        if (!isNonBlank(raw)) return "";
+        try {
+            URI u = URI.create(raw.trim());
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            if (!"https".equals(scheme) && !"http".equals(scheme)) return "";
+            if (u.getHost() == null || u.getHost().isBlank()) return "";
+            return u.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private List<String> parseKeywordsField(Object raw) {
+        List<String> out = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object o : list) {
+                String s = str(o, 80);
+                if (!s.isEmpty()) out.add(s);
+            }
+        } else if (raw instanceof String s) {
+            for (String part : s.split(",")) {
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty()) out.add(trimmed.length() > 80 ? trimmed.substring(0, 80) : trimmed);
+            }
+        }
         return out;
     }
 

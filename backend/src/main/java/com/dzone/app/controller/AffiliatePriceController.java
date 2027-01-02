@@ -101,6 +101,12 @@ public class AffiliatePriceController {
         return affiliateService.updateProductPrices(productId, amazonPrice, flipkartPrice, capturedDate, eventLabel, "admin_override", body);
     }
 
+    @PostMapping("/affiliate/admin/products")
+    public Map<String, Object> createAffiliateProduct(@RequestBody Map<String, Object> body) {
+        authHelper.requireAdmin();
+        return affiliateService.createAffiliateProduct(body);
+    }
+
     @GetMapping("/affiliate/admin/products")
     public List<Map<String, Object>> adminListProducts() {
         authHelper.requireAdmin();

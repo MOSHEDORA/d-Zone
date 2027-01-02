@@ -1085,30 +1085,88 @@ export function compareInternalProductWithPartners(
   };
 }
 
+export function openPartnerStoreWindow(url: string, storeName = 'Partner Store'): void {
+  if (!url) return;
+  const w = Math.min(1120, Math.max(760, Math.round(window.screen.width * 0.78)));
+  const h = Math.min(780, Math.max(580, Math.round(window.screen.height * 0.82)));
+  const left = Math.round((window.screen.width - w) / 2);
+  const top = Math.round((window.screen.height - h) / 2);
+  const win = window.open(
+    url,
+    'dzone_partner_store',
+    `popup=yes,width=${w},height=${h},left=${left},top=${top},noopener,noreferrer`
+  );
+  if (!win) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+  void storeName;
+}
+
 export function affiliateProductToProduct(aff: AffiliateProduct): Product {
   const now = Timestamp.now();
-  const bestPrice = Math.min(aff.amazonPrice, aff.flipkartPrice);
+  const candidates: Array<{ store: string; label: string; price: number; url: string }> = [];
+  const amazonUrl = buildAmazonAffiliateUrl({
+    query: aff.amazonSearchQuery || aff.title,
+    asin: aff.amazonAsin,
+    directUrl: aff.amazonDirectUrl,
+    productId: aff.id,
+  });
+  const flipkartUrl = buildFlipkartAffiliateUrl({
+    query: aff.flipkartSearchQuery || aff.title,
+    pid: aff.flipkartPid,
+    directUrl: aff.flipkartDirectUrl,
+    productId: aff.id,
+  });
+  if (aff.amazonPrice > 0) {
+    candidates.push({ store: 'amazon', label: 'Amazon', price: aff.amazonPrice, url: amazonUrl });
+  }
+  if (aff.flipkartPrice > 0) {
+    candidates.push({ store: 'flipkart', label: 'Flipkart', price: aff.flipkartPrice, url: flipkartUrl });
+  }
+  for (const ex of aff.extraStores || []) {
+    if (ex.price > 0) {
+      candidates.push({
+        store: ex.store,
+        label: ex.label || ex.store,
+        price: ex.price,
+        url: buildPartnerSearchUrl(ex.store, aff.title, ex.url, aff.id),
+      });
+    }
+  }
+  candidates.sort((a, b) => a.price - b.price);
+  const best = candidates[0] || {
+    store: 'amazon',
+    label: 'Amazon',
+    price: aff.mrp || 0,
+    url: amazonUrl,
+  };
   return {
     productId: aff.id,
     sellerId: '__affiliate_partner__',
-    storeName: aff.amazonPrice <= aff.flipkartPrice ? 'Amazon Affiliate' : 'Flipkart Affiliate',
+    storeName: best.label,
     title: aff.title,
     brand: aff.brand,
     category: normalizeCategory(aff.category),
     subCategory: aff.subCategory,
     description: aff.description,
-    price: bestPrice,
-    mrp: aff.mrp,
-    stock: 10,
-    sizes: ['S', 'M', 'L', 'XL'],
-    sizeStock: { S: 5, M: 5, L: 5, XL: 5 },
+    price: best.price,
+    mrp: aff.mrp > best.price ? aff.mrp : best.price,
+    stock: 99,
+    sizes: ['Standard'],
+    sizeStock: { Standard: 99 },
     color: aff.color,
     fabric: aff.fabric,
     imageUrl: aff.imageUrl,
-    imageUrls: [aff.imageUrl],
+    imageUrls: aff.imageUrl ? [aff.imageUrl] : [],
     status: 'active',
     soldCount: 0,
     lastOrderId: '',
+    attributes: {
+      affiliateStore: best.label,
+      affiliateUrl: best.url,
+      amazonUrl,
+      flipkartUrl,
+    },
     createdAt: now,
     updatedAt: now,
   };

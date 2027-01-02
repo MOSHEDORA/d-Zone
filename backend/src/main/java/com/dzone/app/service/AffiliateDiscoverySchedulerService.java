@@ -116,6 +116,21 @@ public class AffiliateDiscoverySchedulerService {
                 .build();
     }
 
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void onApplicationReady() {
+        AppProperties.Affiliate cfg = properties.getAffiliate();
+        if (!cfg.isEnabled() || !cfg.isDiscoveryEnabled()) {
+            return;
+        }
+        try {
+            // Seed at least one fresh discovery batch on every boot so affiliate products stay populated
+            runDiscoveryCycle("startup_auto_sync");
+        } catch (Exception e) {
+            lastDiscoveryError = e.getMessage() == null ? "Startup discovery failed" : e.getMessage();
+            log.warn("Startup affiliate discovery skipped: {}", lastDiscoveryError);
+        }
+    }
+
     @Scheduled(cron = "${dzone.affiliate.discovery-cron:0 */15 * * * *}")
     public void scheduledDiscovery() {
         AppProperties.Affiliate cfg = properties.getAffiliate();
@@ -201,7 +216,7 @@ public class AffiliateDiscoverySchedulerService {
                 }
                 boolean isNew = existingOpt.isEmpty();
                 AffiliateProductEntity entity = existingOpt.orElseGet(AffiliateProductEntity::new);
-                if (isNew || entity.isReferencePrice()) {
+                if (isNew || (entity.isReferencePrice() && entity.isActive())) {
                     applyDiscoverySeed(entity, seed);
                     productRepo.save(entity);
                     if (isNew) {

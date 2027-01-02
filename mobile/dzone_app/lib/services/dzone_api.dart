@@ -1153,6 +1153,21 @@ class DZoneApi {
     return _asList(data, (e) => e);
   }
 
+  Future<Map<String, dynamic>> adminCreateAffiliateProduct(Map<String, dynamic> payload) async {
+    return _asMap(await _post('/api/affiliate/admin/products', payload, timeoutSec: 25));
+  }
+
+  Future<Map<String, dynamic>> adminUpdateAffiliateProduct(
+    String productId,
+    Map<String, dynamic> payload,
+  ) async {
+    return _asMap(await _put('/api/affiliate/admin/products/${Uri.encodeComponent(productId)}', payload, timeoutSec: 25));
+  }
+
+  Future<Map<String, dynamic>> adminRunAffiliateDiscovery() async {
+    return _asMap(await _post('/api/affiliate/admin/discovery/run', {}, timeoutSec: 30));
+  }
+
   Future<void> adminUpdateAffiliateStatus(String productId, bool active) async {
     await _patch('/api/affiliate/admin/products/${Uri.encodeComponent(productId)}/status', {
       'active': active,
