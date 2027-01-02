@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
@@ -27,6 +28,7 @@ class EyewearArTab extends StatefulWidget {
 class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderStateMixin {
   final ImagePicker _picker = ImagePicker();
   late final FaceDetector _faceDetector;
+  late final FaceDetector _photoFaceDetector;
   late final AnimationController _sheenCtrl;
 
   CameraController? _camera;
@@ -39,6 +41,7 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
   _MirrorMode _mode = _MirrorMode.studio;
 
   File? _selfieFile;
+  Uint8List? _selfieBytes;
   Size? _selfieSize;
   Color _skinTone = const Color(0xFFC69069);
 
@@ -76,6 +79,14 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
         enableTracking: true,
       ),
     );
+    _photoFaceDetector = FaceDetector(
+      options: FaceDetectorOptions(
+        performanceMode: FaceDetectorMode.accurate,
+        enableLandmarks: true,
+        enableContours: true,
+        enableTracking: false,
+      ),
+    );
     _sheenCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 4200),
@@ -87,6 +98,7 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
     _sheenCtrl.dispose();
     _stopCamera(updateState: false);
     _faceDetector.close();
+    _photoFaceDetector.close();
     super.dispose();
   }
 
@@ -334,9 +346,10 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
         await ctrl.stopImageStream();
       }
       final shot = await ctrl.takePicture();
+      final bytes = await shot.readAsBytes();
       final file = File(shot.path);
       await _stopCamera(updateState: false);
-      await _applySelfieFile(file, sourceLabel: 'Live AR snapshot');
+      await _applySelfieBytes(bytes, file: file, sourceLabel: 'Live AR snapshot');
     } catch (e) {
       if (mounted) {
         setState(() => _statusMsg = 'Could not capture snapshot: $e');
@@ -349,13 +362,23 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
     try {
       final picked = await _picker.pickImage(
         source: source,
-        preferredCameraDevice: CameraDevice.front,
+        preferredCameraDevice: source == ImageSource.camera ? CameraDevice.front : CameraDevice.rear,
         maxWidth: 1200,
+        maxHeight: 1600,
         imageQuality: 90,
       );
       if (picked == null || !mounted) return;
-      await _applySelfieFile(
-        File(picked.path),
+      final bytes = await picked.readAsBytes();
+      File? file;
+      try {
+        final candidate = File(picked.path);
+        if (await candidate.exists()) {
+          file = candidate;
+        }
+      } catch (_) {}
+      await _applySelfieBytes(
+        bytes,
+        file: file,
         sourceLabel: source == ImageSource.camera ? 'Camera selfie' : 'Uploaded selfie',
       );
     } catch (e) {
@@ -365,29 +388,80 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
     }
   }
 
-  Future<void> _applySelfieFile(File file, {required String sourceLabel}) async {
-    final bytes = await file.readAsBytes();
-    final decoded = await decodeImageFromList(bytes);
-    if (!mounted) {
-      decoded.dispose();
+  Future<void> _applySelfieBytes(
+    Uint8List bytes, {
+    File? file,
+    required String sourceLabel,
+  }) async {
+    if (bytes.isEmpty) {
+      if (mounted) setState(() => _statusMsg = 'Selected photo was empty. Try another image.');
       return;
     }
+    Size decodedSize;
+    try {
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1080);
+      final frame = await codec.getNextFrame();
+      decodedSize = Size(frame.image.width.toDouble(), frame.image.height.toDouble());
+      frame.image.dispose();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMsg = 'Unsupported image format — please choose a JPG or PNG selfie.');
+      }
+      return;
+    }
+
+    // Ensure we always have a real readable file path for ML Kit & 3D Clothing sharing
+    File resolvedFile;
+    if (file != null && file.existsSync()) {
+      resolvedFile = file;
+    } else {
+      resolvedFile = File('${Directory.systemTemp.path}/dzone_selfie_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      await resolvedFile.writeAsBytes(bytes, flush: true);
+    }
+
+    if (!mounted) return;
     setState(() {
-      _selfieFile = file;
-      _selfieSize = Size(decoded.width.toDouble(), decoded.height.toDouble());
+      _selfieFile = resolvedFile;
+      _selfieBytes = bytes;
+      _selfieSize = decodedSize;
       _mode = _MirrorMode.photo;
       _faceLocked = false;
-      _pose = const FacePose();
-      _statusMsg = 'Snapping glasses to your $sourceLabel...';
+      _pose = const FacePose(cx: 0.5, cy: 0.44, eyeDist: 0.28);
+      _statusMsg = 'Detecting face in your $sourceLabel...';
     });
-    widget.onFaceCaptured?.call(file);
-    final faces = await _faceDetector.processImage(InputImage.fromFilePath(file.path));
-    if (!mounted) return;
-    if (faces.isNotEmpty) {
-      _applyDetectedFace(faces.first, decoded.width.toDouble(), decoded.height.toDouble(), mirrorX: false);
-      setState(() => _statusMsg = '$sourceLabel fitted & shared with 3D Clothing Mannequin!');
-    } else {
-      setState(() => _statusMsg = 'No face auto-detected — drag frames onto your eyes.');
+    widget.onFaceCaptured?.call(resolvedFile);
+
+    try {
+      final faces = await _photoFaceDetector.processImage(InputImage.fromFilePath(resolvedFile.path));
+      if (!mounted) return;
+      if (faces.isNotEmpty) {
+        // Compute pose from detected face relative to the oriented image dimensions
+        final face = faces.first;
+        final box = face.boundingBox;
+        // Scale ML Kit coords if the original file dimensions differ from our 1080px preview decode
+        double imgW = decodedSize.width;
+        double imgH = decodedSize.height;
+        try {
+          final fullCodec = await ui.instantiateImageCodec(bytes);
+          final fullFrame = await fullCodec.getNextFrame();
+          imgW = fullFrame.image.width.toDouble();
+          imgH = fullFrame.image.height.toDouble();
+          fullFrame.image.dispose();
+        } catch (_) {}
+        if (box.right > imgW * 1.05 || box.bottom > imgH * 1.05) {
+          final tmp = imgW;
+          imgW = imgH;
+          imgH = tmp;
+        }
+        _applyDetectedFace(face, imgW, imgH, mirrorX: false);
+        setState(() => _statusMsg = '$sourceLabel fitted & shared with 3D Clothing Mannequin!');
+      } else {
+        setState(() => _statusMsg = '$sourceLabel loaded — drag glasses onto your eyes or adjust width.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _statusMsg = '$sourceLabel loaded — drag glasses onto your eyes to fit.');
+      }
     }
   }
 
@@ -485,9 +559,22 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
           clipBehavior: Clip.antiAlias,
           child: LayoutBuilder(
             builder: (ctx, box) {
+              Rect? photoRect;
+              if (_mode == _MirrorMode.photo && _selfieSize != null) {
+                final containerSize = Size(box.maxWidth, box.maxHeight);
+                final fitted = applyBoxFit(BoxFit.contain, _selfieSize!, containerSize);
+                final dstSize = fitted.destination;
+                photoRect = Alignment.center.inscribe(dstSize, Offset.zero & containerSize);
+              }
               final activePose = _mode == _MirrorMode.studio
                   ? _pose.copyWith(yaw: _previewYaw)
-                  : _pose;
+                  : (photoRect != null
+                      ? _pose.copyWith(
+                          cx: (photoRect.left + _pose.cx * photoRect.width) / math.max(1.0, box.maxWidth),
+                          cy: (photoRect.top + _pose.cy * photoRect.height) / math.max(1.0, box.maxHeight),
+                          eyeDist: _pose.eyeDist * (photoRect.width / math.max(1.0, box.maxWidth)),
+                        )
+                      : _pose);
               return GestureDetector(
                 onPanStart: (d) {
                   if (_mode == _MirrorMode.camera && _faceLocked) return;
@@ -496,12 +583,14 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
                 },
                 onPanUpdate: (d) {
                   if (_dragStartGlobal == null || _dragStartPose == null) return;
-                  final dx = (d.localPosition.dx - _dragStartGlobal!.dx) / box.maxWidth;
-                  final dy = (d.localPosition.dy - _dragStartGlobal!.dy) / box.maxHeight;
+                  final refW = photoRect?.width ?? box.maxWidth;
+                  final refH = photoRect?.height ?? box.maxHeight;
+                  final dx = (d.localPosition.dx - _dragStartGlobal!.dx) / math.max(1.0, refW);
+                  final dy = (d.localPosition.dy - _dragStartGlobal!.dy) / math.max(1.0, refH);
                   setState(() {
                     _pose = _dragStartPose!.copyWith(
-                      cx: (_dragStartPose!.cx + dx).clamp(0.18, 0.82),
-                      cy: (_dragStartPose!.cy + dy).clamp(0.18, 0.82),
+                      cx: (_dragStartPose!.cx + dx).clamp(0.08, 0.92),
+                      cy: (_dragStartPose!.cy + dy).clamp(0.08, 0.92),
                     );
                   });
                 },
@@ -527,13 +616,25 @@ class _EyewearArTabState extends State<EyewearArTab> with SingleTickerProviderSt
                               : CameraPreview(_camera!),
                         ),
                       )
-                    else if (_mode == _MirrorMode.photo && _selfieFile != null)
-                      Image.file(
-                        _selfieFile!,
-                        fit: BoxFit.contain,
-                        width: _selfieSize?.width,
-                        height: _selfieSize?.height,
-                      )
+                    else if (_mode == _MirrorMode.photo && (_selfieBytes != null || _selfieFile != null))
+                      photoRect != null
+                          ? Positioned.fromRect(
+                              rect: photoRect,
+                              child: _selfieBytes != null
+                                  ? Image.memory(
+                                      _selfieBytes!,
+                                      fit: BoxFit.fill,
+                                      gaplessPlayback: true,
+                                    )
+                                  : Image.file(
+                                      _selfieFile!,
+                                      fit: BoxFit.fill,
+                                      gaplessPlayback: true,
+                                    ),
+                            )
+                          : (_selfieBytes != null
+                              ? Image.memory(_selfieBytes!, fit: BoxFit.contain, gaplessPlayback: true)
+                              : Image.file(_selfieFile!, fit: BoxFit.contain, gaplessPlayback: true))
                     else
                       CustomPaint(
                         painter: StudioFacePainter(skinTone: _skinTone, pose: activePose),

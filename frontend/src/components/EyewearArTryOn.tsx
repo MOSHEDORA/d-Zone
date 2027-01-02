@@ -937,6 +937,9 @@ export function EyewearArTryOn({
     if (!file) return;
     stopCamera();
     const reader = new FileReader();
+    reader.onerror = () => {
+      setStatusMessage('Could not read the selected photo. Please try a JPG or PNG image.');
+    };
     reader.onload = () => {
       if (typeof reader.result !== 'string') return;
       const dataUrl = reader.result;
@@ -948,6 +951,9 @@ export function EyewearArTryOn({
         setTrackingState('idle');
         setStatusMessage('Photo captured! Drag glasses onto your eyes or adjust width & tilt. Face saved for 3D Clothing too.');
         onFaceCaptured?.(dataUrl);
+      };
+      img.onerror = () => {
+        setStatusMessage('Unsupported image format — please upload a JPG, PNG, or WebP selfie.');
       };
       img.src = dataUrl;
     };
@@ -979,6 +985,9 @@ export function EyewearArTryOn({
       setTrackingState('idle');
       setStatusMessage('Live AR snapshot captured! Shared with 3D Clothing Mannequin.');
       onFaceCaptured?.(dataUrl);
+    };
+    img.onerror = () => {
+      setStatusMessage('Could not process snapshot — try taking the photo again.');
     };
     img.src = dataUrl;
   };

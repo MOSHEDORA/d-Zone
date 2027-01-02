@@ -266,9 +266,10 @@ class _Clothing3DMannequinState extends State<Clothing3DMannequin>
     });
     try {
       final shot = await ctrl.takePicture();
+      final bytes = await shot.readAsBytes();
       final file = File(shot.path);
       await _stopCamera(updateState: true);
-      await _loadFaceFile(file, notifyParent: true);
+      await _loadFaceBytes(bytes, file: file, notifyParent: true);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -280,16 +281,25 @@ class _Clothing3DMannequinState extends State<Clothing3DMannequin>
   }
 
   Future<void> _pickFace(ImageSource source) async {
-    await _stopCamera(updateState: true);
+    if (_cameraOpen) {
+      await _stopCamera(updateState: true);
+    }
     try {
       final picked = await _picker.pickImage(
         source: source,
-        preferredCameraDevice: CameraDevice.front,
+        preferredCameraDevice: source == ImageSource.camera ? CameraDevice.front : CameraDevice.rear,
         maxWidth: 1024,
+        maxHeight: 1280,
         imageQuality: 90,
       );
       if (picked == null || !mounted) return;
-      await _loadFaceFile(File(picked.path), notifyParent: true);
+      final bytes = await picked.readAsBytes();
+      File? file;
+      try {
+        final candidate = File(picked.path);
+        if (await candidate.exists()) file = candidate;
+      } catch (_) {}
+      await _loadFaceBytes(bytes, file: file, notifyParent: true);
     } catch (e) {
       if (mounted) {
         setState(() => _statusMsg = 'Could not load face photo: $e');
@@ -299,55 +309,108 @@ class _Clothing3DMannequinState extends State<Clothing3DMannequin>
 
   Future<void> _loadFaceFile(File file, {required bool notifyParent}) async {
     try {
+      if (!await file.exists()) return;
       final bytes = await file.readAsBytes();
-      final decoded = await decodeImageFromList(bytes);
-      Rect? faceNorm;
-      try {
-        final faces = await _faceDetector.processImage(InputImage.fromFilePath(file.path));
-        if (faces.isNotEmpty) {
-          final b = faces.first.boundingBox;
-          final iw = math.max(1.0, decoded.width.toDouble());
-          final ih = math.max(1.0, decoded.height.toDouble());
-          // Expand slightly to include forehead, cheeks, and chin cleanly
-          final cx = b.center.dx;
-          final cy = b.center.dy - b.height * 0.04;
-          final halfW = b.width * 0.56;
-          final halfH = b.height * 0.62;
-          faceNorm = Rect.fromLTRB(
-            ((cx - halfW) / iw).clamp(0.0, 1.0),
-            ((cy - halfH) / ih).clamp(0.0, 1.0),
-            ((cx + halfW) / iw).clamp(0.0, 1.0),
-            ((cy + halfH) / ih).clamp(0.0, 1.0),
-          );
-        }
-      } catch (_) {
-        // ML Kit optional fallback: crop centered oval
-      }
-
-      final sampledTone = await _sampleSkinTone(decoded, faceNorm);
-      if (!mounted) {
-        decoded.dispose();
-        return;
-      }
-      setState(() {
-        _faceImage?.dispose();
-        _faceFile = file;
-        _faceImage = decoded;
-        _faceBoxNorm = faceNorm;
-        _statusMsg = faceNorm != null
-            ? 'Face locked onto 3D mannequin! Drag to spin 360°.'
-            : 'Face added! Use Face Fit sliders if you want to nudge framing.';
-      });
-      if (sampledTone != null) {
-        widget.onSkinToneChanged(sampledTone);
-      }
-      if (notifyParent) {
-        widget.onFaceCaptured?.call(file);
-      }
+      await _loadFaceBytes(bytes, file: file, notifyParent: notifyParent);
     } catch (e) {
       if (mounted) {
-        setState(() => _statusMsg = 'Could not decode face image: $e');
+        setState(() => _statusMsg = 'Could not read face image: $e');
       }
+    }
+  }
+
+  Future<void> _loadFaceBytes(
+    Uint8List bytes, {
+    File? file,
+    required bool notifyParent,
+  }) async {
+    if (bytes.isEmpty) {
+      if (mounted) setState(() => _statusMsg = 'Selected photo was empty. Try another image.');
+      return;
+    }
+    ui.Image? decoded;
+    try {
+      final codec = await ui.instantiateImageCodec(bytes, targetWidth: 640);
+      final frame = await codec.getNextFrame();
+      decoded = frame.image;
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMsg = 'Unsupported image format — please select a JPG or PNG selfie.');
+      }
+      return;
+    }
+
+    File resolvedFile;
+    if (file != null && file.existsSync()) {
+      resolvedFile = file;
+    } else {
+      resolvedFile = File('${Directory.systemTemp.path}/dzone_face_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      await resolvedFile.writeAsBytes(bytes, flush: true);
+    }
+
+    Rect? faceNorm;
+    try {
+      final faces = await _faceDetector.processImage(InputImage.fromFilePath(resolvedFile.path));
+      if (faces.isNotEmpty) {
+        final b = faces.first.boundingBox;
+        double iw = decoded.width.toDouble();
+        double ih = decoded.height.toDouble();
+        try {
+          final fullCodec = await ui.instantiateImageCodec(bytes);
+          final fullFrame = await fullCodec.getNextFrame();
+          iw = fullFrame.image.width.toDouble();
+          ih = fullFrame.image.height.toDouble();
+          fullFrame.image.dispose();
+        } catch (_) {}
+        if (b.right > iw * 1.05 || b.bottom > ih * 1.05) {
+          final tmp = iw;
+          iw = ih;
+          ih = tmp;
+        }
+        // Expand slightly to include forehead, cheeks, and chin cleanly
+        final cx = b.center.dx;
+        final cy = b.center.dy - b.height * 0.04;
+        final halfW = b.width * 0.56;
+        final halfH = b.height * 0.62;
+        final candidate = Rect.fromLTRB(
+          ((cx - halfW) / math.max(1.0, iw)).clamp(0.0, 1.0),
+          ((cy - halfH) / math.max(1.0, ih)).clamp(0.0, 1.0),
+          ((cx + halfW) / math.max(1.0, iw)).clamp(0.0, 1.0),
+          ((cy + halfH) / math.max(1.0, ih)).clamp(0.0, 1.0),
+        );
+        if (candidate.width >= 0.08 && candidate.height >= 0.08) {
+          faceNorm = candidate;
+        }
+      }
+    } catch (_) {
+      // ML Kit optional fallback: crop centered oval
+    }
+
+    final sampledTone = await _sampleSkinTone(decoded, faceNorm);
+    if (!mounted) {
+      decoded.dispose();
+      return;
+    }
+    final oldFace = _faceImage;
+    setState(() {
+      _faceFile = resolvedFile;
+      _faceImage = decoded;
+      _faceBoxNorm = faceNorm;
+      _autoSpin = false;
+      _spinCtrl.stop();
+      _yawDeg = 0.0;
+      _statusMsg = faceNorm != null
+          ? 'Face locked onto 3D mannequin! Drag to spin 360°.'
+          : 'Face added! Use Face Fit sliders if you want to nudge framing.';
+    });
+    if (oldFace != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => oldFace.dispose());
+    }
+    if (sampledTone != null) {
+      widget.onSkinToneChanged(sampledTone);
+    }
+    if (notifyParent) {
+      widget.onFaceCaptured?.call(resolvedFile);
     }
   }
 
@@ -1471,6 +1534,7 @@ class _Mannequin3DPainter extends CustomPainter {
         old.preset != preset ||
         old.skinTone != skinTone ||
         old.faceImage != faceImage ||
+        old.faceBoxNorm != faceBoxNorm ||
         old.faceZoom != faceZoom ||
         old.faceOffsetY != faceOffsetY ||
         old.topColor != topColor ||

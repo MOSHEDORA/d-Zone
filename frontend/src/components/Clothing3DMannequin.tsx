@@ -149,6 +149,7 @@ export function Clothing3DMannequin({
   const bottomImgRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ x: number; yaw: number } | null>(null);
   const rafRef = useRef<number | null>(null);
+  const lastFaceUrlRef = useRef<string | null>(null);
 
   const [yaw, setYaw] = useState<number>(14); // -180..180 deg
   const [zoom, setZoom] = useState<number>(1.0);
@@ -156,6 +157,7 @@ export function Clothing3DMannequin({
   const [cameraOpen, setCameraOpen] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string>('');
   const [hasFace, setHasFace] = useState<boolean>(Boolean(initialFaceUrl));
+  const [faceVersion, setFaceVersion] = useState<number>(0);
   const [faceZoom, setFaceZoom] = useState<number>(1.08);
   const [faceOffsetY, setFaceOffsetY] = useState<number>(0);
   const [showFaceTune, setShowFaceTune] = useState<boolean>(false);
@@ -176,13 +178,19 @@ export function Clothing3DMannequin({
 
   // Load initial face URL if passed (e.g., shared from Specs AR tab)
   useEffect(() => {
-    if (!initialFaceUrl) return;
+    if (!initialFaceUrl || initialFaceUrl === lastFaceUrlRef.current) return;
+    lastFaceUrlRef.current = initialFaceUrl;
     const img = new Image();
     img.onload = () => {
       faceImgRef.current = img;
       setHasFace(true);
+      setFaceVersion((v) => v + 1);
+      setYaw(0);
       const tone = sampleAverageSkinTone(img);
       if (tone) onSkinToneChange(tone);
+    };
+    img.onerror = () => {
+      setStatusMsg('Could not load face image — please upload a JPG or PNG selfie.');
     };
     img.src = initialFaceUrl;
   }, [initialFaceUrl, onSkinToneChange]);
@@ -251,14 +259,19 @@ export function Clothing3DMannequin({
   const applyFaceDataUrl = (dataUrl: string, msg: string) => {
     const img = new Image();
     img.onload = () => {
+      lastFaceUrlRef.current = dataUrl;
       faceImgRef.current = img;
       setHasFace(true);
+      setFaceVersion((v) => v + 1);
       setYaw(0);
       setAutoSpin(false);
       const tone = sampleAverageSkinTone(img);
       if (tone) onSkinToneChange(tone);
       setStatusMsg(msg);
       onFaceCaptured?.(dataUrl);
+    };
+    img.onerror = () => {
+      setStatusMsg('Unsupported image format — please upload a JPG, PNG, or WebP selfie.');
     };
     img.src = dataUrl;
   };
@@ -318,11 +331,15 @@ export function Clothing3DMannequin({
     if (!file) return;
     stopCamera();
     const reader = new FileReader();
+    reader.onerror = () => {
+      setStatusMsg('Could not read the selected photo. Please try a JPG or PNG selfie.');
+    };
     reader.onload = () => {
       if (typeof reader.result !== 'string') return;
       applyFaceDataUrl(reader.result, 'Face applied! Drag mannequin to inspect 360° outfit fit.');
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   // Render 3D Mannequin scene at 60fps when props change
@@ -863,6 +880,8 @@ export function Clothing3DMannequin({
     topScale,
     bottomScale,
     hasFace,
+    faceVersion,
+    cameraOpen,
     faceZoom,
     faceOffsetY,
   ]);
