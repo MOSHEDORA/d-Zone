@@ -155,32 +155,64 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
             ),
             const SizedBox(height: 10),
             ...quotes.take(4).map((q) {
-              final isBest = q.price == quotes.first.price;
+              final isBest = q.available && q.price == quotes.where((e) => e.available).map((e) => e.price).fold<int?>(null, (a, b) => a == null || b < a ? b : a);
               return Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 margin: const EdgeInsets.only(bottom: 4),
                 decoration: BoxDecoration(
-                  color: isBest ? const Color(0xFFECFDF5) : const Color(0xFFFCFAF6),
+                  color: !q.available
+                      ? const Color(0xFFF1F5F9)
+                      : (isBest ? const Color(0xFFECFDF5) : const Color(0xFFFCFAF6)),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: isBest ? const Color(0xFFA7F3D0) : const Color(0xFFEAE3D8)),
+                  border: Border.all(
+                    color: !q.available
+                        ? const Color(0xFFCBD5E1)
+                        : (isBest ? const Color(0xFFA7F3D0) : const Color(0xFFEAE3D8)),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    Container(width: 8, height: 8, decoration: BoxDecoration(color: q.accent, shape: BoxShape.circle)),
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: q.available ? q.accent : const Color(0xFF94A3B8),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
                     const SizedBox(width: 6),
-                    Text(q.label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    Text(
+                      q.label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: q.available ? DZoneTheme.ink : const Color(0xFF94A3B8),
+                      ),
+                    ),
                     const SizedBox(width: 6),
-                    if (isBest)
+                    if (!q.available)
+                      Flexible(
+                        child: Text(
+                          'Product not available on ${q.label}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600, color: Color(0xFF94A3B8)),
+                        ),
+                      )
+                    else if (isBest)
                       const Text('BEST', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: DZoneTheme.emerald)),
                     const Spacer(),
-                    Text(formatINR(q.price), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                    if (q.url.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: () => _launch(q.url),
-                        child: const Text('Open ↗', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
-                      ),
-                    ],
+                    if (q.available) ...[
+                      Text(formatINR(q.price), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      if (q.url.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () => _launch(q.url),
+                          child: const Text('Open ↗', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: DZoneTheme.sapphire)),
+                        ),
+                      ],
+                    ] else
+                      const Text('N/A', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF94A3B8))),
                   ],
                 ),
               );
@@ -202,41 +234,80 @@ class _PriceIntelligenceScreenState extends State<PriceIntelligenceScreen> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      minimumSize: const Size(0, 34),
-                      side: const BorderSide(color: Color(0xFFFCD34D)),
-                      backgroundColor: const Color(0xFFFFFBEB),
+                  child: Tooltip(
+                    message: aff.hasAmazonListing ? 'Open on Amazon' : 'Product not available on Amazon',
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        minimumSize: const Size(0, 34),
+                        side: BorderSide(color: aff.hasAmazonListing ? const Color(0xFFFCD34D) : const Color(0xFFCBD5E1)),
+                        backgroundColor: aff.hasAmazonListing ? const Color(0xFFFFFBEB) : const Color(0xFFF1F5F9),
+                        disabledBackgroundColor: const Color(0xFFF1F5F9),
+                      ),
+                      onPressed: aff.hasAmazonListing
+                          ? () => _launch(aff.amazonUrlFor(baseUrl: widget.baseUrl))
+                          : null,
+                      child: Text(
+                        aff.hasAmazonListing ? 'Amazon ↗' : 'Amazon N/A',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: aff.hasAmazonListing ? const Color(0xFF92400E) : const Color(0xFF94A3B8),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                    onPressed: () => _launch(aff.amazonUrlFor(baseUrl: widget.baseUrl)),
-                    child: const Text('Amazon ↗', style: TextStyle(fontSize: 10.5, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
                   ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      minimumSize: const Size(0, 34),
-                      side: const BorderSide(color: Color(0xFFBFDBFE)),
-                      backgroundColor: const Color(0xFFEFF6FF),
+                  child: Tooltip(
+                    message: aff.hasFlipkartListing ? 'Open on Flipkart' : 'Product not available on Flipkart',
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        minimumSize: const Size(0, 34),
+                        side: BorderSide(color: aff.hasFlipkartListing ? const Color(0xFFBFDBFE) : const Color(0xFFCBD5E1)),
+                        backgroundColor: aff.hasFlipkartListing ? const Color(0xFFEFF6FF) : const Color(0xFFF1F5F9),
+                        disabledBackgroundColor: const Color(0xFFF1F5F9),
+                      ),
+                      onPressed: aff.hasFlipkartListing
+                          ? () => _launch(aff.flipkartUrlFor(baseUrl: widget.baseUrl))
+                          : null,
+                      child: Text(
+                        aff.hasFlipkartListing ? 'Flipkart ↗' : 'Flipkart N/A',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: aff.hasFlipkartListing ? const Color(0xFF1E40AF) : const Color(0xFF94A3B8),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                    onPressed: () => _launch(aff.flipkartUrlFor(baseUrl: widget.baseUrl)),
-                    child: const Text('Flipkart ↗', style: TextStyle(fontSize: 10.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
                   ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      minimumSize: const Size(0, 34),
-                      side: const BorderSide(color: Color(0xFFFBCFE8)),
-                      backgroundColor: const Color(0xFFFDF2F8),
+                  child: Tooltip(
+                    message: aff.hasMeeshoListing ? 'Open on Meesho' : 'Product not available on Meesho',
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        minimumSize: const Size(0, 34),
+                        side: BorderSide(color: aff.hasMeeshoListing ? const Color(0xFFFBCFE8) : const Color(0xFFCBD5E1)),
+                        backgroundColor: aff.hasMeeshoListing ? const Color(0xFFFDF2F8) : const Color(0xFFF1F5F9),
+                        disabledBackgroundColor: const Color(0xFFF1F5F9),
+                      ),
+                      onPressed: aff.hasMeeshoListing
+                          ? () => _launch(aff.meeshoUrlFor(baseUrl: widget.baseUrl))
+                          : null,
+                      child: Text(
+                        aff.hasMeeshoListing ? 'Meesho ↗' : 'Meesho N/A',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: aff.hasMeeshoListing ? const Color(0xFF9F2089) : const Color(0xFF94A3B8),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                    onPressed: () => _launch(aff.meeshoUrlFor(baseUrl: widget.baseUrl)),
-                    child: const Text('Meesho ↗', style: TextStyle(fontSize: 10.5, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
                   ),
                 ),
               ],

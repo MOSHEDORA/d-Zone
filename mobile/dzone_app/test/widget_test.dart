@@ -855,6 +855,19 @@ void main() {
       expect(fk, contains('affid=${AffiliateConfig.flipkartId}'));
       final mixedUrl = item.toProduct().attributes['affiliateUrl'] ?? '';
       expect(mixedUrl, isNot(contains('/api/affiliate/go/')), reason: '${item.id} mixed card should prefer direct URL: $mixedUrl');
+      expect(
+        item.imageUrl.contains('flixcart.com') ||
+            item.imageUrl.contains('m.media-amazon.com') ||
+            item.imageUrl.contains('images.meesho.com'),
+        isTrue,
+        reason: '${item.id} should use original Amazon/Flipkart/Meesho image, got: ${item.imageUrl}',
+      );
+      expect(item.hasFlipkartListing, isTrue);
+      expect(item.hasAmazonListing, isFalse);
+      final quotes = item.buildAllQuotes();
+      final amzQuote = quotes.firstWhere((q) => q.store == 'amazon');
+      expect(amzQuote.available, isFalse);
+      expect(amzQuote.subtitle, 'Not available on Amazon');
     }
   });
 }

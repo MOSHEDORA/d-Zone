@@ -3406,28 +3406,50 @@ export function BuyerStorefront({
                               const cmp = compareInternalProductWithPartners(product, affiliateCatalog);
                               const amz = cmp.quotes.find((q) => q.store === 'amazon');
                               const fk = cmp.quotes.find((q) => q.store === 'flipkart');
+                              const amzAvail = Boolean(cmp.amazonAvailable);
+                              const fkAvail = Boolean(cmp.flipkartAvailable);
                               return (
                                 <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono">
-                                  <a
-                                    href={cmp.amazonUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer sponsored"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="px-1.5 py-0.5 rounded bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] hover:border-[#B45309] truncate"
-                                    title="Compare & open on Amazon"
-                                  >
-                                    Amz{amz ? ` ${formatINR(amz.price)}` : ' ↗'}
-                                  </a>
-                                  <a
-                                    href={cmp.flipkartUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer sponsored"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1E40AF] border border-[#BFDBFE] hover:border-[#1D4ED8] truncate"
-                                    title="Compare & open on Flipkart"
-                                  >
-                                    Fk{fk ? ` ${formatINR(fk.price)}` : ' ↗'}
-                                  </a>
+                                  {amzAvail ? (
+                                    <a
+                                      href={cmp.amazonUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer sponsored"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="px-1.5 py-0.5 rounded bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] hover:border-[#B45309] truncate"
+                                      title="Compare & open on Amazon"
+                                    >
+                                      Amz{amz ? ` ${formatINR(amz.price)}` : ' ↗'}
+                                    </a>
+                                  ) : (
+                                    <span
+                                      aria-disabled="true"
+                                      className="px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#94A3B8] border border-[#CBD5E1] cursor-not-allowed truncate"
+                                      title="Product not available on Amazon"
+                                    >
+                                      Amz N/A
+                                    </span>
+                                  )}
+                                  {fkAvail ? (
+                                    <a
+                                      href={cmp.flipkartUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer sponsored"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1E40AF] border border-[#BFDBFE] hover:border-[#1D4ED8] truncate"
+                                      title="Compare & open on Flipkart"
+                                    >
+                                      Fk{fk ? ` ${formatINR(fk.price)}` : ' ↗'}
+                                    </a>
+                                  ) : (
+                                    <span
+                                      aria-disabled="true"
+                                      className="px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#94A3B8] border border-[#CBD5E1] cursor-not-allowed truncate"
+                                      title="Product not available on Flipkart"
+                                    >
+                                      Fk N/A
+                                    </span>
+                                  )}
                                 </div>
                               );
                             })()}

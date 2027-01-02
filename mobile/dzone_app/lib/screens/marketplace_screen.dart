@@ -1250,53 +1250,92 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                         Row(
                                           children: [
                                             Expanded(
-                                              child: OutlinedButton(
-                                                style: OutlinedButton.styleFrom(
-                                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                                  minimumSize: const Size(0, 30),
-                                                  side: const BorderSide(color: Color(0xFFFCD34D)),
-                                                  backgroundColor: const Color(0xFFFFFBEB),
+                                              child: Tooltip(
+                                                message: aff.hasAmazonListing ? 'Open on Amazon' : 'Product not available on Amazon',
+                                                child: OutlinedButton(
+                                                  style: OutlinedButton.styleFrom(
+                                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                                    minimumSize: const Size(0, 30),
+                                                    side: BorderSide(color: aff.hasAmazonListing ? const Color(0xFFFCD34D) : const Color(0xFFCBD5E1)),
+                                                    backgroundColor: aff.hasAmazonListing ? const Color(0xFFFFFBEB) : const Color(0xFFF1F5F9),
+                                                    disabledBackgroundColor: const Color(0xFFF1F5F9),
+                                                  ),
+                                                  onPressed: aff.hasAmazonListing
+                                                      ? () => openInAppStoreWebView(
+                                                            context,
+                                                            url: aff.amazonUrlFor(baseUrl: s.api.baseUrl),
+                                                            storeLabel: 'Amazon',
+                                                          )
+                                                      : null,
+                                                  child: Text(
+                                                    aff.hasAmazonListing ? 'Amz' : 'Amz N/A',
+                                                    style: TextStyle(
+                                                      fontSize: aff.hasAmazonListing ? 10 : 9,
+                                                      color: aff.hasAmazonListing ? const Color(0xFF92400E) : const Color(0xFF94A3B8),
+                                                      fontWeight: FontWeight.w700,
+                                                    ),
+                                                  ),
                                                 ),
-                                                onPressed: () => openInAppStoreWebView(
-                                                  context,
-                                                  url: aff.amazonUrlFor(baseUrl: s.api.baseUrl),
-                                                  storeLabel: 'Amazon',
-                                                ),
-                                                child: const Text('Amz', style: TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
                                               ),
                                             ),
                                             const SizedBox(width: 4),
                                             Expanded(
-                                              child: OutlinedButton(
-                                                style: OutlinedButton.styleFrom(
-                                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                                  minimumSize: const Size(0, 30),
-                                                  side: const BorderSide(color: Color(0xFFBFDBFE)),
-                                                  backgroundColor: const Color(0xFFEFF6FF),
+                                              child: Tooltip(
+                                                message: aff.hasFlipkartListing ? 'Open on Flipkart' : 'Product not available on Flipkart',
+                                                child: OutlinedButton(
+                                                  style: OutlinedButton.styleFrom(
+                                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                                    minimumSize: const Size(0, 30),
+                                                    side: BorderSide(color: aff.hasFlipkartListing ? const Color(0xFFBFDBFE) : const Color(0xFFCBD5E1)),
+                                                    backgroundColor: aff.hasFlipkartListing ? const Color(0xFFEFF6FF) : const Color(0xFFF1F5F9),
+                                                    disabledBackgroundColor: const Color(0xFFF1F5F9),
+                                                  ),
+                                                  onPressed: aff.hasFlipkartListing
+                                                      ? () => openInAppStoreWebView(
+                                                            context,
+                                                            url: aff.flipkartUrlFor(baseUrl: s.api.baseUrl),
+                                                            storeLabel: 'Flipkart',
+                                                          )
+                                                      : null,
+                                                  child: Text(
+                                                    aff.hasFlipkartListing ? 'Fk' : 'Fk N/A',
+                                                    style: TextStyle(
+                                                      fontSize: aff.hasFlipkartListing ? 10 : 9,
+                                                      color: aff.hasFlipkartListing ? const Color(0xFF1E40AF) : const Color(0xFF94A3B8),
+                                                      fontWeight: FontWeight.w700,
+                                                    ),
+                                                  ),
                                                 ),
-                                                onPressed: () => openInAppStoreWebView(
-                                                  context,
-                                                  url: aff.flipkartUrlFor(baseUrl: s.api.baseUrl),
-                                                  storeLabel: 'Flipkart',
-                                                ),
-                                                child: const Text('Fk', style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
                                               ),
                                             ),
                                             const SizedBox(width: 4),
                                             Expanded(
-                                              child: OutlinedButton(
-                                                style: OutlinedButton.styleFrom(
-                                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                                  minimumSize: const Size(0, 30),
-                                                  side: const BorderSide(color: Color(0xFFFBCFE8)),
-                                                  backgroundColor: const Color(0xFFFDF2F8),
+                                              child: Tooltip(
+                                                message: aff.hasMeeshoListing ? 'Open on Meesho' : 'Product not available on Meesho',
+                                                child: OutlinedButton(
+                                                  style: OutlinedButton.styleFrom(
+                                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                                    minimumSize: const Size(0, 30),
+                                                    side: BorderSide(color: aff.hasMeeshoListing ? const Color(0xFFFBCFE8) : const Color(0xFFCBD5E1)),
+                                                    backgroundColor: aff.hasMeeshoListing ? const Color(0xFFFDF2F8) : const Color(0xFFF1F5F9),
+                                                    disabledBackgroundColor: const Color(0xFFF1F5F9),
+                                                  ),
+                                                  onPressed: aff.hasMeeshoListing
+                                                      ? () => openInAppStoreWebView(
+                                                            context,
+                                                            url: aff.meeshoUrlFor(baseUrl: s.api.baseUrl),
+                                                            storeLabel: 'Meesho',
+                                                          )
+                                                      : null,
+                                                  child: Text(
+                                                    aff.hasMeeshoListing ? 'Meesho' : 'Me N/A',
+                                                    style: TextStyle(
+                                                      fontSize: aff.hasMeeshoListing ? 9.5 : 9,
+                                                      color: aff.hasMeeshoListing ? const Color(0xFF9F2089) : const Color(0xFF94A3B8),
+                                                      fontWeight: FontWeight.w700,
+                                                    ),
+                                                  ),
                                                 ),
-                                                onPressed: () => openInAppStoreWebView(
-                                                  context,
-                                                  url: aff.meeshoUrlFor(baseUrl: s.api.baseUrl),
-                                                  storeLabel: 'Meesho',
-                                                ),
-                                                child: const Text('Meesho', style: TextStyle(fontSize: 9.5, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
                                               ),
                                             ),
                                           ],
@@ -1594,60 +1633,111 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                           icon: const Icon(Icons.checkroom_outlined, size: 15, color: DZoneTheme.gold),
                           label: const Text('Try On', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
                         ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          side: const BorderSide(color: Color(0xFFFCD34D)),
-                          backgroundColor: const Color(0xFFFFFBEB),
-                        ),
-                        onPressed: () {
-                          final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
-                          final target = p.attributes['amazonUrl']?.isNotEmpty == true
-                              ? p.attributes['amazonUrl']!
-                              : (matched != null
-                                  ? matched.amazonUrlFor(baseUrl: widget.store.api.baseUrl)
-                                  : buildPartnerSearchUrl('amazon', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl));
-                          openInAppStoreWebView(context, url: target, storeLabel: 'Amazon');
-                        },
-                        icon: const Icon(Icons.lock_open_rounded, size: 13, color: Color(0xFF92400E)),
-                        label: const Text('Amazon', style: TextStyle(fontSize: 11, color: Color(0xFF92400E), fontWeight: FontWeight.w700)),
-                      ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          side: const BorderSide(color: Color(0xFFBFDBFE)),
-                          backgroundColor: const Color(0xFFEFF6FF),
-                        ),
-                        onPressed: () {
-                          final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
-                          final target = p.attributes['flipkartUrl']?.isNotEmpty == true
-                              ? p.attributes['flipkartUrl']!
-                              : (matched != null
-                                  ? matched.flipkartUrlFor(baseUrl: widget.store.api.baseUrl)
-                                  : buildPartnerSearchUrl('flipkart', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl));
-                          openInAppStoreWebView(context, url: target, storeLabel: 'Flipkart');
-                        },
-                        icon: const Icon(Icons.lock_open_rounded, size: 13, color: Color(0xFF1E40AF)),
-                        label: const Text('Flipkart', style: TextStyle(fontSize: 11, color: Color(0xFF1E40AF), fontWeight: FontWeight.w700)),
-                      ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          side: const BorderSide(color: Color(0xFFFBCFE8)),
-                          backgroundColor: const Color(0xFFFDF2F8),
-                        ),
-                        onPressed: () {
-                          final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
-                          final target = p.attributes['meeshoUrl']?.isNotEmpty == true
-                              ? p.attributes['meeshoUrl']!
-                              : (matched != null
-                                  ? matched.meeshoUrlFor(baseUrl: widget.store.api.baseUrl)
-                                  : buildPartnerSearchUrl('meesho', '${p.brand} ${p.title}', baseUrl: widget.store.api.baseUrl));
-                          openInAppStoreWebView(context, url: target, storeLabel: 'Meesho');
-                        },
-                        icon: const Icon(Icons.lock_open_rounded, size: 13, color: Color(0xFF9F2089)),
-                        label: const Text('Meesho', style: TextStyle(fontSize: 11, color: Color(0xFF9F2089), fontWeight: FontWeight.w700)),
-                      ),
+                      Builder(builder: (_) {
+                        final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
+                        final amzRaw = p.attributes['amazonUrl'] ?? '';
+                        final amzUrl = isDirectProductUrl('amazon', amzRaw)
+                            ? amzRaw
+                            : (matched != null && matched.hasAmazonListing ? matched.amazonUrlFor(baseUrl: widget.store.api.baseUrl) : '');
+                        final amzAvail = amzUrl.isNotEmpty;
+                        return Tooltip(
+                          message: amzAvail ? 'Open on Amazon' : 'Product not available on Amazon',
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              side: BorderSide(color: amzAvail ? const Color(0xFFFCD34D) : const Color(0xFFCBD5E1)),
+                              backgroundColor: amzAvail ? const Color(0xFFFFFBEB) : const Color(0xFFF1F5F9),
+                              disabledBackgroundColor: const Color(0xFFF1F5F9),
+                            ),
+                            onPressed: amzAvail
+                                ? () => openInAppStoreWebView(context, url: amzUrl, storeLabel: 'Amazon')
+                                : null,
+                            icon: Icon(
+                              amzAvail ? Icons.lock_open_rounded : Icons.block_rounded,
+                              size: 13,
+                              color: amzAvail ? const Color(0xFF92400E) : const Color(0xFF94A3B8),
+                            ),
+                            label: Text(
+                              amzAvail ? 'Amazon' : 'Not available on Amazon',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: amzAvail ? const Color(0xFF92400E) : const Color(0xFF94A3B8),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                      Builder(builder: (_) {
+                        final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
+                        final fkRaw = p.attributes['flipkartUrl'] ?? '';
+                        final fkUrl = isDirectProductUrl('flipkart', fkRaw)
+                            ? fkRaw
+                            : (matched != null && matched.hasFlipkartListing ? matched.flipkartUrlFor(baseUrl: widget.store.api.baseUrl) : '');
+                        final fkAvail = fkUrl.isNotEmpty;
+                        return Tooltip(
+                          message: fkAvail ? 'Open on Flipkart' : 'Product not available on Flipkart',
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              side: BorderSide(color: fkAvail ? const Color(0xFFBFDBFE) : const Color(0xFFCBD5E1)),
+                              backgroundColor: fkAvail ? const Color(0xFFEFF6FF) : const Color(0xFFF1F5F9),
+                              disabledBackgroundColor: const Color(0xFFF1F5F9),
+                            ),
+                            onPressed: fkAvail
+                                ? () => openInAppStoreWebView(context, url: fkUrl, storeLabel: 'Flipkart')
+                                : null,
+                            icon: Icon(
+                              fkAvail ? Icons.lock_open_rounded : Icons.block_rounded,
+                              size: 13,
+                              color: fkAvail ? const Color(0xFF1E40AF) : const Color(0xFF94A3B8),
+                            ),
+                            label: Text(
+                              fkAvail ? 'Flipkart' : 'Not available on Flipkart',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: fkAvail ? const Color(0xFF1E40AF) : const Color(0xFF94A3B8),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                      Builder(builder: (_) {
+                        final matched = findMatchingAffiliateForProduct(p, catalog: widget.store.affiliateCatalog);
+                        final meRaw = p.attributes['meeshoUrl'] ?? '';
+                        final meUrl = isDirectProductUrl('meesho', meRaw)
+                            ? meRaw
+                            : (matched != null && matched.hasMeeshoListing ? matched.meeshoUrlFor(baseUrl: widget.store.api.baseUrl) : '');
+                        final meAvail = meUrl.isNotEmpty;
+                        return Tooltip(
+                          message: meAvail ? 'Open on Meesho' : 'Product not available on Meesho',
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              side: BorderSide(color: meAvail ? const Color(0xFFFBCFE8) : const Color(0xFFCBD5E1)),
+                              backgroundColor: meAvail ? const Color(0xFFFDF2F8) : const Color(0xFFF1F5F9),
+                              disabledBackgroundColor: const Color(0xFFF1F5F9),
+                            ),
+                            onPressed: meAvail
+                                ? () => openInAppStoreWebView(context, url: meUrl, storeLabel: 'Meesho')
+                                : null,
+                            icon: Icon(
+                              meAvail ? Icons.lock_open_rounded : Icons.block_rounded,
+                              size: 13,
+                              color: meAvail ? const Color(0xFF9F2089) : const Color(0xFF94A3B8),
+                            ),
+                            label: Text(
+                              meAvail ? 'Meesho' : 'Not available on Meesho',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: meAvail ? const Color(0xFF9F2089) : const Color(0xFF94A3B8),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
                         onPressed: () {

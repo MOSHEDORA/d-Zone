@@ -62,6 +62,7 @@ export interface StorePriceQuote {
   price: number;
   url?: string;
   inStock: boolean;
+  available?: boolean;
   isLowest: boolean;
   savingsVsHighest: number;
   badgeText?: string;
@@ -124,6 +125,9 @@ export interface PriceComparisonResult {
   cromaUrl: string;
   ajioUrl: string;
   bigbasketUrl: string;
+  amazonAvailable?: boolean;
+  flipkartAvailable?: boolean;
+  meeshoAvailable?: boolean;
 }
 
 const PRICE_ALERTS_KEY = 'dzone_price_alerts_v1';
@@ -342,7 +346,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 56499,
     amazonRating: 4.5,
     flipkartRating: 4.6,
-    imageUrl: 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/mobile/h/d/9/-resized-original-imagtc2qzgnnuhxh.jpeg?q=20',
     color: 'Black',
     fabric: 'Aluminum & Glass',
     amazonSearchQuery: 'Apple iPhone 15 128 GB Black',
@@ -366,7 +370,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 42999,
     amazonRating: 4.3,
     flipkartRating: 4.4,
-    imageUrl: 'https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/mobile/g/d/g/-resized-original-imahfw4ahckefvxe.jpeg?q=20',
     color: 'Graphite',
     fabric: 'Aluminum Frame',
     amazonSearchQuery: 'Samsung Galaxy S24 FE 5G 128GB',
@@ -389,7 +393,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 29490,
     amazonRating: 4.4,
     flipkartRating: 4.3,
-    imageUrl: 'https://images.unsplash.com/photo-1598327105666-5b89351aff97?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim2.flixcart.com/image/480/480/xif0q/mobile/h/k/y/nord-4-5g-cph2661-oneplus-resized-original-imah5rbrzrmmjvmm.jpeg?q=20',
     color: 'Silver',
     fabric: 'Metal Unibody',
     amazonSearchQuery: 'OnePlus Nord 4 5G 256GB',
@@ -413,7 +417,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 28499,
     amazonRating: 4.5,
     flipkartRating: 4.5,
-    imageUrl: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim2.flixcart.com/image/480/480/xif0q/headphone/v/d/g/-original-imahgr295uvptwq7.jpeg?q=20',
     color: 'Black',
     fabric: 'Soft Fit Leather',
     amazonSearchQuery: 'Sony WH-1000XM5 Noise Cancelling Headphones',
@@ -437,7 +441,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 1199,
     amazonRating: 4.1,
     flipkartRating: 4.2,
-    imageUrl: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/headphone/e/y/b/airdopes-141-anc-boat-original-imah6xwbargq889r.jpeg?q=20',
     color: 'Black',
     fabric: 'Matte Polycarbonate',
     amazonSearchQuery: 'boAt Airdopes 141 ANC',
@@ -460,7 +464,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 98990,
     amazonRating: 4.7,
     flipkartRating: 4.7,
-    imageUrl: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim2.flixcart.com/image/480/640/xif0q/computer/8/c/u/-original-imagypv6yyg96khh.jpeg?q=20',
     color: 'Silver',
     fabric: 'Recycled Aluminum',
     amazonSearchQuery: 'Apple MacBook Air M3 16GB 256GB',
@@ -483,7 +487,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 1499,
     amazonRating: 4.2,
     flipkartRating: 4.1,
-    imageUrl: 'https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/580/kfyasnk0-0/shirt/b/u/7/40-assfqmofl37096-allen-solly-original-imafwazyyghfzugf.jpeg?q=80',
     color: 'White',
     fabric: 'Pure Linen',
     amazonSearchQuery: 'Allen Solly Men White Slim Fit Linen Shirt',
@@ -509,7 +513,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 2249,
     amazonRating: 4.3,
     flipkartRating: 4.2,
-    imageUrl: 'https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/580/l4yi7bk0/jean/6/n/n/32-18298-1259-levi-s-original-imagfqrcug7chd8d.jpeg?q=20',
     color: 'Indigo',
     fabric: 'Cotton Stretch Denim',
     amazonSearchQuery: 'Levis 511 Slim Fit Indigo Jeans',
@@ -536,7 +540,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 1449,
     amazonRating: 4.2,
     flipkartRating: 4.3,
-    imageUrl: 'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/j7rxpjk0/shirt/a/d/z/m-ussh3999olive-u-s-polo-assn-original-imaexybspw4mzcky.jpeg?q=20',
     color: 'Olive',
     fabric: 'Cotton Oxford',
     amazonSearchQuery: 'US Polo Assn Men Olive Cotton Oxford Shirt',
@@ -562,7 +566,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 1599,
     amazonRating: 4.3,
     flipkartRating: 4.2,
-    imageUrl: 'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/580/xif0q/trouser/j/e/k/32-vstfuslfa82051-van-heusen-sport-original-imahewcfyz7zgvdv.jpeg?q=80',
     color: 'Beige',
     fabric: 'Stretch Cotton Twill',
     amazonSearchQuery: 'Van Heusen Men Beige Tapered Chinos',
@@ -589,7 +593,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 2749,
     amazonRating: 4.3,
     flipkartRating: 4.4,
-    imageUrl: 'https://static.nike.com/a/images/t_PDP_1728_v1/f_auto,q_auto:eco/583324fa-7cd9-483c-9b5d-0c9c8d4c4303/revolution-7-road-running-shoes-dC34tK.png',
+    imageUrl: 'https://rukminim2.flixcart.com/image/480/580/xif0q/shoe/y/5/m/-original-imah5z8ppcuhrpzy.jpeg?q=20',
     color: 'Black',
     fabric: 'Engineered Mesh',
     amazonSearchQuery: 'Nike Revolution 7 Running Shoes',
@@ -615,7 +619,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 6799,
     amazonRating: 4.5,
     flipkartRating: 4.5,
-    imageUrl: 'https://images.unsplash.com/photo-1585515320310-259814833e62?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/480/xif0q/air-fryer/j/c/s/-original-imahzrjuudpxev5y.jpeg?q=20',
     color: 'Black',
     fabric: 'BPA-Free Housing',
     amazonSearchQuery: 'Philips Digital Air Fryer HD9252 4.1L',
@@ -639,7 +643,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 8099,
     amazonRating: 4.4,
     flipkartRating: 4.5,
-    imageUrl: 'https://images.unsplash.com/photo-1570222094114-d054a817e56b?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/480/xif0q/mixer-grinder-juicer/6/n/d/-original-imahzqryehfhvhea.jpeg?q=20',
     color: 'Black & Silver',
     fabric: 'Stainless Steel Jars',
     amazonSearchQuery: 'Preethi Zodiac MG 218 750W Mixer Grinder',
@@ -663,7 +667,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 42990,
     amazonRating: 4.4,
     flipkartRating: 4.4,
-    imageUrl: 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/480/xif0q/television/b/i/i/-original-imaguy5ffnchjcyh.jpeg?q=90',
     color: 'Titan Grey',
     fabric: 'Slim Bezel LED',
     amazonSearchQuery: 'Samsung 55 inch Crystal 4K Smart TV',
@@ -687,7 +691,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 569,
     amazonRating: 4.3,
     flipkartRating: 4.4,
-    imageUrl: 'https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim2.flixcart.com/image/480/640/xif0q/fairness/j/a/c/30-10-niacinamide-face-serum-with-zinc-for-oily-acne-pore-original-imagy3mdznfrzbmp.jpeg?q=20',
     color: 'Clear',
     fabric: 'Glass Dropper',
     amazonSearchQuery: 'Minimalist 10% Niacinamide Serum 30ml',
@@ -710,7 +714,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 3299,
     amazonRating: 4.2,
     flipkartRating: 4.3,
-    imageUrl: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/smartwatch/n/y/z/-original-imagvzcqgxzpfgyh.jpeg?q=20',
     color: 'Midnight Black',
     fabric: 'Silicone Strap',
     amazonSearchQuery: 'Noise ColorFit Pro 5 Max Smartwatch',
@@ -733,7 +737,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     flipkartPrice: 429,
     amazonRating: 4.7,
     flipkartRating: 4.6,
-    imageUrl: 'https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/480/k77xx8w0/regionalbooks/g/g/6/atomic-habits-english-paperback-clear-james-original-imafpg7m9bypfma6.jpeg?q=20',
     color: 'White',
     fabric: 'Paperback',
     amazonSearchQuery: 'Atomic Habits James Clear Paperback',
@@ -1102,46 +1106,58 @@ export function compareAffiliatePrices(
       label: 'D-Zone',
       price: internalMatch.price,
       inStock: internalMatch.stock > 0,
+      available: internalMatch.stock > 0,
       badgeText: internalMatch.stock > 0 ? 'In Stock Locally' : 'Out of Stock',
       accentColor: STORE_COLORS.dzone,
     });
   }
+  const amazonAvailable = isDirectProductUrl('amazon', amazonUrl);
+  const flipkartAvailable = isDirectProductUrl('flipkart', flipkartUrl);
+  const meeshoRawUrl = aff.extraStores?.find((e) => e.store === 'meesho')?.url || '';
+  const meeshoAvailable = isDirectProductUrl('meesho', meeshoRawUrl);
+
   rawQuotes.push({
     store: 'amazon',
     label: 'Amazon',
     price: aff.amazonPrice,
-    url: amazonUrl,
-    inStock: true,
-    badgeText: `★ ${aff.amazonRating.toFixed(1)}`,
+    url: amazonAvailable ? amazonUrl : undefined,
+    inStock: amazonAvailable,
+    available: amazonAvailable,
+    badgeText: amazonAvailable ? `★ ${aff.amazonRating.toFixed(1)}` : 'Product not available on Amazon',
     accentColor: STORE_COLORS.amazon,
   });
   rawQuotes.push({
     store: 'flipkart',
     label: 'Flipkart',
     price: aff.flipkartPrice,
-    url: flipkartUrl,
-    inStock: true,
-    badgeText: `★ ${aff.flipkartRating.toFixed(1)}`,
+    url: flipkartAvailable ? flipkartUrl : undefined,
+    inStock: flipkartAvailable,
+    available: flipkartAvailable,
+    badgeText: flipkartAvailable ? `★ ${aff.flipkartRating.toFixed(1)}` : 'Product not available on Flipkart',
     accentColor: STORE_COLORS.flipkart,
   });
 
   if (aff.extraStores) {
     for (const ex of aff.extraStores) {
+      const exUrl = buildPartnerSearchUrl(ex.store, qBase, ex.url, aff.id);
+      const exAvail = isDirectProductUrl(ex.store, exUrl);
       rawQuotes.push({
         store: ex.store,
         label: ex.label,
         price: ex.price,
-        url: buildPartnerSearchUrl(ex.store, qBase, ex.url, aff.id),
-        inStock: true,
-        badgeText: `★ ${ex.rating.toFixed(1)}`,
+        url: exAvail ? exUrl : undefined,
+        inStock: exAvail,
+        available: exAvail,
+        badgeText: exAvail ? `★ ${ex.rating.toFixed(1)}` : `Product not available on ${ex.label}`,
         accentColor: STORE_COLORS[ex.store],
       });
     }
   }
 
   const inStockPrices = rawQuotes.filter((q) => q.inStock).map((q) => q.price);
-  const lowestPrice = Math.min(...inStockPrices);
-  const highestPrice = Math.max(...rawQuotes.map((q) => q.price));
+  const allPrices = rawQuotes.map((q) => q.price);
+  const lowestPrice = inStockPrices.length > 0 ? Math.min(...inStockPrices) : Math.min(...allPrices);
+  const highestPrice = Math.max(...allPrices);
   const lowestQuote = rawQuotes.find((q) => q.inStock && q.price === lowestPrice) || rawQuotes[0];
 
   const quotes: StorePriceQuote[] = rawQuotes
@@ -1150,7 +1166,10 @@ export function compareAffiliatePrices(
       isLowest: q.inStock && q.price === lowestPrice,
       savingsVsHighest: Math.max(0, highestPrice - q.price),
     }))
-    .sort((a, b) => a.price - b.price);
+    .sort((a, b) => {
+      if (Boolean(a.available) !== Boolean(b.available)) return a.available ? -1 : 1;
+      return a.price - b.price;
+    });
 
   return {
     matchedAffiliate: aff,
@@ -1164,6 +1183,9 @@ export function compareAffiliatePrices(
     cromaUrl,
     ajioUrl,
     bigbasketUrl,
+    amazonAvailable,
+    flipkartAvailable,
+    meeshoAvailable,
   };
 }
 
@@ -1183,6 +1205,7 @@ export function compareInternalProductWithPartners(
         label: 'D-Zone',
         price: product.price,
         inStock: product.stock > 0,
+        available: product.stock > 0,
         isLowest: true,
         savingsVsHighest: Math.max(0, product.mrp - product.price),
         badgeText: product.stock > 0 ? 'Direct Verified Stock' : 'Out of Stock',
@@ -1198,6 +1221,9 @@ export function compareInternalProductWithPartners(
     cromaUrl: buildPartnerSearchUrl('croma', query),
     ajioUrl: buildPartnerSearchUrl('ajio', query),
     bigbasketUrl: buildPartnerSearchUrl('bigbasket', query),
+    amazonAvailable: false,
+    flipkartAvailable: false,
+    meeshoAvailable: false,
   };
 }
 

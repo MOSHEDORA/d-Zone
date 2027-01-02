@@ -154,6 +154,10 @@ class AffiliateProduct {
     return '';
   }
 
+  bool get hasAmazonListing => isDirectProductUrl('amazon', resolvedAmazonDirectUrl);
+  bool get hasFlipkartListing => isDirectProductUrl('flipkart', resolvedFlipkartDirectUrl);
+  bool get hasMeeshoListing => isDirectProductUrl('meesho', meeshoDirectUrl);
+
   int get meeshoPrice {
     for (final ex in extraStores) {
       if (ex.store == 'meesho' && ex.price > 0) return ex.price;
@@ -205,6 +209,7 @@ class AffiliateProduct {
         url: '',
         accent: const Color(0xFFA6153A),
         subtitle: internalMatch.stock > 0 ? 'In Stock Locally' : 'Out of Stock',
+        available: internalMatch.stock > 0,
       ));
     }
     if (amazonPrice > 0) {
@@ -212,9 +217,10 @@ class AffiliateProduct {
         store: 'amazon',
         label: 'Amazon',
         price: amazonPrice,
-        url: amazonUrlFor(baseUrl: baseUrl),
+        url: hasAmazonListing ? amazonUrlFor(baseUrl: baseUrl) : '',
         accent: const Color(0xFFD97706),
-        subtitle: '★ ${amazonRating.toStringAsFixed(1)}',
+        subtitle: hasAmazonListing ? '★ ${amazonRating.toStringAsFixed(1)}' : 'Not available on Amazon',
+        available: hasAmazonListing,
       ));
     }
     if (flipkartPrice > 0) {
@@ -222,28 +228,36 @@ class AffiliateProduct {
         store: 'flipkart',
         label: 'Flipkart',
         price: flipkartPrice,
-        url: flipkartUrlFor(baseUrl: baseUrl),
+        url: hasFlipkartListing ? flipkartUrlFor(baseUrl: baseUrl) : '',
         accent: const Color(0xFF2563EB),
-        subtitle: '★ ${flipkartRating.toStringAsFixed(1)}',
+        subtitle: hasFlipkartListing ? '★ ${flipkartRating.toStringAsFixed(1)}' : 'Not available on Flipkart',
+        available: hasFlipkartListing,
       ));
     }
     for (final ex in extraStores) {
+      final exAvailable = isDirectProductUrl(ex.store, ex.url);
       list.add(StoreQuoteEntry(
         store: ex.store,
         label: ex.label,
         price: ex.price,
-        url: buildPartnerSearchUrl(
-          ex.store,
-          searchQuery,
-          baseUrl: baseUrl,
-          productId: id,
-          directUrl: ex.url,
-        ),
+        url: exAvailable
+            ? buildPartnerSearchUrl(
+                ex.store,
+                searchQuery,
+                baseUrl: baseUrl,
+                productId: id,
+                directUrl: ex.url,
+              )
+            : '',
         accent: ex.accent,
-        subtitle: '★ ${ex.rating.toStringAsFixed(1)}',
+        subtitle: exAvailable ? '★ ${ex.rating.toStringAsFixed(1)}' : 'Not available on ${ex.label}',
+        available: exAvailable,
       ));
     }
-    list.sort((a, b) => a.price.compareTo(b.price));
+    list.sort((a, b) {
+      if (a.available != b.available) return a.available ? -1 : 1;
+      return a.price.compareTo(b.price);
+    });
     return list;
   }
 
@@ -304,9 +318,12 @@ class AffiliateProduct {
       attributes: {
         'affiliateStore': bestStore,
         'affiliateUrl': bestUrl,
-        'amazonUrl': amazonUrlFor(baseUrl: baseUrl),
-        'flipkartUrl': flipkartUrlFor(baseUrl: baseUrl),
-        'meeshoUrl': meeshoUrlFor(baseUrl: baseUrl),
+        'amazonUrl': hasAmazonListing ? amazonUrlFor(baseUrl: baseUrl) : '',
+        'flipkartUrl': hasFlipkartListing ? flipkartUrlFor(baseUrl: baseUrl) : '',
+        'meeshoUrl': hasMeeshoListing ? meeshoUrlFor(baseUrl: baseUrl) : '',
+        'amazonAvailable': hasAmazonListing ? 'true' : 'false',
+        'flipkartAvailable': hasFlipkartListing ? 'true' : 'false',
+        'meeshoAvailable': hasMeeshoListing ? 'true' : 'false',
         'amazonPrice': amazonPrice > 0 ? amazonPrice.toString() : '',
         'flipkartPrice': flipkartPrice > 0 ? flipkartPrice.toString() : '',
       },
@@ -321,6 +338,7 @@ class StoreQuoteEntry {
   final String url;
   final Color accent;
   final String subtitle;
+  final bool available;
 
   const StoreQuoteEntry({
     required this.store,
@@ -329,6 +347,7 @@ class StoreQuoteEntry {
     required this.url,
     required this.accent,
     required this.subtitle,
+    this.available = true,
   });
 }
 
@@ -790,7 +809,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 56499,
     amazonRating: 4.5,
     flipkartRating: 4.6,
-    imageUrl: 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/mobile/h/d/9/-resized-original-imagtc2qzgnnuhxh.jpeg?q=20',
     searchQuery: 'Apple iPhone 15 128 GB Black',
     matchKeywords: ['iphone 15', 'iphone15'],
     flipkartPid: 'MOBGTAGPTB3VS24W',
@@ -808,7 +827,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 42999,
     amazonRating: 4.3,
     flipkartRating: 4.4,
-    imageUrl: 'https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/mobile/g/d/g/-resized-original-imahfw4ahckefvxe.jpeg?q=20',
     searchQuery: 'Samsung Galaxy S24 FE 5G 128GB',
     matchKeywords: ['galaxy s24', 's24 fe'],
     flipkartDirectUrl: 'https://www.flipkart.com/samsung-galaxy-s24-fe-5g-graphite-128-gb/p/itme960199e26f23',
@@ -825,7 +844,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 28499,
     amazonRating: 4.5,
     flipkartRating: 4.5,
-    imageUrl: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim2.flixcart.com/image/480/480/xif0q/headphone/v/d/g/-original-imahgr295uvptwq7.jpeg?q=20',
     searchQuery: 'Sony WH-1000XM5 Noise Cancelling Headphones',
     matchKeywords: ['sony wh-1000xm5', 'xm5'],
     flipkartPid: 'ACCHGBCBFWQFSGJY',
@@ -843,7 +862,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 1199,
     amazonRating: 4.1,
     flipkartRating: 4.2,
-    imageUrl: 'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/headphone/e/y/b/airdopes-141-anc-boat-original-imah6xwbargq889r.jpeg?q=20',
     searchQuery: 'boAt Airdopes 141 ANC',
     matchKeywords: ['boat airdopes', 'airdopes 141'],
     flipkartDirectUrl: 'https://www.flipkart.com/boat-airdopes-141-anc-bluetooth/p/itm06ead082b1c78',
@@ -860,7 +879,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 1499,
     amazonRating: 4.2,
     flipkartRating: 4.1,
-    imageUrl: 'https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/580/kfyasnk0-0/shirt/b/u/7/40-assfqmofl37096-allen-solly-original-imafwazyyghfzugf.jpeg?q=80',
     searchQuery: 'Allen Solly Men White Slim Fit Linen Shirt',
     matchKeywords: ['white linen shirt', 'allen solly shirt'],
     flipkartDirectUrl: 'https://www.flipkart.com/allen-solly-men-solid-casual-white-shirt/p/itm7b0db904a70fa',
@@ -880,7 +899,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 2249,
     amazonRating: 4.3,
     flipkartRating: 4.2,
-    imageUrl: 'https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/580/l4yi7bk0/jean/6/n/n/32-18298-1259-levi-s-original-imagfqrcug7chd8d.jpeg?q=20',
     searchQuery: 'Levis 511 Slim Fit Indigo Jeans',
     matchKeywords: ['levis 511', 'indigo jeans'],
     flipkartPid: 'JEAHDPF2RSDBQFFS',
@@ -908,7 +927,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 6799,
     amazonRating: 4.5,
     flipkartRating: 4.5,
-    imageUrl: 'https://images.unsplash.com/photo-1585515320310-259814833e62?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/480/xif0q/air-fryer/j/c/s/-original-imahzrjuudpxev5y.jpeg?q=20',
     searchQuery: 'Philips Digital Air Fryer HD9252 4.1L',
     matchKeywords: ['philips air fryer', 'air fryer'],
     flipkartPid: 'AFRG6FGVVAAZVNXS',
@@ -926,7 +945,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 42990,
     amazonRating: 4.4,
     flipkartRating: 4.4,
-    imageUrl: 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/480/xif0q/television/b/i/i/-original-imaguy5ffnchjcyh.jpeg?q=90',
     searchQuery: 'Samsung 55 inch Crystal 4K Smart TV',
     matchKeywords: ['samsung 55', 'crystal 4k'],
     flipkartPid: 'TVSGEAGPH9HPFFGC',
@@ -944,7 +963,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     flipkartPrice: 3299,
     amazonRating: 4.2,
     flipkartRating: 4.3,
-    imageUrl: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=640&q=80',
+    imageUrl: 'https://rukminim3.flixcart.com/image/480/640/xif0q/smartwatch/n/y/z/-original-imagvzcqgxzpfgyh.jpeg?q=20',
     searchQuery: 'Noise ColorFit Pro 5 Max Smartwatch',
     matchKeywords: ['noise colorfit', 'smartwatch'],
     flipkartDirectUrl: 'https://www.flipkart.com/noise-pro-5-max-1-96-amoled-display-post-workout-analysis-diy-watch-face-bt-calling-smartwatch/p/itmd4d2fca843b2e',
