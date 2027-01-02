@@ -793,4 +793,68 @@ void main() {
     expect(infra.kafkaEnabled, isTrue);
     expect(infra.kafkaPublishedCount, 120);
   });
+
+  test('Direct affiliate URLs and short share links bypass /api/affiliate/go wrapper', () {
+    const shortLinkItem = AffiliateProduct(
+      id: 'aff-short-test',
+      brand: 'TestBrand',
+      title: 'Black Cotton Shirt',
+      category: 'Apparel & Fashion',
+      subCategory: 'Shirt',
+      mrp: 1999,
+      amazonPrice: 999,
+      flipkartPrice: 0,
+      amazonRating: 4.3,
+      flipkartRating: 0,
+      imageUrl: '',
+      searchQuery: 'Black Cotton Shirt',
+      matchKeywords: ['black shirt'],
+      amazonDirectUrl: 'https://amzn.in/d/0fiLa5mO',
+    );
+    expect(shortLinkItem.amazonUrlFor(), 'https://amzn.in/d/0fiLa5mO');
+    expect(shortLinkItem.toProduct().attributes['affiliateUrl'], 'https://amzn.in/d/0fiLa5mO');
+
+    const asinItem = AffiliateProduct(
+      id: 'aff-asin-test',
+      brand: 'Apple',
+      title: 'iPhone 15',
+      category: 'Mobiles & Tablets',
+      subCategory: 'Smartphone',
+      mrp: 69900,
+      amazonPrice: 57999,
+      flipkartPrice: 56499,
+      amazonRating: 4.5,
+      flipkartRating: 4.6,
+      imageUrl: '',
+      searchQuery: 'Apple iPhone 15',
+      matchKeywords: ['iphone 15'],
+      amazonAsin: 'B0CHX1W1XY',
+    );
+    expect(asinItem.amazonUrlFor(), 'https://www.amazon.in/dp/B0CHX1W1XY?tag=${AffiliateConfig.amazonTag}');
+
+    const fallbackItem = AffiliateProduct(
+      id: 'aff-fallback-test',
+      brand: 'Generic',
+      title: 'Generic Item',
+      category: 'General',
+      subCategory: 'Other',
+      mrp: 999,
+      amazonPrice: 799,
+      flipkartPrice: 0,
+      amazonRating: 4.0,
+      flipkartRating: 0,
+      imageUrl: '',
+      searchQuery: 'Generic Item',
+      matchKeywords: ['generic'],
+    );
+    expect(fallbackItem.amazonUrlFor(), contains('/api/affiliate/go/amazon?'));
+
+    for (final item in kAffiliateCatalog) {
+      final fk = item.flipkartUrlFor();
+      expect(isDirectProductUrl('flipkart', fk), isTrue, reason: '${item.id} Flipkart URL should be direct: $fk');
+      expect(fk, contains('affid=${AffiliateConfig.flipkartId}'));
+      final mixedUrl = item.toProduct().attributes['affiliateUrl'] ?? '';
+      expect(mixedUrl, isNot(contains('/api/affiliate/go/')), reason: '${item.id} mixed card should prefer direct URL: $mixedUrl');
+    }
+  });
 }

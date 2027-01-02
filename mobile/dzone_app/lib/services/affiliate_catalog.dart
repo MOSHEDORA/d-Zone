@@ -270,9 +270,15 @@ class AffiliateProduct {
         ? bestQuote.price.toDouble()
         : lowestPartnerPrice.toDouble();
     final bestStore = bestQuote?.label ?? lowestPartnerName;
-    final bestUrl = (bestQuote?.url.isNotEmpty == true)
-        ? bestQuote!.url
-        : amazonUrlFor(baseUrl: baseUrl);
+    final directQuote = quotes.cast<StoreQuoteEntry?>().firstWhere(
+          (q) => q != null && isDirectProductUrl(q.store, q.url),
+          orElse: () => null,
+        );
+    final bestUrl = (bestQuote != null && isDirectProductUrl(bestQuote.store, bestQuote.url))
+        ? bestQuote.url
+        : (directQuote != null && directQuote.url.isNotEmpty
+            ? directQuote.url
+            : (bestQuote?.url.isNotEmpty == true ? bestQuote!.url : amazonUrlFor(baseUrl: baseUrl)));
 
     return Product(
       productId: id,
@@ -363,9 +369,85 @@ Future<List<AffiliateProduct>> fetchLiveAffiliateCatalog(String baseUrl) async {
   return kAffiliateCatalog;
 }
 
-/// Routes every outbound partner store open through the backend Affiliate
-/// Program Router (`/api/affiliate/go/{store}`) so direct product URLs and
-/// affiliate tags are always resolved server-side.
+const Set<String> _kShortAffiliateHosts = {
+  'amzn.in',
+  'amzn.to',
+  'fkrt.it',
+  'ltl.sh',
+  'myntr.it',
+};
+
+bool isShortAffiliateShareLink(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return false;
+  return _kShortAffiliateHosts.contains(uri.host.toLowerCase());
+}
+
+bool isDirectProductUrl(String store, String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final lower = trimmed.toLowerCase();
+  if (!lower.startsWith('https://') && !lower.startsWith('http://')) return false;
+  if (lower.contains('/api/affiliate/go/')) return false;
+  return switch (store.trim().toLowerCase()) {
+    'amazon' => lower.contains('/dp/') ||
+        lower.contains('/gp/product/') ||
+        lower.contains('amzn.in/d/') ||
+        lower.contains('amzn.to/'),
+    'flipkart' => lower.contains('/p/') ||
+        lower.contains('pid=') ||
+        lower.contains('fkrt.it/') ||
+        lower.contains('dl.flipkart.com/'),
+    'meesho' => lower.contains('/p/') ||
+        lower.contains('meesho.com/s/') ||
+        lower.contains('ltl.sh/'),
+    'myntra' => lower.endsWith('/buy') ||
+        lower.contains('/buy?') ||
+        lower.contains('myntr.it/') ||
+        lower.contains('myntra.com/mailers/'),
+    _ => !lower.contains('/search') && !lower.contains('/ps/?'),
+  };
+}
+
+String _appendQueryParamIfMissing(String rawUrl, String key, String value) {
+  final cleanValue = value.trim();
+  if (cleanValue.isEmpty) return rawUrl;
+  final uri = Uri.tryParse(rawUrl.trim());
+  if (uri == null || uri.host.isEmpty) return rawUrl;
+  final existingKeys = uri.queryParameters.keys.map((k) => k.toLowerCase()).toSet();
+  if (existingKeys.contains(key.toLowerCase())) return rawUrl;
+  final sep = rawUrl.contains('?') ? '&' : '?';
+  return '$rawUrl$sep${Uri.encodeQueryComponent(key)}=${Uri.encodeQueryComponent(cleanValue)}';
+}
+
+/// Formats a direct product URL so short share links (e.g. `https://amzn.in/d/...`)
+/// stay untouched, while full Amazon/Flipkart product URLs carry their affiliate tag.
+String formatDirectAffiliateUrl(String store, String rawUrl) {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) return '';
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) {
+    return '';
+  }
+  if (isShortAffiliateShareLink(trimmed)) {
+    return trimmed;
+  }
+  final st = store.trim().toLowerCase();
+  final host = uri.host.toLowerCase();
+  if (st == 'amazon' && (host == 'amazon.in' || host.endsWith('.amazon.in'))) {
+    return _appendQueryParamIfMissing(trimmed, 'tag', AffiliateConfig.amazonTag);
+  }
+  if (st == 'flipkart' && (host == 'flipkart.com' || host.endsWith('.flipkart.com'))) {
+    return _appendQueryParamIfMissing(trimmed, 'affid', AffiliateConfig.flipkartId);
+  }
+  return trimmed;
+}
+
+/// Returns the direct single-product store URL whenever available (preserving
+/// original product IDs/short links like `https://amzn.in/d/...`). Falls back to
+/// the backend `/api/affiliate/go/{store}` router only when no direct URL exists.
 String buildPartnerSearchUrl(
   String store,
   String query, {
@@ -373,15 +455,18 @@ String buildPartnerSearchUrl(
   String? productId,
   String? directUrl,
 }) {
-  final cleanBase = (baseUrl ?? AffiliateConfig.defaultBaseUrl).trim().replaceAll(RegExp(r'/+$'), '');
   final st = store.trim().toLowerCase();
+  final direct = directUrl?.trim() ?? '';
+  if (direct.isNotEmpty) {
+    final formatted = formatDirectAffiliateUrl(st, direct);
+    if (formatted.isNotEmpty) return formatted;
+  }
+  final cleanBase = (baseUrl ?? AffiliateConfig.defaultBaseUrl).trim().replaceAll(RegExp(r'/+$'), '');
   final params = <String, String>{};
   final pid = productId?.trim() ?? '';
   if (pid.isNotEmpty) params['productId'] = pid;
   final q = query.trim();
   if (q.isNotEmpty) params['q'] = q;
-  final url = directUrl?.trim() ?? '';
-  if (url.isNotEmpty) params['url'] = url;
   final qs = Uri(queryParameters: params).query;
   return '$cleanBase/api/affiliate/go/$st?$qs';
 }
@@ -708,6 +793,8 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1592750475338-74b7b21085ab?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Apple iPhone 15 128 GB Black',
     matchKeywords: ['iphone 15', 'iphone15'],
+    flipkartPid: 'MOBGTAGPTB3VS24W',
+    flipkartDirectUrl: 'https://www.flipkart.com/apple-iphone-15-black-128-gb/p/itm6ac6485515ae4?pid=MOBGTAGPTB3VS24W',
     extraStores: [ExtraStoreQuote(store: 'croma', label: 'Croma', price: 58490, rating: 4.5, accent: Color(0xFF0D9488))],
   ),
   AffiliateProduct(
@@ -724,6 +811,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Samsung Galaxy S24 FE 5G 128GB',
     matchKeywords: ['galaxy s24', 's24 fe'],
+    flipkartDirectUrl: 'https://www.flipkart.com/samsung-galaxy-s24-fe-5g-graphite-128-gb/p/itme960199e26f23',
     extraStores: [ExtraStoreQuote(store: 'croma', label: 'Croma', price: 42499, rating: 4.4, accent: Color(0xFF0D9488))],
   ),
   AffiliateProduct(
@@ -859,6 +947,7 @@ const List<AffiliateProduct> kAffiliateCatalog = [
     imageUrl: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=640&q=80',
     searchQuery: 'Noise ColorFit Pro 5 Max Smartwatch',
     matchKeywords: ['noise colorfit', 'smartwatch'],
+    flipkartDirectUrl: 'https://www.flipkart.com/noise-pro-5-max-1-96-amoled-display-post-workout-analysis-diy-watch-face-bt-calling-smartwatch/p/itmd4d2fca843b2e',
     extraStores: [ExtraStoreQuote(store: 'croma', label: 'Croma', price: 3399, rating: 4.2, accent: Color(0xFF0D9488))],
   ),
   AffiliateProduct(

@@ -255,6 +255,13 @@ public class AffiliatePriceService {
             Map.entry("jiomart", "jiomart.com")
     );
 
+    private static final Map<String, Set<String>> STORE_SHORT_HOSTS = Map.ofEntries(
+            Map.entry("amazon", Set.of("amzn.in", "amzn.to")),
+            Map.entry("flipkart", Set.of("fkrt.it", "dl.flipkart.com")),
+            Map.entry("meesho", Set.of("ltl.sh")),
+            Map.entry("myntra", Set.of("myntr.it"))
+    );
+
     public List<Map<String, Object>> listPrograms() {
         AppProperties.Affiliate cfg = properties.getAffiliate();
         boolean cuelinksChannel = isNonBlank(cfg.getCuelinksChannelId());
@@ -309,7 +316,7 @@ public class AffiliatePriceService {
             };
         }
 
-        String targetUrl = sanitizeStoreUrl(directUrlRaw, allowedHost);
+        String targetUrl = sanitizeStoreUrl(directUrlRaw, allowedHost, store);
         boolean isDirectProduct = isDirectProductUrl(store, targetUrl);
 
         // If caller did not pass a direct product URL, prefer the saved direct product URL on the entity.
@@ -327,7 +334,7 @@ public class AffiliatePriceService {
                 AmazonCreatorsApiClient.SearchResponse sr = creatorsClient.searchItems(query, null, 1, 1, null, null);
                 if (!sr.items().isEmpty()) {
                     AmazonCreatorsApiClient.CreatorsCatalogItem top = sr.items().get(0);
-                    String resolvedDirect = sanitizeStoreUrl(top.detailPageUrl(), allowedHost);
+                    String resolvedDirect = sanitizeStoreUrl(top.detailPageUrl(), allowedHost, store);
                     if (resolvedDirect.isEmpty() && isNonBlank(top.asin())) {
                         resolvedDirect = "https://www.amazon.in/dp/" + URLEncoder.encode(top.asin().trim().toUpperCase(Locale.ROOT), StandardCharsets.UTF_8);
                     }
@@ -375,7 +382,9 @@ public class AffiliatePriceService {
         }
 
         String finalUrl = targetUrl;
-        if ("amazon".equals(store)) {
+        if (isShortShareLink(targetUrl)) {
+            mode = "direct_short_link";
+        } else if ("amazon".equals(store)) {
             finalUrl = appendQueryParamIfMissing(finalUrl, "tag", partnerTag);
             finalUrl = appendQueryParamIfMissing(finalUrl, "ref", "dzone_aff");
             mode = isDirectProduct ? "direct_product" : "direct_program";
@@ -467,19 +476,33 @@ public class AffiliatePriceService {
         return url + sep + URLEncoder.encode(key, StandardCharsets.UTF_8) + "=" + URLEncoder.encode(value.trim(), StandardCharsets.UTF_8);
     }
 
+    private static boolean isShortShareLink(String url) {
+        if (!isNonBlank(url)) return false;
+        try {
+            URI u = URI.create(url.trim());
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            for (Set<String> hosts : STORE_SHORT_HOSTS.values()) {
+                if (hosts.contains(host)) return true;
+            }
+            return false;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private static boolean isDirectProductUrl(String store, String url) {
         if (!isNonBlank(url)) return false;
         String l = url.toLowerCase(Locale.ROOT);
         return switch (store) {
-            case "amazon" -> l.contains("/dp/") || l.contains("/gp/product/");
-            case "flipkart" -> l.contains("/p/") || l.contains("pid=");
-            case "meesho" -> l.contains("/p/");
-            case "myntra" -> l.endsWith("/buy") || l.contains("/buy?");
+            case "amazon" -> l.contains("/dp/") || l.contains("/gp/product/") || l.contains("amzn.in/d/") || l.contains("amzn.to/");
+            case "flipkart" -> l.contains("/p/") || l.contains("pid=") || l.contains("fkrt.it/") || l.contains("dl.flipkart.com/");
+            case "meesho" -> l.contains("/p/") || l.contains("meesho.com/s/") || l.contains("ltl.sh/");
+            case "myntra" -> l.endsWith("/buy") || l.contains("/buy?") || l.contains("myntr.it/") || l.contains("myntra.com/mailers/");
             default -> !l.contains("/search") && !l.contains("/ps/?");
         };
     }
 
-    private String sanitizeStoreUrl(String raw, String allowedHost) {
+    private String sanitizeStoreUrl(String raw, String allowedHost, String store) {
         if (!isNonBlank(raw)) return "";
         try {
             URI u = URI.create(raw.trim());
@@ -487,6 +510,10 @@ public class AffiliatePriceService {
             String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
             if (!"https".equals(scheme) && !"http".equals(scheme)) return "";
             if (host.equals(allowedHost) || host.endsWith("." + allowedHost)) {
+                return u.toString();
+            }
+            Set<String> shortHosts = STORE_SHORT_HOSTS.getOrDefault(store, Set.of());
+            if (shortHosts.contains(host)) {
                 return u.toString();
             }
             return "";
@@ -1617,7 +1644,7 @@ public class AffiliatePriceService {
 
     private List<AffiliateProductEntity> buildSeedCatalog() {
         return List.of(
-                seed("aff-mob-iphone15", "Apple", "Apple iPhone 15 (128 GB) — Black", "Mobiles & Tablets", "5G Smartphone",
+                withFlipkartDirect(seed("aff-mob-iphone15", "Apple", "Apple iPhone 15 (128 GB) — Black", "Mobiles & Tablets", "5G Smartphone",
                         "Dynamic Island, 48MP Main camera, A16 Bionic chip, USB-C charging & all-day battery.",
                         69900, 57999, 56499, 4.5, 4.6,
                         "https://images.unsplash.com/photo-1592750475338-74b7b21085ab?auto=format&fit=crop&w=640&q=80",
@@ -1625,7 +1652,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 58490, 4.5)),
                         List.of("48MP Camera", "A16 Bionic", "USB-C"),
                         List.of("iphone 15", "iphone15", "apple iphone")),
-                seed("aff-mob-s24", "Samsung", "Samsung Galaxy S24 FE 5G (128 GB)", "Mobiles & Tablets", "5G Smartphone",
+                        "MOBGTAGPTB3VS24W",
+                        "https://www.flipkart.com/apple-iphone-15-black-128-gb/p/itm6ac6485515ae4?pid=MOBGTAGPTB3VS24W"),
+                withFlipkartDirect(seed("aff-mob-s24", "Samsung", "Samsung Galaxy S24 FE 5G (128 GB)", "Mobiles & Tablets", "5G Smartphone",
                         "Galaxy AI features, 6.7\" Dynamic AMOLED 2X 120Hz display, and pro-grade triple camera.",
                         59999, 41999, 42999, 4.3, 4.4,
                         "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?auto=format&fit=crop&w=640&q=80",
@@ -1633,6 +1662,8 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 42499, 4.4)),
                         List.of("Galaxy AI", "120Hz AMOLED", "50MP OIS"),
                         List.of("galaxy s24", "samsung s24", "s24 fe")),
+                        "",
+                        "https://www.flipkart.com/samsung-galaxy-s24-fe-5g-graphite-128-gb/p/itme960199e26f23"),
                 withFlipkartDirect(seed("aff-mob-oneplus13r", "OnePlus", "OnePlus Nord 4 5G (8 GB / 256 GB)", "Mobiles & Tablets", "5G Smartphone",
                         "Metal unibody design, Snapdragon 7+ Gen 3, 100W SUPERVOOC fast charge & 5500mAh battery.",
                         32999, 28999, 29490, 4.4, 4.3,
@@ -1763,7 +1794,7 @@ public class AffiliatePriceService {
                         List.of("niacinamide serum", "minimalist serum")),
                         "",
                         "https://www.flipkart.com/minimalist-10-niacinamide-face-serum-acne-marks-blemishes-prone-skin/p/itm50b8203a314d8"),
-                seed("aff-sports-watch", "Noise", "Noise ColorFit Pro 5 Max AMOLED Smartwatch", "Sports & Mobility", "Smartwatch",
+                withFlipkartDirect(seed("aff-sports-watch", "Noise", "Noise ColorFit Pro 5 Max AMOLED Smartwatch", "Sports & Mobility", "Smartwatch",
                         "1.96\" AMOLED display, BT calling, 100+ sports modes & comprehensive health tracking.",
                         9999, 3499, 3299, 4.2, 4.3,
                         "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=640&q=80",
@@ -1771,7 +1802,9 @@ public class AffiliatePriceService {
                         List.of(extra("croma", "Croma", 3399, 4.2)),
                         List.of("1.96\" AMOLED", "BT Calling", "IP68"),
                         List.of("noise colorfit", "smartwatch")),
-                seed("aff-book-atomic", "Penguin", "Atomic Habits by James Clear (Paperback)", "Books, Stationery & Auto", "Bestseller Book",
+                        "",
+                        "https://www.flipkart.com/noise-pro-5-max-1-96-amoled-display-post-workout-analysis-diy-watch-face-bt-calling-smartwatch/p/itmd4d2fca843b2e"),
+                withFlipkartDirect(seed("aff-book-atomic", "Penguin", "Atomic Habits by James Clear (Paperback)", "Books, Stationery & Auto", "Bestseller Book",
                         "Tiny changes, remarkable results — proven framework for building better habits daily.",
                         799, 449, 429, 4.7, 4.6,
                         "https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=640&q=80",
@@ -1779,6 +1812,8 @@ public class AffiliatePriceService {
                         List.of(),
                         List.of("Bestseller", "320 Pages", "Self-Growth"),
                         List.of("atomic habits", "james clear")),
+                        "",
+                        "https://www.flipkart.com/atomic-habits-english-paperback-clear-james/p/itma64f5c67b1d87"),
                 withFlipkartDirect(seed("aff-groc-fortune", "Fortune", "Fortune Sunlite Refined Sunflower Oil (5 L Jar)", "Groceries & Essentials", "Cooking Oil",
                         "Light, healthy refined sunflower oil rich in Vitamins A, D & E for everyday cooking.",
                         865, 679, 665, 4.5, 4.4,

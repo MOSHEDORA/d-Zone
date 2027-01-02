@@ -142,16 +142,97 @@ const STORE_COLORS: Record<PartnerStoreId, string> = {
   jiomart: '#0078AD',
 };
 
+const SHORT_AFFILIATE_HOSTS = new Set([
+  'amzn.in',
+  'amzn.to',
+  'fkrt.it',
+  'ltl.sh',
+  'myntr.it',
+]);
+
+export function isShortAffiliateShareLink(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const u = new URL(trimmed);
+    return SHORT_AFFILIATE_HOSTS.has(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export function isDirectProductUrl(store: Exclude<PartnerStoreId, 'dzone'> | string, rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (!lower.startsWith('https://') && !lower.startsWith('http://')) return false;
+  if (lower.includes('/api/affiliate/go/')) return false;
+  switch (store.trim().toLowerCase()) {
+    case 'amazon':
+      return lower.includes('/dp/') || lower.includes('/gp/product/') || lower.includes('amzn.in/d/') || lower.includes('amzn.to/');
+    case 'flipkart':
+      return lower.includes('/p/') || lower.includes('pid=') || lower.includes('fkrt.it/') || lower.includes('dl.flipkart.com/');
+    case 'meesho':
+      return lower.includes('/p/') || lower.includes('meesho.com/s/') || lower.includes('ltl.sh/');
+    case 'myntra':
+      return lower.endsWith('/buy') || lower.includes('/buy?') || lower.includes('myntr.it/') || lower.includes('myntra.com/mailers/');
+    default:
+      return !lower.includes('/search') && !lower.includes('/ps/?');
+  }
+}
+
+function appendQueryParamIfMissing(rawUrl: string, key: string, value: string): string {
+  const cleanValue = value.trim();
+  if (!cleanValue) return rawUrl;
+  try {
+    const u = new URL(rawUrl.trim());
+    const lowerKey = key.toLowerCase();
+    for (const k of u.searchParams.keys()) {
+      if (k.toLowerCase() === lowerKey) return rawUrl;
+    }
+    u.searchParams.set(key, cleanValue);
+    return u.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function formatDirectAffiliateUrl(
+  store: Exclude<PartnerStoreId, 'dzone'>,
+  rawUrl: string
+): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    if (isShortAffiliateShareLink(trimmed)) return trimmed;
+    const host = u.hostname.toLowerCase();
+    if (store === 'amazon' && (host === 'amazon.in' || host.endsWith('.amazon.in'))) {
+      return appendQueryParamIfMissing(trimmed, 'tag', appConfig.affiliate.amazonTag);
+    }
+    if (store === 'flipkart' && (host === 'flipkart.com' || host.endsWith('.flipkart.com'))) {
+      return appendQueryParamIfMissing(trimmed, 'affid', appConfig.affiliate.flipkartId);
+    }
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
 export function buildAffiliateRouterUrl(
   store: Exclude<PartnerStoreId, 'dzone'>,
   query: string,
   directUrl?: string,
   productId?: string
 ): string {
+  if (directUrl?.trim()) {
+    const formatted = formatDirectAffiliateUrl(store, directUrl);
+    if (formatted) return formatted;
+  }
   const params = new URLSearchParams();
   if (productId?.trim()) params.set('productId', productId.trim());
   if (query.trim()) params.set('q', query.trim());
-  if (directUrl?.trim()) params.set('url', directUrl.trim());
   return `/api/affiliate/go/${encodeURIComponent(store)}?${params.toString()}`;
 }
 
@@ -161,11 +242,15 @@ export function buildAmazonAffiliateUrl(input: {
   directUrl?: string;
   productId?: string;
 }): string {
-  if (input.asin && !input.directUrl) {
-    const direct = `${appConfig.affiliate.amazonDomain}/dp/${encodeURIComponent(input.asin)}`;
-    return buildAffiliateRouterUrl('amazon', input.query, direct, input.productId);
+  if (input.directUrl?.trim()) {
+    const formatted = formatDirectAffiliateUrl('amazon', input.directUrl);
+    if (formatted) return formatted;
   }
-  return buildAffiliateRouterUrl('amazon', input.query, input.directUrl, input.productId);
+  if (input.asin?.trim()) {
+    const direct = `${appConfig.affiliate.amazonDomain}/dp/${encodeURIComponent(input.asin.trim().toUpperCase())}`;
+    return formatDirectAffiliateUrl('amazon', direct);
+  }
+  return buildAffiliateRouterUrl('amazon', input.query, undefined, input.productId);
 }
 
 export function buildFlipkartAffiliateUrl(input: {
@@ -174,11 +259,15 @@ export function buildFlipkartAffiliateUrl(input: {
   directUrl?: string;
   productId?: string;
 }): string {
-  if (input.pid && !input.directUrl) {
-    const direct = `${appConfig.affiliate.flipkartDomain}/p/itm?pid=${encodeURIComponent(input.pid)}`;
-    return buildAffiliateRouterUrl('flipkart', input.query, direct, input.productId);
+  if (input.directUrl?.trim()) {
+    const formatted = formatDirectAffiliateUrl('flipkart', input.directUrl);
+    if (formatted) return formatted;
   }
-  return buildAffiliateRouterUrl('flipkart', input.query, input.directUrl, input.productId);
+  if (input.pid?.trim()) {
+    const direct = `${appConfig.affiliate.flipkartDomain}/p/itm?pid=${encodeURIComponent(input.pid.trim())}`;
+    return formatDirectAffiliateUrl('flipkart', direct);
+  }
+  return buildAffiliateRouterUrl('flipkart', input.query, undefined, input.productId);
 }
 
 export function buildPartnerSearchUrl(
@@ -258,6 +347,8 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Aluminum & Glass',
     amazonSearchQuery: 'Apple iPhone 15 128 GB Black',
     flipkartSearchQuery: 'Apple iPhone 15 128 GB Black',
+    flipkartPid: 'MOBGTAGPTB3VS24W',
+    flipkartDirectUrl: 'https://www.flipkart.com/apple-iphone-15-black-128-gb/p/itm6ac6485515ae4?pid=MOBGTAGPTB3VS24W',
     extraStores: [{ store: 'croma', label: 'Croma', price: 58490, rating: 4.5 }],
     highlights: ['48MP Camera', 'A16 Bionic', 'USB-C'],
     matchKeywords: ['iphone 15', 'iphone15', 'apple iphone'],
@@ -280,6 +371,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Aluminum Frame',
     amazonSearchQuery: 'Samsung Galaxy S24 FE 5G 128GB',
     flipkartSearchQuery: 'Samsung Galaxy S24 FE 5G 128GB',
+    flipkartDirectUrl: 'https://www.flipkart.com/samsung-galaxy-s24-fe-5g-graphite-128-gb/p/itme960199e26f23',
     extraStores: [{ store: 'croma', label: 'Croma', price: 42499, rating: 4.4 }],
     highlights: ['Galaxy AI', '120Hz AMOLED', '50MP OIS'],
     matchKeywords: ['galaxy s24', 'samsung s24', 's24 fe'],
@@ -302,6 +394,8 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Metal Unibody',
     amazonSearchQuery: 'OnePlus Nord 4 5G 256GB',
     flipkartSearchQuery: 'OnePlus Nord 4 5G 256GB',
+    flipkartPid: 'MOBH3YA8PDNXWUGA',
+    flipkartDirectUrl: 'https://www.flipkart.com/oneplus-nord-4-5g-obsidian-midnight-256-gb/p/itm185d724e01e41?pid=MOBH3YA8PDNXWUGA',
     extraStores: [{ store: 'croma', label: 'Croma', price: 29999, rating: 4.4 }],
     highlights: ['Snapdragon 7+ Gen 3', '100W Charge', '5500mAh'],
     matchKeywords: ['oneplus nord 4', 'nord 4'],
@@ -324,6 +418,8 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Soft Fit Leather',
     amazonSearchQuery: 'Sony WH-1000XM5 Noise Cancelling Headphones',
     flipkartSearchQuery: 'Sony WH-1000XM5 Noise Cancelling Headphones',
+    flipkartPid: 'ACCHGBCBFWQFSGJY',
+    flipkartDirectUrl: 'https://www.flipkart.com/sony-wh-1000xm5-wireless-noise-cancellation-ai-reduction-bluetooth-wired/p/itm96f759ebab85d?pid=ACCHGBCBFWQFSGJY',
     extraStores: [{ store: 'croma', label: 'Croma', price: 27490, rating: 4.6 }],
     highlights: ['Active ANC', '30 Hr Battery', 'Multipoint BT'],
     matchKeywords: ['sony wh-1000xm5', 'xm5', 'anc headphones'],
@@ -346,6 +442,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Matte Polycarbonate',
     amazonSearchQuery: 'boAt Airdopes 141 ANC',
     flipkartSearchQuery: 'boAt Airdopes 141 ANC',
+    flipkartDirectUrl: 'https://www.flipkart.com/boat-airdopes-141-anc-bluetooth/p/itm06ead082b1c78',
     extraStores: [{ store: 'croma', label: 'Croma', price: 1349, rating: 4.1 }],
     highlights: ['42 Hr Playback', '32dB ANC', 'IPX5'],
     matchKeywords: ['boat airdopes', 'airdopes 141', 'tws earbuds'],
@@ -368,6 +465,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Recycled Aluminum',
     amazonSearchQuery: 'Apple MacBook Air M3 16GB 256GB',
     flipkartSearchQuery: 'Apple MacBook Air M3 16GB 256GB',
+    flipkartDirectUrl: 'https://www.flipkart.com/apple-m3-16-gb-256-gb-ssd-macos-sequoia-mc8k4hn-a/p/itmf3ae9017ad837',
     extraStores: [{ store: 'croma', label: 'Croma', price: 101990, rating: 4.7 }],
     highlights: ['M3 Chip', '16GB Unified RAM', '18 Hr Battery'],
     matchKeywords: ['macbook air m3', 'macbook air'],
@@ -390,6 +488,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Pure Linen',
     amazonSearchQuery: 'Allen Solly Men White Slim Fit Linen Shirt',
     flipkartSearchQuery: 'Allen Solly Men White Slim Fit Linen Shirt',
+    flipkartDirectUrl: 'https://www.flipkart.com/allen-solly-men-solid-casual-white-shirt/p/itm7b0db904a70fa',
     extraStores: [
       { store: 'myntra', label: 'Myntra', price: 1399, rating: 4.3 },
       { store: 'ajio', label: 'Ajio', price: 1549, rating: 4.1 },
@@ -415,8 +514,10 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Cotton Stretch Denim',
     amazonSearchQuery: 'Levis 511 Slim Fit Indigo Jeans',
     flipkartSearchQuery: 'Levis 511 Slim Fit Indigo Jeans',
+    flipkartPid: 'JEAHDPF2RSDBQFFS',
+    flipkartDirectUrl: 'https://www.flipkart.com/levi-s-511-slim-men-blue-jeans/p/itme886904b75681?pid=JEAHDPF2RSDBQFFS',
     extraStores: [
-      { store: 'myntra', label: 'Myntra', price: 2199, rating: 4.4 },
+      { store: 'myntra', label: 'Myntra', price: 2199, rating: 4.4, url: 'https://www.myntra.com/jeans/levis/levis-men-511-slim-fit-stretchable-jeans/31284359/buy' },
       { store: 'ajio', label: 'Ajio', price: 2299, rating: 4.2 },
     ],
     highlights: ['511 Slim Fit', 'Stretch Denim', '5-Pocket'],
@@ -440,6 +541,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Cotton Oxford',
     amazonSearchQuery: 'US Polo Assn Men Olive Cotton Oxford Shirt',
     flipkartSearchQuery: 'US Polo Assn Men Olive Cotton Oxford Shirt',
+    flipkartDirectUrl: 'https://www.flipkart.com/u-s-polo-assn-men-s-solid-casual-green-shirt/p/itmf3x62gfuzhwqh',
     extraStores: [
       { store: 'myntra', label: 'Myntra', price: 1499, rating: 4.3 },
       { store: 'ajio', label: 'Ajio', price: 1349, rating: 4.2 },
@@ -465,8 +567,10 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Stretch Cotton Twill',
     amazonSearchQuery: 'Van Heusen Men Beige Tapered Chinos',
     flipkartSearchQuery: 'Van Heusen Men Beige Tapered Chinos',
+    flipkartPid: 'TROGFBYVP4GKM78Y',
+    flipkartDirectUrl: 'https://www.flipkart.com/van-heusen-regular-fit-men-beige-trousers/p/itm1f29ca5d56ada?pid=TROGFBYVP4GKM78Y',
     extraStores: [
-      { store: 'myntra', label: 'Myntra', price: 1549, rating: 4.2 },
+      { store: 'myntra', label: 'Myntra', price: 1549, rating: 4.2, url: 'https://www.myntra.com/trousers/vanheusensport/van-heusen-sport-men-beige-slim-fit-chinos-trousers/20971708/buy' },
       { store: 'ajio', label: 'Ajio', price: 1699, rating: 4.1 },
     ],
     highlights: ['Tapered Fit', 'Stretch Twill', 'Easy Care'],
@@ -490,8 +594,9 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Engineered Mesh',
     amazonSearchQuery: 'Nike Revolution 7 Running Shoes',
     flipkartSearchQuery: 'Nike Revolution 7 Running Shoes',
+    flipkartDirectUrl: 'https://www.flipkart.com/nike-revolution-7-running-shoes-men/p/itm96dd3ba58e201',
     extraStores: [
-      { store: 'myntra', label: 'Myntra', price: 2699, rating: 4.4 },
+      { store: 'myntra', label: 'Myntra', price: 2699, rating: 4.4, url: 'https://www.myntra.com/sports-shoes/nike/nike-revolution-7-mens-road-running-shoes/43102956/buy' },
       { store: 'ajio', label: 'Ajio', price: 2799, rating: 4.3 },
     ],
     highlights: ['Foam Cushion', 'Breathable Mesh', 'Daily Run'],
@@ -515,6 +620,8 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'BPA-Free Housing',
     amazonSearchQuery: 'Philips Digital Air Fryer HD9252 4.1L',
     flipkartSearchQuery: 'Philips Digital Air Fryer HD9252 4.1L',
+    flipkartPid: 'AFRG6FGVVAAZVNXS',
+    flipkartDirectUrl: 'https://www.flipkart.com/philips-hd9252-90-touch-panel-uses-up-90-less-fat-7-pre-set-menu-1400w-4-1-ltr-rapid-air-technology-fryer/p/itm413e15d99af88?pid=AFRG6FGVVAAZVNXS',
     extraStores: [{ store: 'croma', label: 'Croma', price: 6990, rating: 4.4 }],
     highlights: ['4.1L Capacity', 'Rapid Air', 'Touch Panel'],
     matchKeywords: ['philips air fryer', 'air fryer'],
@@ -537,6 +644,8 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Stainless Steel Jars',
     amazonSearchQuery: 'Preethi Zodiac MG 218 750W Mixer Grinder',
     flipkartSearchQuery: 'Preethi Zodiac MG 218 750W Mixer Grinder',
+    flipkartPid: 'MIXFTHGHYUPZEXFG',
+    flipkartDirectUrl: 'https://www.flipkart.com/preethi-mg-218-zodiac-750-juicer-mixer-grinder-5-jars-black-grey/p/itm7e3a2f64b39b7?pid=MIXFTHGHYUPZEXFG',
     extraStores: [{ store: 'croma', label: 'Croma', price: 7999, rating: 4.4 }],
     highlights: ['750W Motor', '5 Jars', '2 Yr Warranty'],
     matchKeywords: ['preethi zodiac', 'mixer grinder'],
@@ -559,6 +668,8 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Slim Bezel LED',
     amazonSearchQuery: 'Samsung 55 inch Crystal 4K Smart TV',
     flipkartSearchQuery: 'Samsung 55 inch Crystal 4K Smart TV',
+    flipkartPid: 'TVSGEAGPH9HPFFGC',
+    flipkartDirectUrl: 'https://www.flipkart.com/samsung-crystal-4k-neo-series-138-cm-55-inch-ultra-hd-4k-led-smart-tizen-tv-voice-search/p/itm92a951fdc7ddf?pid=TVSGEAGPH9HPFFGC',
     extraStores: [{ store: 'croma', label: 'Croma', price: 43490, rating: 4.5 }],
     highlights: ['55" 4K UHD', 'HDR10+', '20W Sound'],
     matchKeywords: ['samsung 55', 'crystal 4k', 'smart tv'],
@@ -581,6 +692,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Glass Dropper',
     amazonSearchQuery: 'Minimalist 10% Niacinamide Serum 30ml',
     flipkartSearchQuery: 'Minimalist 10% Niacinamide Serum 30ml',
+    flipkartDirectUrl: 'https://www.flipkart.com/minimalist-10-niacinamide-face-serum-acne-marks-blemishes-prone-skin/p/itm50b8203a314d8',
     extraStores: [{ store: 'myntra', label: 'Myntra', price: 539, rating: 4.5 }],
     highlights: ['10% Niacinamide', 'Fragrance Free', 'All Skin'],
     matchKeywords: ['niacinamide serum', 'minimalist serum'],
@@ -603,6 +715,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Silicone Strap',
     amazonSearchQuery: 'Noise ColorFit Pro 5 Max Smartwatch',
     flipkartSearchQuery: 'Noise ColorFit Pro 5 Max Smartwatch',
+    flipkartDirectUrl: 'https://www.flipkart.com/noise-pro-5-max-1-96-amoled-display-post-workout-analysis-diy-watch-face-bt-calling-smartwatch/p/itmd4d2fca843b2e',
     extraStores: [{ store: 'croma', label: 'Croma', price: 3399, rating: 4.2 }],
     highlights: ['1.96" AMOLED', 'BT Calling', 'IP68'],
     matchKeywords: ['noise colorfit', 'smartwatch'],
@@ -625,6 +738,7 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: 'Paperback',
     amazonSearchQuery: 'Atomic Habits James Clear Paperback',
     flipkartSearchQuery: 'Atomic Habits James Clear Paperback',
+    flipkartDirectUrl: 'https://www.flipkart.com/atomic-habits-english-paperback-clear-james/p/itma64f5c67b1d87',
     highlights: ['Bestseller', '320 Pages', 'Self-Growth'],
     matchKeywords: ['atomic habits', 'james clear'],
     isReferencePrice: true,
@@ -646,7 +760,9 @@ export const AFFILIATE_CATALOG: AffiliateProduct[] = [
     fabric: '5L Jar',
     amazonSearchQuery: 'Fortune Sunlite Refined Sunflower Oil 5L',
     flipkartSearchQuery: 'Fortune Sunlite Refined Sunflower Oil 5L',
-    extraStores: [{ store: 'bigbasket', label: 'BigBasket', price: 659, rating: 4.4 }],
+    flipkartPid: 'EDOHJ4DAGBY8GFZW',
+    flipkartDirectUrl: 'https://www.flipkart.com/fortune-sunflower-oil-jar/p/itmf1c2ef52cdea0?pid=EDOHJ4DAGBY8GFZW',
+    extraStores: [{ store: 'bigbasket', label: 'BigBasket', price: 659, rating: 4.4, url: 'https://www.bigbasket.com/pd/274148/fortune-sun-lite-sunflower-refined-oil-5-l-can/' }],
     highlights: ['5 Litre Jar', 'Vitamin A & D', 'Everyday Pack'],
     matchKeywords: ['fortune sunlite', 'sunflower oil'],
     isReferencePrice: true,
@@ -1140,6 +1256,8 @@ export function affiliateProductToProduct(aff: AffiliateProduct): Product {
     price: aff.mrp || 0,
     url: amazonUrl,
   };
+  const directBest =
+    candidates.find((c) => isDirectProductUrl(c.store, c.url)) || best;
   return {
     productId: aff.id,
     sellerId: '__affiliate_partner__',
@@ -1163,7 +1281,7 @@ export function affiliateProductToProduct(aff: AffiliateProduct): Product {
     lastOrderId: '',
     attributes: {
       affiliateStore: best.label,
-      affiliateUrl: best.url,
+      affiliateUrl: directBest.url,
       amazonUrl,
       flipkartUrl,
     },
